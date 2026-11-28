@@ -16,12 +16,26 @@ fn network_cli_creates_assigns_inspects_and_removes_resources() {
         "team",
     ]);
     assert!(created.status.success(), "{}", text(&created.stderr));
+    let network = v(&["network", "inspect", "team"]);
+    let network: serde_json::Value = serde_json::from_slice(&network.stdout).unwrap();
+    let id = network[0]["id"].as_str().unwrap();
+    let short = &id[..12];
+    let list = v(&["network", "ls"]);
+    let table = text(&list.stdout);
+    assert_eq!(
+        table.lines().nth(1).unwrap().split_whitespace().next(),
+        Some(short)
+    );
+    assert_eq!(
+        v(&["network", "inspect", short]).stdout,
+        v(&["network", "inspect", id]).stdout
+    );
     let created = v(&[
         "create",
         "--name",
         "member",
         "--network",
-        "team",
+        short,
         "img",
         "true",
     ]);
@@ -30,7 +44,7 @@ fn network_cli_creates_assigns_inspects_and_removes_resources() {
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(info[0]["host_config"]["virtual_network"], "team");
     assert_eq!(info[0]["host_config"]["network_mode"], "host-only");
-    assert!(!v(&["network", "rm", "team"]).status.success());
+    assert!(!v(&["network", "rm", short]).status.success());
     assert!(v(&["network", "inspect", "team"]).status.success());
     assert!(v(&["network", "ls", "--output", "json"]).status.success());
     assert!(
@@ -46,7 +60,7 @@ fn network_cli_creates_assigns_inspects_and_removes_resources() {
         .success()
     );
     assert!(v(&["rm", "member"]).status.success());
-    assert!(v(&["network", "rm", "team"]).status.success());
+    assert!(v(&["network", "rm", id]).status.success());
 }
 
 #[test]
@@ -309,4 +323,45 @@ fn update_network_reports_each_machine_and_continues_after_a_missing_member() {
             "target"
         );
     }
+}
+
+#[test]
+fn selecting_a_network_by_id_keeps_its_canonical_name_on_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let guestd = guestd();
+    let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
+    let network_id = |name: &str| {
+        let output = v(&["network", "inspect", name]);
+        let records: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        records[0]["id"].as_str().unwrap().to_owned()
+    };
+
+    assert!(v(&["network", "create", "first"]).status.success());
+    let first_id = network_id("first");
+    assert!(v(&["network", "create", &first_id]).status.success());
+    let output = v(&["network", "ls", "--output", "json"]);
+    let networks: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let second = networks.iter().find(|n| n["name"] == first_id).unwrap();
+    let second_id = second["id"].as_str().unwrap();
+
+    let created = v(&[
+        "create",
+        "--name",
+        "member",
+        "--network",
+        second_id,
+        "img",
+        "true",
+    ]);
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    assert_eq!(
+        inspect(dir.path(), &guestd, "member")["host_config"]["virtual_network"],
+        first_id
+    );
+    assert!(v(&["update", "--cpus", "2", "member"]).status.success());
+    assert_eq!(
+        inspect(dir.path(), &guestd, "member")["host_config"]["virtual_network"],
+        first_id
+    );
+    assert_eq!(network_id(&first_id), first_id);
 }

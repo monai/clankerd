@@ -91,6 +91,22 @@ impl<'a> Networks<'a> {
         Ok(network)
     }
 
+    fn resolve(&self, key: &str) -> Result<VirtualNetwork> {
+        if !crate::generated_id::is_full(key) {
+            match self.get(key) {
+                Ok(network) => return Ok(network),
+                Err(error) if error.kind() == crate::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        crate::generated_id::resolve(
+            self.list()?.into_iter().map(Ok),
+            key,
+            "virtual network",
+            |n| (&n.id, &n.name),
+        )
+    }
+
     fn list(&self) -> Result<Vec<VirtualNetwork>> {
         let mut networks = Vec::new();
         for entry in fs::read_dir(&self.root)? {
@@ -154,7 +170,7 @@ impl<'a> Networks<'a> {
                 .find(|candidate| !occupied.iter().any(|other| overlaps(candidate, other)))
                 .ok_or_else(|| Error::unavailable("no free automatic virtual network subnet"))?,
         };
-        let id = crate::engine::random_id()?;
+        let id = crate::generated_id::generate()?;
         let ipv6_prefix = if mode == NetworkKind::Shared {
             let entropy = u64::from_str_radix(&id[..14], 16)
                 .map_err(|_| Error::unavailable("invalid network identity entropy"))?;
@@ -266,11 +282,12 @@ impl Engine {
         Networks::lock(&self.inner.store)?.list()
     }
     pub fn inspect_network(&self, name: &str) -> Result<VirtualNetwork> {
-        Networks::lock(&self.inner.store)?.get(name)
+        Networks::lock(&self.inner.store)?.resolve(name)
     }
     pub fn remove_network(&self, name: &str) -> Result<()> {
         let networks = Networks::lock(&self.inner.store)?;
-        networks.get(name)?;
+        let network = networks.resolve(name)?;
+        let name = network.name.as_str();
         for id in self.inner.store.ids()? {
             let (record, _) = self.inner.store.load(&id)?;
             if record.host_config.virtual_network.as_deref() == Some(name) {

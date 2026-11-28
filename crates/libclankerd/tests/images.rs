@@ -135,6 +135,41 @@ fn create_pins_the_digest_and_builds_the_root_disk_from_the_merged_layers() {
 }
 
 #[test]
+fn evicting_an_image_reclaims_its_base_and_preserves_the_machine_root() {
+    let f = fixture();
+    let digest = f.registry.push("test/app", "v1", &[layer(&[("x", b"y")])]);
+    let reference = format!("{}/test/app:v1", f.registry.addr);
+    let machine = f
+        .engine
+        .create(
+            Some("member"),
+            image_config(&reference),
+            HostConfig::default(),
+        )
+        .unwrap();
+    let base = f
+        .env
+        .root()
+        .join(format!("cache/bases/{}.ext4", &digest[7..]));
+    let root = f
+        .env
+        .root()
+        .join("state/machines")
+        .join(machine.id())
+        .join(ROOT_DISK);
+    assert!(base.is_file());
+
+    assert_eq!(f.engine.remove_image(&digest, false).unwrap(), digest);
+    assert!(f.engine.images().unwrap().is_empty());
+    assert!(!base.exists());
+    assert_eq!(machine.inspect().unwrap().image_id, digest);
+    assert_eq!(
+        tar_files(&root).get("x").map(Vec::as_slice),
+        Some(&b"y"[..])
+    );
+}
+
+#[test]
 fn a_second_machine_from_the_same_image_reuses_the_cached_base() {
     let f = fixture();
     f.registry.push("test/app", "v1", &[layer(&[("x", b"y")])]);

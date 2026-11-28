@@ -133,10 +133,23 @@ fn run(cli: Cli, output: Output) -> Result<u8, Error> {
             }
             Ok(0)
         }
-        Command::Image(ImageCommand::Ls) => {
+        Command::Image(ImageCommand::Ls { no_trunc }) => {
             let records: Vec<ImageRecord> = engine.images()?.into_iter().map(Into::into).collect();
-            output.table(&records);
+            output.table_with(&records, |record| {
+                if no_trunc {
+                    record.cells()
+                } else {
+                    let id = libclankerd::short_image_id(
+                        &record.id,
+                        records.iter().map(|image| image.id.as_str()),
+                    );
+                    record.cells_with_id(id)
+                }
+            });
             Ok(0)
+        }
+        Command::Image(ImageCommand::Rm { force, images }) => {
+            Ok(output.batch(&images, |target| engine.remove_image(target, force)))
         }
         Command::Volume(cmd) => volume(&engine, cmd, output),
         Command::Network(cmd) => network(&engine, cmd, output),

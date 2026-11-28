@@ -248,7 +248,7 @@ impl Machine {
                 mounts: plan.guest,
                 network: net.as_ref().map(|_| NetworkConfig {
                     interface: "eth0".into(),
-                    hostname: self.id[..12].to_owned(),
+                    hostname: crate::short_generated_id(&self.id).to_owned(),
                     probe_endpoints: None,
                 }),
                 tty: info.config.tty,
@@ -385,7 +385,13 @@ impl Machine {
             return Err(Error::invalid_parameter("image is required"));
         }
         let host_config = self.inspect()?.host_config;
-        // Pulling and building can take minutes: before taking the lock.
+        let _image_lock = self
+            .inner
+            .images
+            .as_ref()
+            .map(crate::images::ImageStore::lock)
+            .transpose()?;
+        // Pulling and building can take minutes: before taking the machine lock.
         let (image, defaults, base) = self
             .inner
             .resolve_image(reference, host_config.pull_policy)?;

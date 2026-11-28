@@ -61,6 +61,28 @@ command once. `run` combines create and start, waits for the image command and
 returns its exit code; `run -d` returns immediately. Both leave the machine
 running. `exec -it` opens a separate interactive session.
 
+### Update and remove cached images
+
+Use `vmctl image ls` (or `vmctl images`) to see short image IDs. Use
+`vmctl image ls --no-trunc` or `vmctl image ls --output json` for full digests.
+
+To upgrade a machine using a refreshed tag, stop the machine, pull the tag,
+reimage, and start it again.
+
+```sh
+"$vmctl" stop sandbox
+"$vmctl" image pull debian:trixie
+"$vmctl" machine reimage sandbox debian:trixie
+"$vmctl" start sandbox
+```
+
+Reimage replaces the machine's root disk and retains its named volumes.
+Use `vmctl image rm IMAGE` (or `vmctl rmi IMAGE`) to remove a cached reference
+or image ID. Removing the last reference removes the image, its cached base
+disk, and any layers unused by other cached images. Pass `--force` with an
+image ID to remove all its references at once. Existing machine disks stay
+available after cache removal.
+
 ### Share files and keep data
 
 From the directory you want to share:

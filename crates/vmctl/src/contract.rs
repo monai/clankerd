@@ -63,7 +63,19 @@ pub enum ImageCommand {
     /// Pull a linux/arm64 OCI image into the local cache.
     Pull { image: String },
     /// List cached images.
-    Ls,
+    Ls {
+        /// Show full image IDs.
+        #[arg(long)]
+        no_trunc: bool,
+    },
+    /// Remove locally cached images or references.
+    Rm {
+        /// Remove all references when targeting an image ID.
+        #[arg(short, long)]
+        force: bool,
+        #[arg(required = true)]
+        images: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -136,14 +148,14 @@ pub enum NetworkCommand {
         #[arg(long)]
         subnet: Option<SharedNetwork>,
     },
-    /// Inspect named virtual networks as JSON.
+    /// Inspect virtual networks as JSON.
     Inspect {
-        #[arg(required = true)]
+        #[arg(required = true, value_name = "NETWORK")]
         names: Vec<String>,
     },
     /// Remove unused virtual networks.
     Rm {
-        #[arg(required = true)]
+        #[arg(required = true, value_name = "NETWORK")]
         names: Vec<String>,
     },
 }
@@ -225,7 +237,7 @@ pub struct CreateArgs {
 
 #[derive(Args, Default, Clone)]
 pub struct HostArgs {
-    /// Virtual network name. Omitted on create: default shared network.
+    /// Virtual network name or ID. Omitted on create: default shared network.
     #[arg(long, conflicts_with = "bridge_interface")]
     pub network: Option<String>,
     /// Physical LAN interface; selects bridged attachment.
@@ -476,6 +488,7 @@ fn shortcut(resource: &str, action: &str) -> String {
     match (resource, action) {
         ("machine", "ls") => "ps".into(),
         ("image", "ls") => "images".into(),
+        ("image", "rm") => "rmi".into(),
         _ => action.into(),
     }
 }
@@ -744,7 +757,9 @@ fn result_kind(action: &str) -> Option<ResultKind> {
         "pull" => ResultKind::Image,
         "logs" | "exec" => ResultKind::Stream,
         "run" => ResultKind::Run,
-        "create" | "start" | "stop" | "kill" | "update" | "reimage" | "rm" => ResultKind::Mutation,
+        "create" | "start" | "stop" | "kill" | "update" | "reimage" | "rm" | "rmi" => {
+            ResultKind::Mutation
+        }
         _ => return None,
     })
 }
@@ -786,7 +801,7 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     if t == TypeId::of::<PathBuf>() {
         return json!({"type":"path"});
     }
-    json!({"type":"string", "reference": match arg.get_id().as_str() { "machine" | "machines" => Some("machine name or identifier"), "network" => Some("existing virtual-network name"), _ => None }})
+    json!({"type":"string", "reference": match arg.get_id().as_str() { "machine" | "machines" => Some("machine name or identifier"), "network" => Some("existing virtual-network name or identifier"), _ => None }})
 }
 
 fn result_contract(resource: Option<&str>, action: &str) -> serde_json::Value {

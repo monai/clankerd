@@ -20,6 +20,7 @@ fn every_shortcut_shares_help_and_invocation_errors_with_its_canonical_command()
         ("logs", "machine", "logs"),
         ("pull", "image", "pull"),
         ("images", "image", "ls"),
+        ("rmi", "image", "rm"),
     ] {
         let invoke = |args: &[&str]| {
             std::process::Command::new(env!("CARGO_BIN_EXE_vmctl"))

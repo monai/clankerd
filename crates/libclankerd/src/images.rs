@@ -90,53 +90,101 @@ impl ImageStore {
 
     /// All cached images, newest pull first.
     pub fn list(&self) -> Result<Vec<ImageInfo>> {
-        let mut out = Vec::new();
-        for entry in fs::read_dir(self.root.join("images"))? {
-            let path = entry?.path();
-            if path.extension().is_some_and(|e| e == "json")
-                && let Ok(bytes) = fs::read(&path)
-                && let Ok(info) = serde_json::from_slice::<ImageInfo>(&bytes)
-            {
-                out.push(info);
-            }
-        }
+        let mut out: Vec<_> = self.image_records("json")?.filter_map(Result::ok).collect();
         out.sort_by_key(|i| std::cmp::Reverse(i.pulled));
         Ok(out)
     }
 
-    /// Finds a cached image by reference (`name[:tag]`, `name@sha256:...`) or
-    /// by image id (`sha256:<hex>` or an unambiguous hex prefix).
+    pub(crate) fn lock(&self) -> Result<crate::store::LifecycleLock> {
+        crate::store::LifecycleLock::acquire(&self.root, true)
+    }
+
+    /// Finds a cached image by reference or local image ID.
     pub fn find(&self, reference: &str) -> Result<Option<ImageInfo>> {
         let images = self.list()?;
-        if let Some(info) = images.iter().find(|i| i.id == reference) {
-            return Ok(Some(info.clone()));
-        }
-        let canonical = canonical_reference(reference).ok();
-        if let Some(canonical) = &canonical {
-            if let Some(info) = images.iter().find(|i| i.references.contains(canonical)) {
-                return Ok(Some(info.clone()));
+        Ok(match lookup(&images, reference)? {
+            Some((image, _)) => Some(image.clone()),
+            None => canonical_reference(reference)
+                .ok()
+                .and_then(|name| name.split_once('@').map(|(_, digest)| digest.to_owned()))
+                .and_then(|digest| images.into_iter().find(|image| image.id == digest)),
+        })
+    }
+
+    pub(crate) fn remove(&self, target: &str, force: bool) -> Result<String> {
+        let images = self.read_images("json")?;
+        self.clean_removed(self.read_images("removed")?, &images)?;
+        let (image, reference) = lookup(&images, target)?
+            .ok_or_else(|| Error::not_found(format!("no such cached image: {target}")))?;
+
+        if image.references.len() > 1 {
+            if let Some(reference) = reference {
+                let mut remaining = image.clone();
+                remaining.references.retain(|name| name != &reference);
+                self.write(&remaining)?;
+                return Ok(reference);
             }
-            // A digest reference matches the image with that id even if it was
-            // pulled under another name.
-            if let Some((_, digest)) = canonical.split_once('@')
-                && let Some(info) = images.iter().find(|i| i.id == digest)
-            {
-                return Ok(Some(info.clone()));
+            if !force {
+                return Err(Error::conflict(format!(
+                    "image {} has multiple references; use --force with the image ID to remove them",
+                    image.id
+                )));
             }
         }
-        let hex = hex_of(reference);
-        if hex.len() >= 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            let mut by_prefix = images.iter().filter(|i| hex_of(&i.id).starts_with(hex));
-            if let (Some(info), None) = (by_prefix.next(), by_prefix.next()) {
-                return Ok(Some(info.clone()));
-            }
+
+        let path = self.image_path(&image.id);
+        fs::rename(&path, path.with_extension("removed"))?;
+        self.clean_removed(vec![image.clone()], &self.read_images("json")?)?;
+        Ok(image.id.clone())
+    }
+
+    fn read_images(&self, extension: &str) -> Result<Vec<ImageInfo>> {
+        self.image_records(extension)?.collect()
+    }
+
+    fn image_records<'a>(
+        &'a self,
+        extension: &'a str,
+    ) -> Result<impl Iterator<Item = Result<ImageInfo>> + 'a> {
+        Ok(
+            fs::read_dir(self.root.join("images"))?.filter_map(move |entry| {
+                let path = match entry {
+                    Ok(entry) => entry.path(),
+                    Err(error) => return Some(Err(error.into())),
+                };
+                (path.extension().is_some_and(|ext| ext == extension))
+                    .then(|| Ok(serde_json::from_slice(&fs::read(path)?)?))
+            }),
+        )
+    }
+
+    fn clean_removed(&self, removed: Vec<ImageInfo>, retained: &[ImageInfo]) -> Result<()> {
+        if removed.is_empty() {
+            return Ok(());
         }
-        Ok(None)
+        let used_layers: BTreeSet<_> = retained
+            .iter()
+            .flat_map(|image| image.layers.iter().map(|layer| layer.digest.as_str()))
+            .collect();
+        for image in removed {
+            remove_if_present(&self.base_path(&image.id))?;
+            for layer in image.layers {
+                if !used_layers.contains(layer.digest.as_str()) {
+                    remove_if_present(&self.blob_path(&layer.digest))?;
+                }
+            }
+            fs::remove_file(self.image_path(&image.id).with_extension("removed"))?;
+        }
+        Ok(())
     }
 
     /// Pulls `reference` (anonymous auth), downloading any missing layer blobs,
     /// and records it in the cache.
     pub fn pull(&self, reference: &str) -> Result<ImageInfo> {
+        let removed = self.read_images("removed")?;
+        if !removed.is_empty() {
+            self.clean_removed(removed, &self.read_images("json")?)?;
+        }
         let parsed: Reference = reference.parse().map_err(|e| {
             Error::invalid_parameter(format!("invalid image reference \"{reference}\": {e}"))
         })?;
@@ -231,6 +279,58 @@ impl ImageStore {
             &serde_json::to_vec_pretty(info)?,
         )
     }
+}
+
+fn remove_if_present(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => Ok(result?),
+    }
+}
+
+fn lookup<'a>(
+    images: &'a [ImageInfo],
+    target: &str,
+) -> Result<Option<(&'a ImageInfo, Option<String>)>> {
+    if let Some(image) = images.iter().find(|image| image.id == target) {
+        return Ok(Some((image, None)));
+    }
+    let hex = hex_of(target);
+    if hex.len() >= 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        let mut matches = images
+            .iter()
+            .filter(|image| hex_of(&image.id).starts_with(hex));
+        if let Some(image) = matches.next() {
+            if matches.next().is_some() {
+                return Err(Error::invalid_parameter(format!(
+                    "multiple images match ID prefix {target}; use a longer prefix"
+                )));
+            }
+            return Ok(Some((image, None)));
+        }
+    }
+    if let Ok(name) = canonical_reference(target)
+        && let Some(image) = images.iter().find(|image| image.references.contains(&name))
+    {
+        return Ok(Some((image, Some(name))));
+    }
+    Ok(None)
+}
+
+pub fn short_image_id<'a>(id: &'a str, ids: impl IntoIterator<Item = &'a str>) -> &'a str {
+    let hex = hex_of(id);
+    let shared = ids
+        .into_iter()
+        .filter(|other| *other != id)
+        .map(|other| {
+            hex.bytes()
+                .zip(hex_of(other).bytes())
+                .take_while(|(a, b)| a == b)
+                .count()
+        })
+        .max()
+        .map_or(12, |len| (len + 1).max(12));
+    hex.get(..shared).unwrap_or(hex)
 }
 
 /// `name[:tag][@digest]` with registry and `library/` defaults filled in.

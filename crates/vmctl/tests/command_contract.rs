@@ -512,6 +512,7 @@ fn metadata_shortcuts_share_canonical_result_contracts() {
         ("logs", "machine", "logs"),
         ("pull", "image", "pull"),
         ("images", "image", "ls"),
+        ("rmi", "image", "rm"),
     ] {
         let group = commands.iter().find(|c| c["name"] == resource).unwrap();
         let canonical = group["commands"]

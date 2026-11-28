@@ -432,11 +432,19 @@ impl Output {
         code
     }
     pub fn table<T: Serialize + TableRecord>(&self, records: &[T]) {
+        self.table_with(records, TableRecord::cells);
+    }
+
+    pub fn table_with<T: Serialize + TableRecord>(
+        &self,
+        records: &[T],
+        cells: impl FnMut(&T) -> Vec<String>,
+    ) {
         if *self == Self::Json {
             self.json(&records);
             return;
         }
-        let rows: Vec<Vec<String>> = records.iter().map(TableRecord::cells).collect();
+        let rows: Vec<Vec<String>> = records.iter().map(cells).collect();
         let widths: Vec<usize> = T::COLUMNS
             .iter()
             .enumerate()
@@ -477,7 +485,7 @@ impl TableRecord for MachineRecord {
     const COLUMNS: &'static [&'static str] = &["MACHINE ID", "IMAGE", "STATUS", "NAMES"];
     fn cells(&self) -> Vec<String> {
         vec![
-            self.id.chars().take(12).collect(),
+            libclankerd::short_generated_id(&self.id).to_owned(),
             self.config.image.clone(),
             match self.state.status.as_str() {
                 "running" => "Up".into(),
@@ -495,9 +503,10 @@ impl TableRecord for MachineRecord {
     }
 }
 impl TableRecord for NetworkRecord {
-    const COLUMNS: &'static [&'static str] = &["NETWORK NAME", "MODE", "SUBNET"];
+    const COLUMNS: &'static [&'static str] = &["NETWORK ID", "NETWORK NAME", "MODE", "SUBNET"];
     fn cells(&self) -> Vec<String> {
         vec![
+            libclankerd::short_generated_id(&self.id).to_owned(),
             self.name.clone(),
             self.mode.clone(),
             format!("{}/{}", self.subnet.address, self.subnet.prefix_len),
@@ -513,8 +522,14 @@ impl TableRecord for VolumeRecord {
 impl TableRecord for ImageRecord {
     const COLUMNS: &'static [&'static str] = &["IMAGE ID", "REFERENCES", "SIZE"];
     fn cells(&self) -> Vec<String> {
+        self.cells_with_id(&self.id)
+    }
+}
+
+impl ImageRecord {
+    pub fn cells_with_id(&self, id: &str) -> Vec<String> {
         vec![
-            self.id.clone(),
+            id.to_owned(),
             self.references.join(", "),
             crate::contract::binary_size(self.size),
         ]

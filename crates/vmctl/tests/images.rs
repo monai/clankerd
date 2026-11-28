@@ -44,8 +44,11 @@ fn pull_then_images_lists_repository_tag_and_id() {
     let images = v(&["images"]);
     let out = text(&images.stdout);
     let row = out.lines().nth(1).expect("one image row");
-    assert!(row.contains(&digest));
+    assert_eq!(row.split_whitespace().next(), Some(&digest[7..19]));
     assert!(row.contains(&reference));
+    let full = v(&["image", "ls", "--no-trunc"]);
+    assert!(full.status.success());
+    assert!(text(&full.stdout).contains(&digest));
 }
 
 #[test]
@@ -135,4 +138,60 @@ fn failed_json_pulls_emit_null_and_an_operation_diagnostic() {
         assert_eq!(error["origin"], "operation");
         assert!(error["message"].as_str().unwrap().contains("missing"));
     }
+}
+
+#[test]
+fn removing_a_named_reference_and_forcing_an_id_preserves_other_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let reg = registry::Registry::start();
+    let v = |args: &[&str]| vmctl(dir.path(), &reg.addr, args);
+    let shared = registry::layer(&[("shared", b"yes")]);
+    let private = registry::layer(&[("private", b"yes")]);
+    let reference = |tag: &str| format!("{}/test/app:{tag}", reg.addr);
+    let digest = reg.push("test/app", "v1", &[shared.clone(), private.clone()]);
+    assert_eq!(
+        reg.push("test/app", "alias", &[shared.clone(), private]),
+        digest
+    );
+    let other_digest = reg.push("test/app", "other", &[shared]);
+    let pin = format!("{}/test/app@{digest}", reg.addr);
+    for name in [
+        &reference("v1"),
+        &reference("alias"),
+        &reference("other"),
+        &pin,
+    ] {
+        let out = v(&["pull", name]);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+    }
+
+    let short = &digest[7..19];
+    let failed = v(&["rmi", short]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(text(&failed.stderr).contains("--force"));
+    let wrong_pin = format!("{}/test/typo@{digest}", reg.addr);
+    assert_eq!(v(&["rmi", &wrong_pin]).status.code(), Some(1));
+    assert!(v(&["rmi", &pin]).status.success());
+    assert!(v(&["rmi", "-f", &reference("v1")]).status.success());
+
+    let out = v(&["images", "--output", "json"]);
+    let images: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).unwrap();
+    let image = images.iter().find(|image| image["id"] == digest).unwrap();
+    assert_eq!(image["references"], serde_json::json!([reference("alias")]));
+
+    assert!(v(&["pull", &reference("v1")]).status.success());
+    let removed = v(&["image", "rm", "--force", "--output", "json", short]);
+    assert!(removed.status.success(), "{}", text(&removed.stderr));
+    let operations: serde_json::Value = serde_json::from_slice(&removed.stdout).unwrap();
+    assert_eq!(operations[0]["id"], digest);
+
+    let out = v(&["images", "--output", "json"]);
+    let remaining: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["id"], other_digest);
+    let blobs = dir.path().join("cache/blobs/sha256");
+    let shared = remaining[0]["layers"][0]["digest"].as_str().unwrap();
+    let private = image["layers"][1]["digest"].as_str().unwrap();
+    assert!(blobs.join(&shared[7..]).is_file());
+    assert!(!blobs.join(&private[7..]).exists());
 }

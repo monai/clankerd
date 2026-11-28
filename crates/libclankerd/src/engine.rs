@@ -206,11 +206,13 @@ impl Inner {
 
     /// Where the guest dials the host (stands in for a vsock port).
     pub fn host_socket_path(&self, id: &str) -> PathBuf {
-        self.runtime_dir.join(format!("{}.host", &id[..12]))
+        self.runtime_dir
+            .join(format!("{}.host", crate::short_generated_id(id)))
     }
 
     pub fn socket_path(&self, id: &str) -> PathBuf {
-        self.runtime_dir.join(format!("{}.sock", &id[..12]))
+        self.runtime_dir
+            .join(format!("{}.sock", crate::short_generated_id(id)))
     }
 
     /// The cached image for `reference` per `policy`, and its cached base root disk.
@@ -248,27 +250,19 @@ impl Inner {
     }
 
     fn resolve_locked(&self, key: &str) -> Result<Record> {
-        let not_found = || Error::not_found(format!("no such machine: {key}"));
-        if key.is_empty() {
-            return Err(not_found());
-        }
-        let mut by_prefix = Vec::new();
-        for id in self.store.ids()? {
-            let (record, _) = self.store.load(&id)?;
-            if record.name == key || record.id == key {
-                return Ok(record);
-            }
-            if record.id.starts_with(key) {
-                by_prefix.push(record);
+        if crate::generated_id::is_full(key) {
+            match self.store.load(key) {
+                Ok((record, _)) => return Ok(record),
+                Err(error) if error.kind() == crate::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
             }
         }
-        match by_prefix.len() {
-            0 => Err(not_found()),
-            1 => Ok(by_prefix.remove(0)),
-            _ => Err(Error::invalid_parameter(format!(
-                "multiple machines match id prefix {key}"
-            ))),
-        }
+        let records = self
+            .store
+            .ids()?
+            .into_iter()
+            .map(|id| self.store.load(&id).map(|(record, _)| record));
+        crate::generated_id::resolve(records, key, "machine", |r| (&r.id, &r.name))
     }
 }
 
@@ -330,7 +324,7 @@ impl Engine {
         if let Some(name) = name {
             validate_name(name)?;
         }
-        let id = random_id()?;
+        let id = crate::generated_id::generate()?;
         let name = name.map_or_else(|| format!("machine-{}", &id[..8]), str::to_owned);
 
         // Resolve and pin the image, and build its base disk, before taking the
@@ -338,6 +332,12 @@ impl Engine {
         let requested = config.clone();
         let mut config = config;
         let mut image_config = None;
+        let _image_lock = self
+            .inner
+            .images
+            .as_ref()
+            .map(ImageStore::lock)
+            .transpose()?;
         let base = if self.inner.images.is_some() {
             let (image, defaults, base) = self
                 .inner
@@ -361,7 +361,7 @@ impl Engine {
                 if record.name == name {
                     return Err(Error::conflict(format!(
                         "machine name \"{name}\" is already in use by {}",
-                        &record.id[..12]
+                        crate::short_generated_id(&record.id)
                     )));
                 }
             }
@@ -411,12 +411,23 @@ impl Engine {
     /// Pulls `reference` into the image cache (always contacting the registry)
     /// and returns the cached image.
     pub fn pull(&self, reference: &str) -> Result<ImageInfo> {
-        self.image_store()?.pull(reference)
+        let store = self.image_store()?;
+        let _lock = store.lock()?;
+        store.pull(reference)
     }
 
     /// Lists cached images, newest pull first.
     pub fn images(&self) -> Result<Vec<ImageInfo>> {
-        self.image_store()?.list()
+        let store = self.image_store()?;
+        let _lock = store.lock()?;
+        store.list()
+    }
+
+    /// Removes a local image or cached reference.
+    pub fn remove_image(&self, target: &str, force: bool) -> Result<String> {
+        let store = self.image_store()?;
+        let _lock = store.lock()?;
+        store.remove(target, force)
     }
 
     fn image_store(&self) -> Result<&ImageStore> {
@@ -503,11 +514,4 @@ fn validate_name(name: &str) -> Result<()> {
             "invalid machine name \"{name}\": must match [a-zA-Z0-9][a-zA-Z0-9_.-]*"
         )))
     }
-}
-
-pub(crate) fn random_id() -> Result<String> {
-    use std::io::Read;
-    let mut bytes = [0u8; 32];
-    fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    Ok(crate::digest::hex(&bytes))
 }
