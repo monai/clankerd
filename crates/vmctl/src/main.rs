@@ -135,17 +135,22 @@ fn run(cli: Cli, output: Output) -> Result<u8, Error> {
         }
         Command::Image(ImageCommand::Ls { no_trunc }) => {
             let records: Vec<ImageRecord> = engine.images()?.into_iter().map(Into::into).collect();
-            output.table_with(&records, |record| {
-                if no_trunc {
-                    record.cells()
-                } else {
-                    let id = libclankerd::short_image_id(
-                        &record.id,
-                        records.iter().map(|image| image.id.as_str()),
-                    );
-                    record.cells_with_id(id)
-                }
-            });
+            if output == Output::Json {
+                output.json(&records);
+            } else {
+                let rows = records.iter().flat_map(|record| {
+                    let id = if no_trunc {
+                        record.id.as_str()
+                    } else {
+                        libclankerd::short_image_id(
+                            &record.id,
+                            records.iter().map(|image| image.id.as_str()),
+                        )
+                    };
+                    record.rows(id)
+                });
+                Output::table_rows(ImageRecord::COLUMNS, rows);
+            }
             Ok(0)
         }
         Command::Image(ImageCommand::Rm { force, images }) => {

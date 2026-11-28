@@ -432,20 +432,16 @@ impl Output {
         code
     }
     pub fn table<T: Serialize + TableRecord>(&self, records: &[T]) {
-        self.table_with(records, TableRecord::cells);
-    }
-
-    pub fn table_with<T: Serialize + TableRecord>(
-        &self,
-        records: &[T],
-        cells: impl FnMut(&T) -> Vec<String>,
-    ) {
         if *self == Self::Json {
             self.json(&records);
-            return;
+        } else {
+            Self::table_rows(T::COLUMNS, records.iter().map(TableRecord::cells));
         }
-        let rows: Vec<Vec<String>> = records.iter().map(cells).collect();
-        let widths: Vec<usize> = T::COLUMNS
+    }
+
+    pub fn table_rows(columns: &[&str], rows: impl Iterator<Item = Vec<String>>) {
+        let rows: Vec<_> = rows.collect();
+        let widths: Vec<usize> = columns
             .iter()
             .enumerate()
             .map(|(i, c)| {
@@ -457,7 +453,7 @@ impl Output {
                     + 2
             })
             .collect();
-        for row in std::iter::once(T::COLUMNS.iter().map(|s| s.to_string()).collect()).chain(rows) {
+        for row in std::iter::once(columns.iter().map(|s| s.to_string()).collect()).chain(rows) {
             for (i, cell) in row.iter().enumerate() {
                 if i + 1 == row.len() {
                     print!("{cell}");
@@ -519,20 +515,16 @@ impl TableRecord for VolumeRecord {
         vec![self.name.clone(), crate::contract::binary_size(self.size)]
     }
 }
-impl TableRecord for ImageRecord {
-    const COLUMNS: &'static [&'static str] = &["IMAGE ID", "REFERENCES", "SIZE"];
-    fn cells(&self) -> Vec<String> {
-        self.cells_with_id(&self.id)
-    }
-}
-
 impl ImageRecord {
-    pub fn cells_with_id(&self, id: &str) -> Vec<String> {
-        vec![
-            id.to_owned(),
-            self.references.join(", "),
-            crate::contract::binary_size(self.size),
-        ]
+    pub const COLUMNS: &'static [&'static str] = &["IMAGE ID", "REFERENCE", "SIZE"];
+
+    pub fn rows<'a>(&'a self, id: &'a str) -> impl Iterator<Item = Vec<String>> + 'a {
+        let size = crate::contract::binary_size(self.size);
+        self.references
+            .iter()
+            .map(String::as_str)
+            .chain(self.references.is_empty().then_some("<none>"))
+            .map(move |reference| vec![id.to_owned(), reference.to_owned(), size.clone()])
     }
 }
 

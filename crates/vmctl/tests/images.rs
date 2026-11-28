@@ -195,3 +195,43 @@ fn removing_a_named_reference_and_forcing_an_id_preserves_other_images() {
     assert!(blobs.join(&shared[7..]).is_file());
     assert!(!blobs.join(&private[7..]).exists());
 }
+
+#[test]
+fn image_tables_show_each_reference_and_keep_untagged_images_visible() {
+    let dir = tempfile::tempdir().unwrap();
+    let reg = registry::Registry::start();
+    let v = |args: &[&str]| vmctl(dir.path(), &reg.addr, args);
+    let tag = format!("{}/test/app:v1", reg.addr);
+    let alias = format!("{}/test/app:alias", reg.addr);
+    let old = reg.push("test/app", "v1", &[registry::layer(&[("file", b"old")])]);
+    assert!(v(&["pull", &tag]).status.success());
+
+    let updated = [registry::layer(&[("file", b"new")])];
+    let new = reg.push("test/app", "v1", &updated);
+    reg.push("test/app", "alias", &updated);
+    for reference in [&tag, &alias] {
+        let pulled = v(&["pull", reference]);
+        assert!(pulled.status.success(), "{}", text(&pulled.stderr));
+    }
+
+    let listed = v(&["image", "ls"]);
+    assert!(listed.status.success());
+    let output = text(&listed.stdout);
+    let mut rows = output.lines().skip(1).map(|line| {
+        let mut fields = line.split_whitespace();
+        (fields.next().unwrap(), fields.next().unwrap())
+    });
+    assert_eq!(rows.next(), Some((&new[7..19], alias.as_str())));
+    assert_eq!(rows.next(), Some((&new[7..19], tag.as_str())));
+    assert_eq!(rows.next(), Some((&old[7..19], "<none>")));
+    assert_eq!(rows.next(), None);
+
+    let listed = v(&["images", "--output", "json"]);
+    assert!(listed.status.success());
+    let images: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(images.as_array().unwrap().len(), 2);
+    assert_eq!(images[0]["id"], new);
+    assert_eq!(images[0]["references"], serde_json::json!([alias, tag]));
+    assert_eq!(images[1]["id"], old);
+    assert_eq!(images[1]["references"], serde_json::json!([]));
+}
