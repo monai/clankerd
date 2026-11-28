@@ -479,8 +479,9 @@ fn definition() -> clap::Command {
             }
         }
     }
-    for action in shortcuts {
-        root = root.subcommand(action);
+    let resource_count = root.get_subcommands().count();
+    for (index, action) in shortcuts.into_iter().enumerate() {
+        root = root.subcommand(action.display_order(resource_count + index));
     }
     root.after_help("Global options precede the resource or shortcut. Action options precede operands.\nCreate/run: IMAGE [COMMAND [ARG...]]; exec: MACHINE COMMAND [ARG...].\nAfter IMAGE or exec MACHINE all tokens belong to the guest, with no shell interpretation.\nUse -- before operands to end option parsing; a -- in the guest tail is passed literally.\nExecutable paths are resolved automatically when omitted.\nCLI values override environment values, which override documented defaults.")
 }

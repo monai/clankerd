@@ -4,6 +4,30 @@ use common::{guestd, text, vmctl};
 use serde_json::Value;
 
 #[test]
+fn root_help_lists_resources_before_their_shortcuts() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_vmctl"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let help = text(&output.stdout);
+    let names: Vec<_> = help
+        .lines()
+        .skip_while(|line| *line != "Commands:")
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "machine", "image", "network", "volume", "run", "create", "start", "update", "reimage",
+            "stop", "kill", "ps", "inspect", "logs", "exec", "rm", "pull", "images", "rmi", "help",
+        ]
+    );
+}
+
+#[test]
 fn every_shortcut_shares_help_and_invocation_errors_with_its_canonical_command() {
     for (shortcut, resource, action) in [
         ("create", "machine", "create"),
