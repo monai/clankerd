@@ -61,13 +61,9 @@ command once. `run` combines create and start, waits for the image command and
 returns its exit code; `run -d` returns immediately. Both leave the machine
 running. `exec -it` opens a separate interactive session.
 
-### Update and remove cached images
+### Upgrade a machine's image
 
-Use `vmctl image ls` (or `vmctl images`) to see short image IDs. Use
-`vmctl image ls --no-trunc` or `vmctl image ls --output json` for full digests.
-
-To upgrade a machine using a refreshed tag, stop the machine, pull the tag,
-reimage, and start it again.
+This example upgrades an existing machine named `sandbox`.
 
 ```sh
 "$vmctl" stop sandbox
@@ -76,12 +72,18 @@ reimage, and start it again.
 "$vmctl" start sandbox
 ```
 
-Reimage replaces the machine's root disk and retains its named volumes.
-Use `vmctl image rm IMAGE` (or `vmctl rmi IMAGE`) to remove a cached reference
-or image ID. Removing the last reference removes the image, its cached base
-disk, and any layers unused by other cached images. Pass `--force` with an
-image ID to remove all its references at once. Existing machine disks stay
-available after cache removal.
+Reimage replaces the root disk and keeps named volumes.
+
+### Remove cached images
+
+`vmctl image ls` shows short IDs. Add `--no-trunc` or `--output json` for full digests.
+
+- `vmctl image rm REFERENCE` removes one cached reference.
+- `vmctl rmi ID` removes an image with at most one reference.
+- `vmctl rmi -f ID` removes an image and all its references.
+
+Removing the last reference also removes the cached base disk and layers that
+no other cached image uses. Existing machines keep their root disks.
 
 ### Share files and keep data
 
