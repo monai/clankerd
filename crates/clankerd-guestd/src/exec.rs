@@ -21,7 +21,7 @@ use clankerd_proto::guest::{
     ExecState, ExecStatus, ResizeParams, SignalParams,
 };
 
-use crate::{user, workload_root};
+use crate::{RunningWorkload, user, workload_root};
 
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// How long to wait for output pipes to reach EOF after the process exited
@@ -219,37 +219,28 @@ struct Spawned {
     outputs: Vec<(u8, File)>,
 }
 
-enum SpawnError {
-    Command(i32, String),
-    Namespace(std::io::Error),
-}
-
-impl From<(i32, String)> for SpawnError {
-    fn from((code, message): (i32, String)) -> Self {
-        Self::Command(code, message)
-    }
-}
-
 impl ExecHandle {
-    pub fn run(self, input: BufReader<UnixStream>, mut out: UnixStream, namespace: Option<&File>) {
+    pub fn run(
+        self,
+        input: BufReader<UnixStream>,
+        mut out: UnixStream,
+        workload: &RunningWorkload,
+    ) {
         let upgrade = |out: &mut UnixStream| crate::reply(out, Ok(serde_json::json!({})));
         let Spawned {
             mut child,
             stdin,
             outputs,
-        } = match self.spawn(namespace) {
+        } = match self.spawn(workload.namespace.as_ref()) {
             Ok(spawned) => spawned,
-            Err(SpawnError::Namespace(error)) => {
+            Err(_) if workload.has_exited() => {
                 let _ = crate::reply(
                     &mut out,
-                    Err((
-                        ERROR_CONFLICT,
-                        format!("cannot start exec in the workload PID namespace: {error}"),
-                    )),
+                    Err((ERROR_CONFLICT, "the workload is not running".into())),
                 );
                 return;
             }
-            Err(SpawnError::Command(code, message)) => {
+            Err((code, message)) => {
                 let status = ExecStatus {
                     exit_code: code,
                     signal: None,
@@ -334,7 +325,7 @@ impl ExecHandle {
         sink.finish(&status);
     }
 
-    fn spawn(&self, namespace: Option<&File>) -> Result<Spawned, SpawnError> {
+    fn spawn(&self, namespace: Option<&File>) -> Result<Spawned, (i32, String)> {
         let spec = &self.session.spec;
         // Like Docker, an exec runs as the machine's user unless told otherwise.
         let user_spec = if spec.user.is_empty() {
@@ -384,16 +375,12 @@ impl ExecHandle {
         }
 
         let fail = |e: std::io::Error| {
-            // Linux rejects a fork into a PID namespace whose init died with ENOMEM.
-            if namespace.is_some() && e.raw_os_error() == Some(libc::ENOMEM) {
-                return SpawnError::Namespace(e);
-            }
             let code = if e.kind() == std::io::ErrorKind::NotFound {
                 127
             } else {
                 126
             };
-            SpawnError::Command(code, format!("cannot run {}: {e}", spec.argv[0]))
+            (code, format!("cannot run {}: {e}", spec.argv[0]))
         };
 
         if spec.tty {

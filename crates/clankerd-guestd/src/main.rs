@@ -80,7 +80,7 @@ struct Shared {
 struct Inner {
     exit_code: Option<i32>,
     streams: usize,
-    workload: Option<RunningWorkload>,
+    workload: Option<Arc<RunningWorkload>>,
     exit_recorded: bool,
     shutdown_requested: bool,
     startup_complete: bool,
@@ -90,7 +90,7 @@ struct Inner {
 
 struct RunningWorkload {
     pidfd: std::fs::File,
-    namespace: Option<Arc<std::fs::File>>,
+    namespace: Option<std::fs::File>,
 }
 
 impl RunningWorkload {
@@ -103,8 +103,7 @@ impl RunningWorkload {
         let namespace = BOOTED
             .load(std::sync::atomic::Ordering::Relaxed)
             .then(|| std::fs::File::open(format!("/proc/{pid}/ns/pid")).ok())
-            .flatten()
-            .map(Arc::new);
+            .flatten();
         Ok(Self { pidfd, namespace })
     }
 
@@ -135,7 +134,7 @@ impl RunningWorkload {
 }
 
 impl Inner {
-    fn require_workload(&self) -> Result<&RunningWorkload, exec::Failure> {
+    fn require_workload(&self) -> Result<&Arc<RunningWorkload>, exec::Failure> {
         let Some(workload) = self.workload.as_ref().filter(|w| !w.has_exited()) else {
             return Err((ERROR_CONFLICT, "the workload is not running".into()));
         };
@@ -272,7 +271,7 @@ fn main() {
             spawn_workload(workload, &shared.attach).and_then(
                 |mut child| match RunningWorkload::new(child.id()) {
                     Ok(workload) => {
-                        shared.inner.lock().unwrap().workload = Some(workload);
+                        shared.inner.lock().unwrap().workload = Some(Arc::new(workload));
                         Ok(child)
                     }
                     Err(error) => {
@@ -659,22 +658,16 @@ fn exec_start(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, share
     let handle = serde_json::from_value::<clankerd_proto::guest::ExecRef>(p)
         .map_err(|e| (ERROR_INVALID_PARAMETER, e.to_string()))
         .and_then(|r| {
-            let namespace = shared
-                .inner
-                .lock()
-                .unwrap()
-                .require_workload()?
-                .namespace
-                .clone();
-            Ok((shared.execs.claim(&r.id)?, namespace))
+            let workload = shared.inner.lock().unwrap().require_workload()?.clone();
+            Ok((shared.execs.claim(&r.id)?, workload))
         });
     match handle {
         Err(e) => {
             let _ = reply(&mut out, Err(e));
         }
-        Ok((handle, namespace)) => {
+        Ok((handle, workload)) => {
             shared.inner.lock().unwrap().streams += 1;
-            handle.run(input, out, namespace.as_deref());
+            handle.run(input, out, &workload);
             end_stream(shared);
         }
     }
