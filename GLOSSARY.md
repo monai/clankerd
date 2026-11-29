@@ -4,6 +4,8 @@ Clankerd manages machines and their connectivity. This glossary defines the lang
 
 ## Language
 
+### Machines
+
 **Machine**:
 A virtual machine managed by clankerd that runs a workload.
 _Avoid_: Container when referring to the machine itself.
@@ -14,6 +16,8 @@ _Avoid_: Server when referring to the host's role in machine networking.
 
 **Guest**:
 The operating system and software running inside a machine.
+
+### Networking
 
 **Virtual network**:
 A group of machines whose membership permits peer communication within the group and defines an isolation boundary against other virtual networks.
@@ -54,6 +58,8 @@ _Avoid_: Shared network when referring to a physical LAN attachment.
 The network endpoint through which a guest sends traffic destined beyond its local subnet.
 _Avoid_: Physical router when the endpoint belongs to the host's virtual networking.
 
+### Guest management
+
 **Guest management environment**:
 The privileged filesystem and execution context inside a machine, independent of the workload's files and configuration.
 
@@ -62,3 +68,8 @@ The management software running inside the guest management environment.
 
 **Guest control plane dependencies**:
 The third-party binaries, libraries and supporting files required by the guest control plane.
+
+### Workload
+
+**Workload environment**:
+The image-derived filesystem and execution context inside a **machine** where the developer runs tools and services.
