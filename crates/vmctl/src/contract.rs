@@ -394,15 +394,16 @@ pub fn invocation() -> (Cli, results::Output) {
     while let Some((_, child)) = leaf.subcommand() {
         leaf = child;
     }
-    let output = if leaf
+    let output = match leaf
         .try_get_one::<String>("output")
         .ok()
         .flatten()
-        .is_some_and(|s| s == "json")
+        .map(String::as_str)
     {
-        results::Output::Json
-    } else {
-        results::Output::Human
+        Some("table") => results::Output::Table,
+        Some("json") => results::Output::Json,
+        None => results::Output::Default,
+        Some(format) => unreachable!("unexpected output format: {format}"),
     };
     let mut cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| invocation_error(e, json));
     if let Command::Machine(command) = &mut cli.command
@@ -500,12 +501,22 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
     {
         let policy = kind.policy(None);
         if !policy.formats.is_empty() {
+            let help = match kind {
+                ResultKind::Run => "Select JSON output for detached runs (--detach only)".into(),
+                _ if policy.formats.contains(&policy.default_stdout) => {
+                    format!("Result representation (default: {})", policy.default_stdout)
+                }
+                _ => format!(
+                    "Result representation. When omitted, prints {}",
+                    policy.default_stdout
+                ),
+            };
             command = command.arg(
                 clap::Arg::new("output")
                     .long("output")
                     .value_name("FORMAT")
                     .value_parser(policy.formats.to_vec())
-                    .help(format!("Result representation (default: {})", policy.human)),
+                    .help(help),
             );
         }
     }
@@ -819,26 +830,26 @@ fn result_contract(resource: Option<&str>, action: &str) -> serde_json::Value {
         _ => &[],
     };
     let policy = kind.policy(resource);
-    json!({"kind":kind,"default_stdout":policy.human,"json_shape":policy.shape,"schema":policy.schema,"allowed_output":policy.formats,"table_columns":columns,
+    json!({"kind":kind,"default_stdout":policy.default_stdout,"json_shape":policy.shape,"schema":policy.schema,"allowed_output":policy.formats,"table_columns":columns,
         "eligibility":match action { "update" | "reimage" => "stopped", "exec" => "running", _ => "library lifecycle rules" },
         "batch":"every independent supplied target attempted in input order; no rollback"})
 }
 
 struct ResultPolicy<'a> {
-    human: &'static str,
+    default_stdout: &'static str,
     shape: &'static str,
     schema: Option<&'a str>,
     formats: &'static [&'static str],
 }
 impl ResultKind {
     fn policy<'a>(&self, resource: Option<&'a str>) -> ResultPolicy<'a> {
-        let (human, shape, schema, formats): (_, _, _, &[&str]) = match self {
+        let (default_stdout, shape, schema, formats): (_, _, _, &[&str]) = match self {
             Self::List => {
                 let schema = match resource {
                     Some("machine") => Some("machine_summary"),
                     other => other,
                 };
-                ("table", "array", schema, &["human", "json"])
+                ("table", "array", schema, &["table", "json"])
             }
             Self::Inspect => ("json", "array", resource, &["json"]),
             Self::Mutation => (
@@ -862,7 +873,7 @@ impl ResultKind {
             ),
         };
         ResultPolicy {
-            human,
+            default_stdout,
             shape,
             schema,
             formats,

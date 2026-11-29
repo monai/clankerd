@@ -249,6 +249,11 @@ fn machine_lists_emit_records_matching_the_summary_contract() {
     let ps = commands.iter().find(|c| c["name"] == "ps").unwrap();
     assert_eq!(list["result"]["schema"], "machine_summary");
     assert_eq!(ps["result"], list["result"]);
+    assert_eq!(list["result"]["default_stdout"], "table");
+    assert_eq!(
+        list["result"]["allowed_output"],
+        serde_json::json!(["table", "json"])
+    );
     assert_eq!(inspect["result"]["schema"], "machine");
     let columns = ["MACHINE ID", "IMAGE", "STATUS", "NAMES"];
     assert_eq!(list["result"]["table_columns"], serde_json::json!(columns));
@@ -277,7 +282,7 @@ fn machine_lists_emit_records_matching_the_summary_contract() {
     assert!(records[0].get("workload").is_none());
     validator.validate(&records[0]).unwrap();
 
-    for args in [&["machine", "ls"][..], &["ps"][..]] {
+    for args in [&["machine", "ls"][..], &["ps", "--output", "table"][..]] {
         let out = v(args);
         assert!(out.status.success(), "{}", text(&out.stderr));
         let table = text(&out.stdout);
@@ -499,9 +504,14 @@ fn lists_use_shared_tables_and_typed_json_for_every_resource() {
                 .output()
                 .unwrap()
         };
-        let human = invoke(&[resource, "ls"]);
-        assert!(human.status.success(), "{}", text(&human.stderr));
-        assert_eq!(text(&human.stdout).lines().count(), 1);
+        let default = invoke(&[resource, "ls"]);
+        assert!(default.status.success(), "{}", text(&default.stderr));
+        assert_eq!(text(&default.stdout).lines().count(), 1);
+        let table = invoke(&[resource, "ls", "--output", "table"]);
+        assert!(table.status.success(), "{}", text(&table.stderr));
+        assert_eq!(table.stdout, default.stdout, "{resource}");
+        let invalid = invoke(&[resource, "ls", "--output", "csv"]);
+        assert_eq!(invalid.status.code(), Some(2), "{resource}");
         let json = invoke(&[resource, "ls", "--output", "json"]);
         assert!(json.status.success());
         assert_eq!(

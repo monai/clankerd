@@ -409,7 +409,8 @@ impl From<ImageInfo> for ImageRecord {
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Output {
     #[default]
-    Human,
+    Default,
+    Table,
     Json,
 }
 impl Output {
@@ -437,7 +438,7 @@ impl Output {
         for target in names {
             let (id, error) = match f(target) {
                 Ok(id) => {
-                    if *self == Self::Human {
+                    if *self == Self::Default {
                         println!("{id}");
                     }
                     (Some(id), None)
