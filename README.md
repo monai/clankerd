@@ -143,7 +143,7 @@ flowchart TB
         Net <-->|Ethernet relay| VM
     end
     subgraph guest["Linux machine"]
-        Init["clankerd-guestd · PID 1"] -->|starts and supervises| Work["Image ENTRYPOINT/CMD and exec sessions"]
+        Init["clankerd-guestd · PID 1"] -->|starts and supervises| Work["Workload PID 1 · ENTRYPOINT and CMD"]
         Work --> Root["Image root disk and named volumes"]
     end
     FFI -->|boots| Init
@@ -162,8 +162,12 @@ flowchart TB
 4. **Stop:** guestd shuts down the machine. Saved configuration, the machine
    disk and named volumes remain for the next start.
 
-The image command can exit while the machine keeps running. `exec` still works;
-`stop` or `kill` ends the machine. Restart policies apply to machine failure.
+The command resolved from `ENTRYPOINT` and `CMD` runs as PID 1 in the workload's
+PID namespace. When it exits, Linux ends the remaining workload processes.
+Active exec sessions close and new exec requests fail. The machine stays up.
+Use `vmctl inspect` for the workload exit code and `vmctl logs` for console output.
+Stop and start the machine to boot a fresh workload with the same disk and mounts.
+Restart policies apply to machine failure.
 An unexpected native machine exit can require manual restart when network
 ownership cannot be confirmed, even with an automatic restart policy.
 

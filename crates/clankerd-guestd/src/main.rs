@@ -52,8 +52,8 @@ use clankerd_proto::guest::{
     ERROR_CONFLICT, ERROR_INVALID_PARAMETER, ERROR_METHOD_NOT_FOUND, Event, ExitAcknowledgment,
     ExitObserver, METHOD_ACKNOWLEDGE_EXIT, METHOD_ATTACH, METHOD_EVENTS, METHOD_EXEC_CREATE,
     METHOD_EXEC_INSPECT, METHOD_EXEC_KILL, METHOD_EXEC_RESIZE, METHOD_EXEC_START, METHOD_KILL,
-    METHOD_SET_CLOCK, METHOD_SHUTDOWN, METHOD_STARTUP_COMPLETE, ShutdownParams, SignalParams,
-    Workload,
+    METHOD_SET_CLOCK, METHOD_SHUTDOWN, METHOD_STARTUP_COMPLETE, METHOD_WORKLOAD_STATE,
+    ShutdownParams, SignalParams, Workload, WorkloadState,
 };
 use clankerd_proto::varlink::{self, Call, Reply};
 use serde_json::Value;
@@ -80,13 +80,73 @@ struct Shared {
 struct Inner {
     exit_code: Option<i32>,
     streams: usize,
-    /// Process id of the workload while it runs.
-    workload_pid: Option<i32>,
+    workload: Option<RunningWorkload>,
     exit_recorded: bool,
     shutdown_requested: bool,
     startup_complete: bool,
     expect_attach: bool,
     attach_acknowledged: bool,
+}
+
+struct RunningWorkload {
+    pidfd: std::fs::File,
+    namespace: Option<Arc<std::fs::File>>,
+}
+
+impl RunningWorkload {
+    fn new(pid: u32) -> std::io::Result<Self> {
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0u32) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let pidfd = unsafe { std::fs::File::from_raw_fd(fd as i32) };
+        let namespace = BOOTED
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .then(|| std::fs::File::open(format!("/proc/{pid}/ns/pid")).ok())
+            .flatten()
+            .map(Arc::new);
+        Ok(Self { pidfd, namespace })
+    }
+
+    fn has_exited(&self) -> bool {
+        let mut fd = libc::pollfd {
+            fd: self.pidfd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        unsafe { libc::poll(&mut fd, 1, 0) > 0 }
+    }
+
+    fn signal(&self, signal: i32) -> std::io::Result<()> {
+        let result = unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                self.pidfd.as_raw_fd(),
+                signal,
+                std::ptr::null::<libc::siginfo_t>(),
+                0u32,
+            )
+        };
+        if result < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+impl Inner {
+    fn require_workload(&self) -> Result<&RunningWorkload, exec::Failure> {
+        let Some(workload) = self.workload.as_ref().filter(|w| !w.has_exited()) else {
+            return Err((ERROR_CONFLICT, "the workload is not running".into()));
+        };
+        if BOOTED.load(std::sync::atomic::Ordering::Relaxed) && workload.namespace.is_none() {
+            return Err((
+                ERROR_CONFLICT,
+                "the workload PID namespace is unavailable".into(),
+            ));
+        }
+        Ok(workload)
+    }
 }
 
 fn main() {
@@ -208,10 +268,22 @@ fn main() {
         attach: Arc::default(),
     });
     if let Some(workload) = &workload {
-        let child = spawn_workload(workload, &shared.attach);
-        if let Ok(c) = &child {
-            shared.inner.lock().unwrap().workload_pid = Some(c.id() as i32);
-        }
+        let child =
+            spawn_workload(workload, &shared.attach).and_then(
+                |mut child| match RunningWorkload::new(child.id()) {
+                    Ok(workload) => {
+                        shared.inner.lock().unwrap().workload = Some(workload);
+                        Ok(child)
+                    }
+                    Err(error) => {
+                        eprintln!("clankerd-guestd: opening workload pidfd: {error}");
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        power::release(child.id());
+                        Err(126)
+                    }
+                },
+            );
         let shared = shared.clone();
         std::thread::spawn(move || supervise(child, shared, exit_file));
     }
@@ -285,17 +357,19 @@ fn spawn_workload(w: &Workload, attach: &Arc<attach::Attach>) -> Result<std::pro
             cmd.env(k, v);
         }
     }
-    workload_root::configure(&mut cmd, &w.working_dir).map_err(|e| {
-        eprintln!("workload namespace: {e}");
-        126
-    })?;
+    workload_root::configure(&mut cmd, &w.working_dir, workload_root::CommandRole::Init).map_err(
+        |e| {
+            eprintln!("workload namespace: {e}");
+            126
+        },
+    )?;
     if let Some(user) = &user {
         user::drop_privileges(&mut cmd, user);
     }
     let spawned = if attach::Attach::wanted(w) {
         attach.spawn(&mut cmd, w)
     } else {
-        power::spawn_owned(&mut cmd)
+        workload_root::spawn_init(&mut cmd)
     };
     spawned.map_err(|e| {
         eprintln!("clankerd-guestd: cannot run {prog}: {e}");
@@ -331,7 +405,7 @@ fn supervise(
     {
         let mut g = shared.inner.lock().unwrap();
         g.exit_code = Some(code);
-        g.workload_pid = None;
+        g.workload = None;
     }
     shared.attach.finish(clankerd_proto::guest::ExecStatus {
         exit_code: code,
@@ -349,8 +423,6 @@ fn supervise(
     }
     {
         let mut g = shared.inner.lock().unwrap();
-        g.exit_code = Some(code);
-        g.workload_pid = None;
         g.exit_recorded |= exit_recorded;
     }
     shared.cv.notify_all();
@@ -458,6 +530,17 @@ fn serve(
             let _ = events(&mut out, &shared);
             end_stream(&shared);
         }
+        METHOD_WORKLOAD_STATE => {
+            let workload = {
+                let state = shared.inner.lock().unwrap();
+                if let Some(exit_code) = state.exit_code {
+                    Some(WorkloadState::Exited { exit_code })
+                } else {
+                    state.workload.as_ref().map(|_| WorkloadState::Running)
+                }
+            };
+            let _ = reply(&mut out, Ok(serde_json::to_value(workload).unwrap()));
+        }
         METHOD_EXEC_START => exec_start(input, out, call.parameters, &shared),
         METHOD_ATTACH => attach(input, out, call.parameters, &shared),
         METHOD_SHUTDOWN | METHOD_KILL => {
@@ -494,7 +577,7 @@ fn serve(
             let _ = reply(&mut out, result);
         }
         METHOD_EXEC_CREATE | METHOD_EXEC_RESIZE | METHOD_EXEC_KILL | METHOD_EXEC_INSPECT => {
-            let result = exec_call(&call, &shared.execs);
+            let result = exec_call(&call, &shared);
             let _ = reply(&mut out, result);
         }
         _ => {
@@ -515,13 +598,11 @@ fn signal_workload(call: &Call, shared: &Shared) -> Result<Value, exec::Failure>
     } else {
         params::<SignalParams>(call)?.signal
     };
-    if let Some(pid) = shared.inner.lock().unwrap().workload_pid {
-        // SAFETY: signal delivery to the command owned by this guest agent.
-        if unsafe { libc::kill(pid, signal) } < 0 {
-            let error = std::io::Error::last_os_error();
-            if !shutdown || error.raw_os_error() != Some(libc::ESRCH) {
-                return Err((ERROR_CONFLICT, format!("signalling the workload: {error}")));
-            }
+    if let Some(workload) = &shared.inner.lock().unwrap().workload {
+        if let Err(error) = workload.signal(signal)
+            && (!shutdown || error.raw_os_error() != Some(libc::ESRCH))
+        {
+            return Err((ERROR_CONFLICT, format!("signalling the workload: {error}")));
         }
     } else if !shutdown {
         return Err((ERROR_CONFLICT, "the workload is not running".into()));
@@ -555,13 +636,18 @@ fn params<T: serde::de::DeserializeOwned>(call: &Call) -> Result<T, exec::Failur
         .map_err(|e| (ERROR_INVALID_PARAMETER, e.to_string()))
 }
 
-fn exec_call(call: &Call, execs: &exec::Registry) -> Result<Value, exec::Failure> {
+fn exec_call(call: &Call, shared: &Shared) -> Result<Value, exec::Failure> {
     fn json<T: serde::Serialize>(v: &T) -> Value {
         serde_json::to_value(v).unwrap()
     }
     let empty = || serde_json::json!({});
+    let execs = &shared.execs;
     match call.method.as_str() {
-        METHOD_EXEC_CREATE => Ok(json(&execs.create(params(call)?)?)),
+        METHOD_EXEC_CREATE => {
+            let state = shared.inner.lock().unwrap();
+            state.require_workload()?;
+            Ok(json(&execs.create(params(call)?)?))
+        }
         METHOD_EXEC_RESIZE => execs.resize(&params(call)?).map(|()| empty()),
         METHOD_EXEC_KILL => execs.kill(&params(call)?).map(|()| empty()),
         _ => Ok(json(&execs.inspect(&params(call)?)?)),
@@ -572,17 +658,23 @@ fn exec_call(call: &Call, execs: &exec::Registry) -> Result<Value, exec::Failure
 fn exec_start(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, shared: &Arc<Shared>) {
     let handle = serde_json::from_value::<clankerd_proto::guest::ExecRef>(p)
         .map_err(|e| (ERROR_INVALID_PARAMETER, e.to_string()))
-        .and_then(|r| shared.execs.claim(&r.id));
+        .and_then(|r| {
+            let namespace = shared
+                .inner
+                .lock()
+                .unwrap()
+                .require_workload()?
+                .namespace
+                .clone();
+            Ok((shared.execs.claim(&r.id)?, namespace))
+        });
     match handle {
         Err(e) => {
             let _ = reply(&mut out, Err(e));
         }
-        Ok(handle) => {
-            if reply(&mut out, Ok(serde_json::json!({}))).is_err() {
-                return;
-            }
+        Ok((handle, namespace)) => {
             shared.inner.lock().unwrap().streams += 1;
-            handle.run(input, out);
+            handle.run(input, out, namespace.as_deref());
             end_stream(shared);
         }
     }
@@ -603,9 +695,8 @@ fn attach(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, shared: &
         state.expect_attach = true;
     }
     let signal = |sig: i32| {
-        if let Some(pid) = shared.inner.lock().unwrap().workload_pid {
-            // SAFETY: plain signal delivery to the workload we spawned and have not reaped.
-            unsafe { libc::kill(pid, sig) };
+        if let Some(workload) = &shared.inner.lock().unwrap().workload {
+            let _ = workload.signal(sig);
         }
     };
     shared.attach.run(params, input, out, signal, &reply);

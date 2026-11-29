@@ -77,7 +77,11 @@ fn machine_shortcuts_and_canonical_commands_have_the_same_observable_effects() {
             let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
             let running = matches!(shortcut, "ps" | "stop" | "kill" | "exec" | "logs");
             if !matches!(shortcut, "create" | "run") {
-                let setup = if running {
+                let setup = if shortcut == "exec" {
+                    vec![
+                        "machine", "run", "-d", "--name", "saved", "img", "sleep", "60",
+                    ]
+                } else if running {
                     vec![
                         "machine", "run", "-d", "--name", "saved", "img", "printf", "example",
                     ]

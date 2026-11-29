@@ -151,7 +151,9 @@ fn create_then_start_runs_the_machine_and_it_can_start_again() {
 
     assert!(cli.run(&["start", "later"]).status.success());
     assert_eq!(cli.status_of("later"), "running 0");
-    assert!(cli.run(&["exec", "later", "true"]).status.success());
+    let rejected = cli.run(&["exec", "later", "true"]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(text(&rejected.stderr).contains("workload is not running"));
     assert!(cli.run(&["stop", "later"]).status.success());
     assert!(cli.run(&["start", "later"]).status.success());
 }

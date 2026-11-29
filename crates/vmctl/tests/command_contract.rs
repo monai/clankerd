@@ -427,11 +427,9 @@ fn foreground_output_is_byte_correct_without_opening_stdin() {
     assert_eq!(out.status.code(), Some(7), "{}", text(&out.stderr));
     assert_eq!(out.stdout, b"\xff\0out");
     assert_eq!(out.stderr, b"\xfeerr");
-    assert!(
-        vmctl(dir.path(), &guestd, &["exec", "bytes", "true"])
-            .status
-            .success()
-    );
+    let rejected = vmctl(dir.path(), &guestd, &["exec", "bytes", "true"]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(text(&rejected.stderr).contains("workload is not running"));
 }
 
 #[test]

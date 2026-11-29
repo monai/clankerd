@@ -56,6 +56,7 @@ pub mod vmm;
 mod vmspawn_populator;
 mod volumes;
 
+pub use clankerd_proto::guest::WorkloadState;
 pub use config::{
     HostConfig, MachineConfig, NetworkMode, PullPolicy, RestartPolicy, SharedNetwork, SocketBinding,
 };

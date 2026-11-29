@@ -6,6 +6,15 @@ pub const INTERFACE: &str = "io.clankerd.Guest";
 
 /// Streaming method: replies `ready` first, then `exited` when the workload ends.
 pub const METHOD_EVENTS: &str = "io.clankerd.Guest.Events";
+pub const METHOD_WORKLOAD_STATE: &str = "io.clankerd.Guest.WorkloadState";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum WorkloadState {
+    Running,
+    Exited { exit_code: i32 },
+}
+
 /// The library has completed startup and can recover the workload's exit result.
 pub const METHOD_STARTUP_COMPLETE: &str = "io.clankerd.Guest.StartupComplete";
 /// Confirms the helper recorded an exit code, or an attached client received it.

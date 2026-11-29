@@ -21,7 +21,7 @@ use clankerd_proto::guest::{
     ExecState, ExecStatus, ResizeParams, SignalParams,
 };
 
-use crate::user;
+use crate::{user, workload_root};
 
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// How long to wait for output pipes to reach EOF after the process exited
@@ -219,29 +219,55 @@ struct Spawned {
     outputs: Vec<(u8, File)>,
 }
 
+enum SpawnError {
+    Command(i32, String),
+    Namespace(std::io::Error),
+}
+
+impl From<(i32, String)> for SpawnError {
+    fn from((code, message): (i32, String)) -> Self {
+        Self::Command(code, message)
+    }
+}
+
 impl ExecHandle {
-    /// Runs the session to completion on an upgraded connection.
-    pub fn run(self, input: BufReader<UnixStream>, out: UnixStream) {
-        let sink = Arc::new(Sink::new(out));
-        let spawned = match self.spawn() {
-            Ok(s) => s,
-            Err((code, msg)) => {
-                sink.output(frame::CHANNEL_STDERR, format!("{msg}\n").as_bytes());
+    pub fn run(self, input: BufReader<UnixStream>, mut out: UnixStream, namespace: Option<&File>) {
+        let upgrade = |out: &mut UnixStream| crate::reply(out, Ok(serde_json::json!({})));
+        let Spawned {
+            mut child,
+            stdin,
+            outputs,
+        } = match self.spawn(namespace) {
+            Ok(spawned) => spawned,
+            Err(SpawnError::Namespace(error)) => {
+                let _ = crate::reply(
+                    &mut out,
+                    Err((
+                        ERROR_CONFLICT,
+                        format!("cannot start exec in the workload PID namespace: {error}"),
+                    )),
+                );
+                return;
+            }
+            Err(SpawnError::Command(code, message)) => {
                 let status = ExecStatus {
                     exit_code: code,
                     signal: None,
                 };
                 self.session.state.lock().unwrap().exit = Some(status.clone());
-                sink.finish(&status);
+                if upgrade(&mut out).is_ok() {
+                    let sink = Sink::new(out);
+                    sink.output(frame::CHANNEL_STDERR, format!("{message}\n").as_bytes());
+                    sink.finish(&status);
+                }
                 return;
             }
         };
-        let Spawned {
-            mut child,
-            stdin,
-            outputs,
-        } = spawned;
         self.session.state.lock().unwrap().pid = Some(child.id() as i32);
+        if upgrade(&mut out).is_err() {
+            let _ = self.session.kill(libc::SIGKILL);
+        }
+        let sink = Arc::new(Sink::new(out));
 
         let (done_tx, done_rx) = mpsc::channel::<()>();
         let readers = outputs.len();
@@ -308,7 +334,7 @@ impl ExecHandle {
         sink.finish(&status);
     }
 
-    fn spawn(&self) -> Result<Spawned, (i32, String)> {
+    fn spawn(&self, namespace: Option<&File>) -> Result<Spawned, SpawnError> {
         let spec = &self.session.spec;
         // Like Docker, an exec runs as the machine's user unless told otherwise.
         let user_spec = if spec.user.is_empty() {
@@ -337,7 +363,7 @@ impl ExecHandle {
         } else {
             &spec.working_dir
         };
-        crate::workload_root::configure(&mut cmd, cwd)
+        workload_root::configure(&mut cmd, cwd, workload_root::CommandRole::Exec)
             .map_err(|e| (126, format!("workload namespace: {e}")))?;
 
         let tty = spec.tty;
@@ -358,12 +384,16 @@ impl ExecHandle {
         }
 
         let fail = |e: std::io::Error| {
+            // Linux rejects a fork into a PID namespace whose init died with ENOMEM.
+            if namespace.is_some() && e.raw_os_error() == Some(libc::ENOMEM) {
+                return SpawnError::Namespace(e);
+            }
             let code = if e.kind() == std::io::ErrorKind::NotFound {
                 127
             } else {
                 126
             };
-            (code, format!("cannot run {}: {e}", spec.argv[0]))
+            SpawnError::Command(code, format!("cannot run {}: {e}", spec.argv[0]))
         };
 
         if spec.tty {
@@ -373,13 +403,12 @@ impl ExecHandle {
             cmd.stdin(Stdio::from(dup(&slave)?))
                 .stdout(Stdio::from(dup(&slave)?))
                 .stderr(Stdio::from(slave));
-            let child = crate::power::spawn_owned(&mut cmd).map_err(fail)?;
+            let read = File::from(dup(&master)?);
+            let write = File::from(dup(&master)?);
+            let child = workload_root::spawn_exec(&mut cmd, namespace).map_err(fail)?;
             // The Command still owns slave dups; release them so EOF can happen.
             drop(cmd);
-            let master = Arc::new(master);
-            self.session.state.lock().unwrap().master = Some(master.clone());
-            let read = File::from(master.try_clone().map_err(|e| (126, e.to_string()))?);
-            let write = File::from(master.try_clone().map_err(|e| (126, e.to_string()))?);
+            self.session.state.lock().unwrap().master = Some(Arc::new(master));
             Ok(Spawned {
                 child,
                 stdin: Some(write),
@@ -393,7 +422,7 @@ impl ExecHandle {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-            let mut child = crate::power::spawn_owned(&mut cmd).map_err(fail)?;
+            let mut child = workload_root::spawn_exec(&mut cmd, namespace).map_err(fail)?;
             let stdin = child.stdin.take().map(|p| File::from(OwnedFd::from(p)));
             let out = File::from(OwnedFd::from(child.stdout.take().unwrap()));
             let err = File::from(OwnedFd::from(child.stderr.take().unwrap()));

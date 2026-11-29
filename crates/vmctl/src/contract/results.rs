@@ -30,6 +30,7 @@ pub struct MachineRecord {
     pub config: ConfigRecord,
     pub host_config: HostRecord,
     pub state: StateRecord,
+    pub workload: Option<WorkloadRecord>,
     pub network: Option<NetworkStatusRecord>,
 }
 #[derive(Serialize, JsonSchema)]
@@ -87,6 +88,12 @@ pub struct StateRecord {
     pub started_at: Option<u64>,
     pub finished_at: Option<u64>,
     pub restart_count: u32,
+}
+#[derive(Serialize, JsonSchema)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum WorkloadRecord {
+    Running,
+    Exited { exit_code: i32 },
 }
 #[derive(Serialize, JsonSchema)]
 pub struct NetworkStatusRecord {
@@ -271,6 +278,12 @@ impl From<MachineInfo> for MachineRecord {
                 finished_at: s.finished_at.map(timestamp),
                 restart_count: s.restart_count,
             },
+            workload: i.workload.map(|workload| match workload {
+                libclankerd::WorkloadState::Running => WorkloadRecord::Running,
+                libclankerd::WorkloadState::Exited { exit_code } => {
+                    WorkloadRecord::Exited { exit_code }
+                }
+            }),
             network: i.network.map(|n| NetworkStatusRecord {
                 addresses: n.addresses.into_iter().map(|a| a.to_string()).collect(),
                 address_details: n

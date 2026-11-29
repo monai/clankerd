@@ -29,19 +29,21 @@ fn wait_does_not_finish_until_the_guest_process_has_exited() {
 }
 
 #[test]
-fn stop_timeout_covers_guest_shutdown_after_the_workload_exits() {
+fn stop_timeout_escalates_when_the_workload_ignores_the_stop_signal() {
     let env = Env::new();
     let engine = env.engine();
-    let machine = create(&engine, "shutdown-timeout", "sleep 60");
+    let ready = env.root().join("ready");
+    let script = format!("trap '' TERM; touch {}; exec sleep 60", ready.display());
+    let machine = create(&engine, "shutdown-timeout", &script);
     machine.start().unwrap();
-    // An active exec keeps a subscriber open after the main workload stops.
-    let exec = machine
-        .exec_create(libclankerd::ExecConfig {
-            cmd: vec!["sleep".into(), "60".into()],
-            ..Default::default()
-        })
-        .unwrap();
-    let _streams = exec.start().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !ready.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "workload did not start"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     machine.stop(Duration::from_millis(100)).unwrap();
     assert_eq!(machine.wait().unwrap().exit_code, 137);
 }

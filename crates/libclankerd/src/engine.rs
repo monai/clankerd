@@ -482,7 +482,7 @@ impl Engine {
         let mut out = Vec::new();
         for id in self.inner.store.ids()? {
             // A machine removed since `ids()` is simply skipped.
-            if let Ok(info) = Machine::new(self.inner.clone(), id).inspect()
+            if let Ok(info) = Machine::new(self.inner.clone(), id).inspect_for_list()
                 && (all || info.state.status == crate::Status::Running)
             {
                 out.push(info);

@@ -1,4 +1,3 @@
-//! one persistent workload mount namespace; shared guest PID/network namespaces.
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io;
@@ -135,7 +134,8 @@ pub fn keeper() -> io::Result<()> {
         libc::MS_BIND | libc::MS_REC,
         "",
     )?;
-    for name in ["proc", "sys", "dev", "run/clankerd-resolver"] {
+    fs::create_dir_all(workload_path("/proc")?)?;
+    for name in ["sys", "dev", "run/clankerd-resolver"] {
         let target = workload_path(name)?;
         fs::create_dir_all(&target)?;
         crate::boot::mount(
@@ -188,7 +188,12 @@ pub fn keeper() -> io::Result<()> {
     }
 }
 
-pub fn configure(cmd: &mut Command, cwd: &str) -> io::Result<()> {
+pub enum CommandRole {
+    Init,
+    Exec,
+}
+
+pub fn configure(cmd: &mut Command, cwd: &str, role: CommandRole) -> io::Result<()> {
     let keeper = KEEPER.load(Ordering::Relaxed);
     if keeper == 0 {
         if !cwd.is_empty() {
@@ -206,8 +211,21 @@ pub fn configure(cmd: &mut Command, cwd: &str) -> io::Result<()> {
             if libc::setns(namespace.as_raw_fd(), libc::CLONE_NEWNS) < 0
                 || libc::fchdir(root.as_raw_fd()) < 0
                 || libc::chroot(c".".as_ptr()) < 0
-                || libc::chdir(cwd.as_ptr()) < 0
             {
+                return Err(io::Error::last_os_error());
+            }
+            if matches!(role, CommandRole::Init)
+                && libc::mount(
+                    c"proc".as_ptr(),
+                    c"/proc".as_ptr(),
+                    c"proc".as_ptr(),
+                    libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+                    std::ptr::null(),
+                ) < 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::chdir(cwd.as_ptr()) < 0 {
                 return Err(io::Error::last_os_error());
             }
             // Keep Rust's exec-error pipe alive until exec; mark all extra
@@ -225,4 +243,40 @@ pub fn configure(cmd: &mut Command, cwd: &str) -> io::Result<()> {
         });
     }
     Ok(())
+}
+
+pub fn spawn_init(cmd: &mut Command) -> io::Result<std::process::Child> {
+    if KEEPER.load(Ordering::Relaxed) == 0 {
+        return crate::power::spawn_owned(cmd);
+    }
+    spawn_in_pid_namespace(cmd, || unsafe { libc::unshare(libc::CLONE_NEWPID) })
+}
+
+pub fn spawn_exec(cmd: &mut Command, namespace: Option<&File>) -> io::Result<std::process::Child> {
+    match namespace {
+        Some(namespace) => spawn_in_pid_namespace(cmd, || unsafe {
+            libc::setns(namespace.as_raw_fd(), libc::CLONE_NEWPID)
+        }),
+        None => crate::power::spawn_owned(cmd),
+    }
+}
+
+fn spawn_in_pid_namespace(
+    cmd: &mut Command,
+    select_namespace: impl FnOnce() -> libc::c_int,
+) -> io::Result<std::process::Child> {
+    // PID namespace selection is per calling thread and applies to its next
+    // child. Restore it before the caller can create threads or other children.
+    let management = File::open("/proc/thread-self/ns/pid")?;
+    if select_namespace() < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let result = crate::power::spawn_owned(cmd);
+    if unsafe { libc::setns(management.as_raw_fd(), libc::CLONE_NEWPID) } < 0 {
+        crate::die(&format!(
+            "restoring the management PID namespace: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    result
 }

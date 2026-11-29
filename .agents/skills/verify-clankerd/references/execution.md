@@ -53,9 +53,43 @@ The prototype lifecycle scaffold is `crates/vmctl/tests/native_verification.rs`.
 mise exec -- cmake --build --preset default --target verify-host-lifecycle
 ```
 
-CMake supplies `OUT` from its configured signed artifact directory. `IMAGE` selects the fixture image, defaulting to `ghcr.io/monai/clankers:slim`. The Rust journey checks exec after workload completion and disk persistence across stop/start, then asserts owned-machine removal. Each CLI command has a 180-second deadline through `test-support`; stdout and stderr files exist while it runs. Timeout terminates the command process group, but does not itself establish VM removal. Cleanup uses bounded public CLI commands. The printed `/tmp/clankerd-verification-*` directory contains `manifest.json`, `source.patch`, numbered command/result/stdout/stderr files, console output and `cleanup.json`. The manifest records checkout revision, tracked patch digest and binary digest separately. It does not establish that binary bytes were built from that checkout. Untracked files are not included in the patch identity. Return this directory and the Cargo exit status to the Linux agent. Native VM execution remains unverified here.
+CMake sets `OUT` to the signed artifact directory. `IMAGE` defaults to
+`ghcr.io/monai/clankers:slim`. The lifecycle test checks PID 1, process
+visibility, exec termination and rejection, inspect and logs, disk persistence,
+graceful stop, timeout escalation, and machine removal.
 
-Storage, networking, recovery, workloads, distribution and bridge groups remain planned coverage, without executable targets. Terminal, stdin, stream separation and signal assertions remain planned within lifecycle coverage. The existing `test-native` target builds signed artifacts and runs ignored native bind-semantic tests serially. It is a storage subset.
+Each CLI command has a 180-second deadline. On timeout, the runner kills the
+command group. Check `cleanup.json` for the VM removal result.
+
+Return the Cargo exit status and the printed `/tmp/clankerd-verification-*`
+directory for either test. It contains numbered commands, results, streams,
+console output, cleanup status, and source and artifact identity. The manifest
+records the revision, tracked patch digest, and binary digest separately.
+Build the bundle from the recorded checkout and patch.
+
+### Foreground Docker
+
+Build the signed bundle and push the [DinD fixture](../../../../images/dind/README.md).
+Set `DIND_IMAGE` to the pushed reference. For an HTTP registry, set
+`DIND_INSECURE_REGISTRY` to its address. The test loads an ARM64 image archive
+from the host to avoid a guest registry pull.
+
+```sh
+inner_archive="$(mktemp /tmp/clankerd-hello-world.XXXXXX)"
+docker pull --platform linux/arm64 hello-world:latest
+docker save -o "$inner_archive" hello-world:latest
+
+DIND_INNER_IMAGE_ARCHIVE="$inner_archive" \
+OUT="$PWD/build/artifact" mise exec -- cargo test --locked -p vmctl --test native_verification -- \
+  foreground_dockerd_runs_as_workload_pid_one_and_stops_cleanly --exact --ignored --nocapture --test-threads=1
+```
+
+The test checks foreground `dockerd` at PID 1, Unix socket readiness,
+an inner container, and a clean workload exit through `vmctl stop`.
+
+`test-native` builds signed artifacts and checks bind semantics serially.
+Broader storage, networking, recovery, distribution, bridge, and interactive
+terminal checks need separate evidence.
 ```sh
 mise exec -- cmake --build --preset default --target test-native
 ```

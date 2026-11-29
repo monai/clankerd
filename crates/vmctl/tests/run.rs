@@ -103,6 +103,11 @@ fn run_ps_inspect_rm() {
         serde_json::from_slice(&v(&["inspect", "three"]).stdout).unwrap();
     assert_eq!(inspect[0]["state"]["status"], "running");
     assert_eq!(inspect[0]["state"]["exit_code"], 0);
+    assert_eq!(inspect[0]["workload"]["status"], "exited");
+    assert_eq!(inspect[0]["workload"]["exit_code"], 3);
+    let rejected = v(&["exec", "three", "true"]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("workload is not running"));
 
     assert!(v(&["stop", "ok", "three"]).status.success());
     assert!(v(&["rm", "ok", "three"]).status.success());
