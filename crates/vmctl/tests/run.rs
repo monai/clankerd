@@ -105,6 +105,19 @@ fn run_ps_inspect_rm() {
     assert_eq!(inspect[0]["state"]["exit_code"], 0);
     assert_eq!(inspect[0]["workload"]["status"], "exited");
     assert_eq!(inspect[0]["workload"]["exit_code"], 3);
+    let listed = v(&["ps", "--output", "json"]);
+    assert!(listed.status.success(), "{}", common::text(&listed.stderr));
+    let summaries: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let three = summaries
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|summary| summary["name"] == "three")
+        .expect("the running machine remains listed after its workload exits");
+    assert_eq!(three["id"], inspect[0]["id"]);
+    assert_eq!(three["state"], inspect[0]["state"]);
+    assert!(three.get("workload").is_none());
+
     let rejected = v(&["exec", "three", "true"]);
     assert_eq!(rejected.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("workload is not running"));

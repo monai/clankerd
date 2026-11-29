@@ -679,7 +679,7 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
         "identifiers":{"machine_create_run":"full machine identifier", "machine_existing_mutations":"supplied name or identifier", "image":"sha256 digest", "network_volume":"name"},
         "collections": {"env":"key-based library override", "mounts":"unique guest targets and named volume sources; multiple named volumes supported", "sockets":"unique guest endpoints", "update":"remove then add; omitted fields preserved; at least one change required", "removal":{"absent_target":"success", "duplicates":"idempotent", "eligibility":"existing stopped machine"}},
         "eligibility": {"update":"stopped", "reimage":"stopped", "exec":"running"},
-        "schemas": {"machine": schemars::schema_for!(results::MachineRecord), "image": schemars::schema_for!(results::ImageRecord), "network": schemars::schema_for!(results::NetworkRecord), "volume": schemars::schema_for!(results::VolumeRecord), "operation": schemars::schema_for!(results::Operation), "diagnostic": schemars::schema_for!(results::Diagnostic)}})
+        "schemas": {"machine": schemars::schema_for!(results::MachineRecord), "machine_summary": schemars::schema_for!(results::MachineSummaryRecord), "image": schemars::schema_for!(results::ImageRecord), "network": schemars::schema_for!(results::NetworkRecord), "volume": schemars::schema_for!(results::VolumeRecord), "operation": schemars::schema_for!(results::Operation), "diagnostic": schemars::schema_for!(results::Diagnostic)}})
 }
 
 fn binary_size(bytes: u64) -> String {
@@ -812,7 +812,7 @@ fn result_contract(resource: Option<&str>, action: &str) -> serde_json::Value {
         return serde_json::Value::Null;
     };
     let columns: &[&str] = match resource {
-        Some("machine") => results::MachineRecord::COLUMNS,
+        Some("machine") => results::MachineSummaryRecord::COLUMNS,
         Some("image") => results::ImageRecord::COLUMNS,
         Some("network") => results::NetworkRecord::COLUMNS,
         Some("volume") => results::VolumeRecord::COLUMNS,
@@ -833,7 +833,13 @@ struct ResultPolicy<'a> {
 impl ResultKind {
     fn policy<'a>(&self, resource: Option<&'a str>) -> ResultPolicy<'a> {
         let (human, shape, schema, formats): (_, _, _, &[&str]) = match self {
-            Self::List => ("table", "array", resource, &["human", "json"]),
+            Self::List => {
+                let schema = match resource {
+                    Some("machine") => Some("machine_summary"),
+                    other => other,
+                };
+                ("table", "array", schema, &["human", "json"])
+            }
             Self::Inspect => ("json", "array", resource, &["json"]),
             Self::Mutation => (
                 "identifier per success",

@@ -1,6 +1,6 @@
 //! Public result records; persistence records are mapped into these explicitly.
 use libclankerd::{
-    BindSemantics, Error, ImageInfo, MachineInfo, Mount, VirtualNetwork, VolumeInfo,
+    BindSemantics, Error, ImageInfo, MachineInfo, MachineSummary, Mount, VirtualNetwork, VolumeInfo,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -22,6 +22,12 @@ pub struct Operation {
 }
 #[derive(Serialize, JsonSchema)]
 pub struct MachineRecord {
+    #[serde(flatten)]
+    pub summary: MachineSummaryRecord,
+    pub workload: Option<WorkloadRecord>,
+}
+#[derive(Serialize, JsonSchema)]
+pub struct MachineSummaryRecord {
     pub id: String,
     pub name: String,
     /// Milliseconds since Unix epoch (UTC).
@@ -30,7 +36,6 @@ pub struct MachineRecord {
     pub config: ConfigRecord,
     pub host_config: HostRecord,
     pub state: StateRecord,
-    pub workload: Option<WorkloadRecord>,
     pub network: Option<NetworkStatusRecord>,
 }
 #[derive(Serialize, JsonSchema)]
@@ -201,6 +206,42 @@ fn timestamp(t: SystemTime) -> u64 {
 }
 impl From<MachineInfo> for MachineRecord {
     fn from(i: MachineInfo) -> Self {
+        let MachineInfo {
+            id,
+            name,
+            created,
+            config,
+            host_config,
+            image_id,
+            image_config,
+            state,
+            workload,
+            network,
+        } = i;
+        Self {
+            summary: MachineSummary {
+                id,
+                name,
+                created,
+                config,
+                host_config,
+                image_id,
+                image_config,
+                state,
+                network,
+            }
+            .into(),
+            workload: workload.map(|workload| match workload {
+                libclankerd::WorkloadState::Running => WorkloadRecord::Running,
+                libclankerd::WorkloadState::Exited { exit_code } => {
+                    WorkloadRecord::Exited { exit_code }
+                }
+            }),
+        }
+    }
+}
+impl From<MachineSummary> for MachineSummaryRecord {
+    fn from(i: MachineSummary) -> Self {
         let c = i.config;
         let h = i.host_config;
         let s = i.state;
@@ -278,12 +319,6 @@ impl From<MachineInfo> for MachineRecord {
                 finished_at: s.finished_at.map(timestamp),
                 restart_count: s.restart_count,
             },
-            workload: i.workload.map(|workload| match workload {
-                libclankerd::WorkloadState::Running => WorkloadRecord::Running,
-                libclankerd::WorkloadState::Exited { exit_code } => {
-                    WorkloadRecord::Exited { exit_code }
-                }
-            }),
             network: i.network.map(|n| NetworkStatusRecord {
                 addresses: n.addresses.into_iter().map(|a| a.to_string()).collect(),
                 address_details: n
@@ -490,7 +525,7 @@ pub trait TableRecord {
     const COLUMNS: &'static [&'static str];
     fn cells(&self) -> Vec<String>;
 }
-impl TableRecord for MachineRecord {
+impl TableRecord for MachineSummaryRecord {
     const COLUMNS: &'static [&'static str] = &["MACHINE ID", "IMAGE", "STATUS", "NAMES"];
     fn cells(&self) -> Vec<String> {
         vec![

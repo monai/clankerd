@@ -51,9 +51,17 @@ enum Tunnels {
     Reattach,
 }
 
-enum WorkloadInspection {
-    Live,
-    Recorded,
+#[derive(Debug, Clone, Serialize)]
+pub struct MachineSummary {
+    pub id: String,
+    pub name: String,
+    pub created: SystemTime,
+    pub config: MachineConfig,
+    pub host_config: HostConfig,
+    pub image_id: String,
+    pub image_config: Option<ImageConfig>,
+    pub state: MachineState,
+    pub network: Option<clankerd_proto::guest::NetworkStatus>,
 }
 
 /// Everything `inspect` reports: the creation-time record plus current state.
@@ -93,14 +101,46 @@ impl Machine {
     }
 
     pub fn inspect(&self) -> Result<MachineInfo> {
-        self.inspect_with(WorkloadInspection::Live)
+        let MachineSummary {
+            id,
+            name,
+            created,
+            config,
+            host_config,
+            image_id,
+            image_config,
+            state,
+            network,
+        } = self.summary()?;
+        let workload = match state.status {
+            Status::Running => self.recorded_workload().or_else(|| {
+                guest::call(
+                    &self.inner.socket_path(&self.id),
+                    clankerd_proto::guest::METHOD_WORKLOAD_STATE,
+                    &serde_json::json!({}),
+                    Some(Instant::now() + Duration::from_secs(2)),
+                )
+                .ok()
+                .and_then(|value| serde_json::from_value(value).ok())
+            }),
+            Status::Exited | Status::Dead => self.recorded_workload(),
+            _ => None,
+        };
+        Ok(MachineInfo {
+            id,
+            name,
+            created,
+            config,
+            host_config,
+            image_id,
+            image_config,
+            state,
+            network,
+            workload,
+        })
     }
 
-    pub(crate) fn inspect_for_list(&self) -> Result<MachineInfo> {
-        self.inspect_with(WorkloadInspection::Recorded)
-    }
-
-    fn inspect_with(&self, workload_inspection: WorkloadInspection) -> Result<MachineInfo> {
+    pub(crate) fn summary(&self) -> Result<MachineSummary> {
         let (record, state) = self.inner.store.load(&self.id)?;
         let mut network: Option<clankerd_proto::guest::NetworkStatus> =
             if state.status == Status::Running && self.inner.net.is_some() {
@@ -126,21 +166,7 @@ impl Machine {
             network.ready = false;
             network.diagnostic = "native Ethernet attachment is unavailable; restart the VM to restore networking; vsock management remains independent".into();
         }
-        let workload = match (state.status, workload_inspection) {
-            (Status::Running, WorkloadInspection::Live) => self.recorded_workload().or_else(|| {
-                guest::call(
-                    &self.inner.socket_path(&self.id),
-                    clankerd_proto::guest::METHOD_WORKLOAD_STATE,
-                    &serde_json::json!({}),
-                    Some(Instant::now() + Duration::from_secs(2)),
-                )
-                .ok()
-                .and_then(|value| serde_json::from_value(value).ok())
-            }),
-            (Status::Running | Status::Exited | Status::Dead, _) => self.recorded_workload(),
-            _ => None,
-        };
-        Ok(MachineInfo {
+        Ok(MachineSummary {
             id: record.id,
             name: record.name,
             created: record.created,
@@ -149,7 +175,6 @@ impl Machine {
             image_id: record.image_id,
             image_config: record.image_config,
             state,
-            workload,
             network,
         })
     }

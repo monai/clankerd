@@ -220,7 +220,7 @@ fn machine(engine: &Engine, command: MachineCommand, output: Output) -> Result<u
             Ok(n.to_owned())
         })),
         MachineCommand::Ps { all } => {
-            let records: Vec<MachineRecord> =
+            let records: Vec<MachineSummaryRecord> =
                 engine.list(all)?.into_iter().map(Into::into).collect();
             output.table(&records);
             Ok(0)

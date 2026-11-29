@@ -13,7 +13,7 @@ use crate::events::MachineEvent;
 use crate::events::{EventBus, Events};
 use crate::image_config::ImageConfig;
 use crate::images::{ImageInfo, ImageStore};
-use crate::machine::{Machine, MachineInfo};
+use crate::machine::{Machine, MachineSummary};
 use crate::net::{NetSpec, Network};
 use crate::rootdisk::{DiskPopulator, clone_file, ensure_base};
 use crate::state::MachineState;
@@ -478,11 +478,11 @@ impl Engine {
     }
 
     /// Lists machines, newest first; only running ones unless `all`.
-    pub fn list(&self, all: bool) -> Result<Vec<MachineInfo>> {
+    pub fn list(&self, all: bool) -> Result<Vec<MachineSummary>> {
         let mut out = Vec::new();
         for id in self.inner.store.ids()? {
             // A machine removed since `ids()` is simply skipped.
-            if let Ok(info) = Machine::new(self.inner.clone(), id).inspect_for_list()
+            if let Ok(info) = Machine::new(self.inner.clone(), id).summary()
                 && (all || info.state.status == crate::Status::Running)
             {
                 out.push(info);

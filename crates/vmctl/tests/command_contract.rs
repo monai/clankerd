@@ -234,6 +234,62 @@ fn exported_contract_is_deterministic_and_describes_public_resources() {
 }
 
 #[test]
+fn machine_lists_emit_records_matching_the_summary_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let guestd = guestd();
+    let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
+    let out = v(&["--describe-contract"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let contract: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let commands = contract["command"]["commands"].as_array().unwrap();
+    let machine = commands.iter().find(|c| c["name"] == "machine").unwrap();
+    let actions = machine["commands"].as_array().unwrap();
+    let list = actions.iter().find(|c| c["name"] == "ls").unwrap();
+    let inspect = actions.iter().find(|c| c["name"] == "inspect").unwrap();
+    let ps = commands.iter().find(|c| c["name"] == "ps").unwrap();
+    assert_eq!(list["result"]["schema"], "machine_summary");
+    assert_eq!(ps["result"], list["result"]);
+    assert_eq!(inspect["result"]["schema"], "machine");
+    let columns = ["MACHINE ID", "IMAGE", "STATUS", "NAMES"];
+    assert_eq!(list["result"]["table_columns"], serde_json::json!(columns));
+
+    let schema = &contract["schemas"]["machine_summary"];
+    let summary_fields = schema["properties"].as_object().unwrap();
+    let mut inspect_fields = contract["schemas"]["machine"]["properties"]
+        .as_object()
+        .unwrap()
+        .clone();
+    assert!(inspect_fields.remove("workload").is_some());
+    assert_eq!(summary_fields, &inspect_fields);
+    let validator = jsonschema::validator_for(schema).unwrap();
+
+    let created = v(&["create", "--name", "example", "img", "true"]);
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    let canonical = v(&["machine", "ls", "-a", "--output", "json"]);
+    let shortcut = v(&["ps", "-a", "--output", "json"]);
+    for out in [&canonical, &shortcut] {
+        assert!(out.status.success(), "{}", text(&out.stderr));
+    }
+    assert_eq!(canonical.stdout, shortcut.stdout);
+    let records: Vec<serde_json::Value> = serde_json::from_slice(&canonical.stdout).unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["name"], "example");
+    assert!(records[0].get("workload").is_none());
+    validator.validate(&records[0]).unwrap();
+
+    for args in [&["machine", "ls"][..], &["ps"][..]] {
+        let out = v(args);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let table = text(&out.stdout);
+        let header = table.lines().next().unwrap();
+        assert_eq!(
+            header.split_whitespace().collect::<Vec<_>>(),
+            ["MACHINE", "ID", "IMAGE", "STATUS", "NAMES"]
+        );
+    }
+}
+
+#[test]
 fn exported_bind_schema_requires_exactly_the_supported_semantics() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_vmctl"))
         .arg("--describe-contract")

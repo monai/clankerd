@@ -66,7 +66,7 @@ pub use events::{EventAction, Events, MachineEvent};
 pub use exec::{Exec, ExecConfig, ExecInfo, ExecOutput, ExecStatus, ExecStdin, ExecStreams};
 pub use image_config::ImageConfig;
 pub use images::{ImageInfo, LayerInfo, short_image_id};
-pub use machine::{Machine, MachineInfo};
+pub use machine::{Machine, MachineInfo, MachineSummary};
 pub use mount::{BindSemantics, Mount, parse_size};
 pub use rootdisk::{DiskPopulator, LocalGuestdPopulator};
 pub use signal::parse_signal;
