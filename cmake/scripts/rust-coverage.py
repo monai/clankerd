@@ -90,7 +90,6 @@ def coverage(env):
                CARGO_BUILD_JOBS=env.get("COVERAGE_JOBS", "2"),
                LLVM_PROFILE_FILE_NAME="clankerd-%p-%m%c.profraw")
     env["RUSTFLAGS"] = env.get("RUSTFLAGS", "") + " -Cllvm-args=-runtime-counter-relocation -Zcoverage-options=branch"
-    # Let llvm-cov supply the exact instrumentation environment used by helpers and tests.
     output = cargo("llvm-cov", "show-env", "--sh", env=env,
                    capture=True, toolchain=toolchain).stdout
     for line in output.splitlines():

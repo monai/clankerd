@@ -32,7 +32,6 @@ fn runs_without_an_exit_file_and_reports_exit_over_events() {
         .arg(config(dir.path(), "exit 7"))
         .env("LISTEN_FDS", "1")
         .stdin(Stdio::null());
-    // SAFETY: dup2 is async-signal-safe.
     unsafe {
         cmd.pre_exec(move || {
             if fd == 3 {
@@ -46,7 +45,6 @@ fn runs_without_an_exit_file_and_reports_exit_over_events() {
     }
     let mut child = cmd.spawn().unwrap();
 
-    // A slow observer must still recover an immediate exit beyond the old 300 ms linger.
     std::thread::sleep(std::time::Duration::from_millis(350));
     assert!(child.try_wait().unwrap().is_none());
 
@@ -162,7 +160,6 @@ fn disconnected_event_observers_release_guest_descriptors_while_workload_runs() 
         .env("LISTEN_FDS", "1")
         .stdin(Stdio::null())
         .process_group(0);
-    // SAFETY: dup2/fcntl are async-signal-safe and fd belongs to our listener.
     unsafe {
         cmd.pre_exec(move || {
             if fd == 3 {
@@ -204,7 +201,6 @@ fn disconnected_event_observers_release_guest_descriptors_while_workload_runs() 
     std::thread::sleep(std::time::Duration::from_millis(500));
     let after = descriptors();
     let alive = child.try_wait().unwrap().is_none();
-    // SAFETY: only this test's VMM/workload process group is signalled.
     unsafe {
         libc::kill(-(child.id() as i32), libc::SIGKILL);
     }

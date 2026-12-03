@@ -33,11 +33,9 @@ unsafe extern "C" {
 }
 pub struct Interface {
     handle: *mut c_void,
-    // Kept alive until vmnet_stop has drained the callback queue.
     wake: Arc<UnixDatagram>,
     notifications: UnixDatagram,
 }
-// The worker owns packet I/O; dispatch callbacks only signal the wake socket.
 unsafe impl Send for Interface {}
 impl Drop for Interface {
     fn drop(&mut self) {

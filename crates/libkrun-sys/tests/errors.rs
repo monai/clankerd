@@ -6,7 +6,6 @@ use libkrun_sys::{Error, ErrorKind};
 
 #[test]
 fn missing_hypervisor_entitlement_names_the_entitlement_and_the_fix() {
-    // HV_DENIED, as returned by Hypervisor.framework's hv_vm_create.
     let e = Error::from_hv_return(0xfae9_4007);
     assert_eq!(e.kind(), ErrorKind::EntitlementMissing);
     let msg = e.to_string();
@@ -35,7 +34,6 @@ fn unknown_hypervisor_codes_are_reported_in_hex() {
 
 #[test]
 fn missing_libkrunfw_identifies_the_installed_library() {
-    // krun_start_enter returns -ENOENT when libkrunfw cannot be loaded.
     let e = Error::from_krun("krun_start_enter", -2);
     assert_eq!(e.kind(), ErrorKind::KernelLibraryMissing);
     assert!(e.to_string().contains("native loader"), "{e}");

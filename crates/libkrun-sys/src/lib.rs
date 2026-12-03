@@ -254,9 +254,6 @@ pub fn boot(config: BootConfig) -> Result<std::convert::Infallible, Error> {
     let argv_ptrs = ptrs(&argv);
     let env_ptrs = ptrs(&env);
 
-    // SAFETY: every pointer passed below comes from a CString or a
-    // NULL-terminated pointer array that outlives the call; ctx is the id
-    // libkrun returned.
     unsafe {
         check("krun_set_log_level", ffi::krun_set_log_level(2))?;
         let ctx = ffi::krun_create_ctx();
@@ -307,7 +304,6 @@ pub fn boot(config: BootConfig) -> Result<std::convert::Infallible, Error> {
                     0,
                 ),
             )?;
-            // The accepted configuration transfers the descriptor to libkrun.
             let _ = n.socket.into_raw_fd();
         }
         for p in &config.vsock_ports {
@@ -322,7 +318,6 @@ pub fn boot(config: BootConfig) -> Result<std::convert::Infallible, Error> {
             ffi::krun_set_exec(ctx, exec.as_ptr(), argv_ptrs.as_ptr(), env_ptrs.as_ptr()),
         )?;
         let rc = ffi::krun_start_enter(ctx);
-        // Only reached when setup failed.
         Err(Error::from_krun("krun_start_enter", rc))
     }
 }

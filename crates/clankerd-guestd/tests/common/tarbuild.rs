@@ -54,7 +54,6 @@ impl<'a> Meta<'a> {
 impl Tb {
     /// Entries default to the caller's own uid/gid so unprivileged runs can apply them.
     pub fn new() -> Self {
-        // SAFETY: no preconditions.
         let (uid, gid) = unsafe { (libc::geteuid() as u64, libc::getegid() as u64) };
         Tb {
             b: Builder::new(Vec::new()),

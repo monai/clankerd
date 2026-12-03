@@ -50,7 +50,6 @@ impl Vmm for LocalProcessVmm {
             .stdout(console.try_clone()?)
             .stderr(console)
             .process_group(0);
-        // SAFETY: only async-signal-safe calls (dup2, fcntl) between fork and exec.
         unsafe {
             cmd.pre_exec(move || {
                 if fd == 3 {
@@ -66,7 +65,6 @@ impl Vmm for LocalProcessVmm {
             Error::unavailable(format!("cannot start {}: {e}", self.guestd.display()))
         })?;
         let pid = child.id();
-        // Reap it if it ends while we are still alive.
         std::thread::spawn(move || {
             let _ = child.wait();
         });

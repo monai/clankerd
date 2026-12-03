@@ -19,8 +19,6 @@ class NativeShutdown(unittest.TestCase):
         cls.addClassCleanup(cls.directory.cleanup)
         directory = Path(cls.directory.name)
         fixture = directory / 'shutdown.c'
-        # Include the actual implementation so its private handle layout stays
-        # authoritative. Only the two framework calls are replaced.
         fixture.write_text(f'#include {json.dumps(str(ROOT / "crates/clankerd-network/src/vmnet.c"))}\n' + r'''
 static int mode;
 vmnet_return_t vmnet_interface_set_event_callback(interface_ref interface, interface_event_t events,

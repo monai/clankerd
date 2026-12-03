@@ -179,7 +179,6 @@ where
         match read_frame(&mut frames_in) {
             Ok(Some(Frame::Data(d))) => {
                 if sock_out.write_all(&d).is_err() {
-                    // Nobody reads on that side any more: stop both directions.
                     let _ = sock_out.shutdown(Shutdown::Both);
                     break;
                 }
@@ -189,7 +188,6 @@ where
                 break;
             }
             Ok(None) | Err(_) => {
-                // The framed side vanished: nothing more will arrive either way.
                 let _ = sock_out.shutdown(Shutdown::Both);
                 break;
             }

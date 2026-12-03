@@ -1,5 +1,3 @@
-/* Cross-build declarations for the public macOS 15 vmnet ABI.
- * Native builds compile against Apple's SDK, checking these uses there too. */
 #include <dispatch/dispatch.h>
 #include <stdint.h>
 #include <sys/uio.h>

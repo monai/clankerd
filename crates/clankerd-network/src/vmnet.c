@@ -106,7 +106,6 @@ int clankerd_vmnet_watch(clankerd_interface* handle, int fd) {
   return vmnet_interface_set_event_callback(handle->interface, VMNET_INTERFACE_PACKETS_AVAILABLE, handle->queue,
                                             ^(interface_event_t event, xpc_object_t metadata) {
                                               unsigned char signal = 0;
-                                              // A full notification socket already has a wakeup pending.
                                               if (send(fd, &signal, 1, 0) < 0 && errno != EAGAIN && errno != ENOBUFS)
                                                 abort();
                                             }) == VMNET_SUCCESS

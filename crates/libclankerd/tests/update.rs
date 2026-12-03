@@ -30,7 +30,6 @@ fn update_applies_resources_and_mounts_to_a_stopped_machine() {
     let event = events.next_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(event.action, EventAction::Updated);
 
-    // The new configuration is what the next start uses.
     drop(engine);
     let engine = env.engine();
     assert_eq!(
@@ -58,7 +57,6 @@ fn update_rejects_immutable_fields_and_lists_them() {
     assert!(err.message().contains("image"), "{err}");
     assert!(err.message().contains("cmd"), "{err}");
     assert!(!err.message().contains("entrypoint"), "{err}");
-    // Nothing was applied.
     assert_eq!(m.inspect().unwrap().host_config, info.host_config);
 }
 

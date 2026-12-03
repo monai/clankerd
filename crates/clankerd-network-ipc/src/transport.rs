@@ -11,12 +11,10 @@ use std::{
 const WIRE_VERSION: u64 = 1;
 
 pub struct Connection(Object);
-// A libXPC connection may be moved between threads; it is not exposed as Sync.
 unsafe impl Send for Connection {}
 impl Connection {
     pub fn connect() -> io::Result<Self> {
         let connection = unsafe { Object::from_owned(ffi::clankerd_xpc_connect()) }?;
-        // XPC connections are lazy; request() reports service availability.
         Ok(Self(connection))
     }
     pub fn request(&self, request: &Request) -> io::Result<Reply> {
@@ -80,7 +78,6 @@ fn read_message<T: DeserializeOwned>(message: Ref<'_>) -> io::Result<T> {
 }
 
 pub fn serve(server: Server) -> ! {
-    // dispatch_main never returns; the immutable callback table lives on this stack.
     unsafe {
         ffi::clankerd_xpc_serve(
             (&server as *const Server).cast_mut().cast(),
@@ -117,12 +114,11 @@ extern "C" fn request(
         Ok(reply) => (Ok(reply.response), reply.packet),
         Err(error) => (Err(error), None),
     };
-    // XPC duplicates a borrowed FD; its Rust owner drops after the reply is filled.
     match unsafe { write_message(reply, &result, packet.as_ref().map(AsFd::as_fd)) } {
         Ok(()) => true,
         Err(error) => {
             eprintln!("cannot encode network reply: {error}");
-            false // The C adapter cancels the connection; no fabricated fallback response.
+            false
         }
     }
 }

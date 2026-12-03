@@ -76,7 +76,6 @@ impl Unpacker {
         let abs = self.target.join(&rel);
 
         if rel.as_os_str().is_empty() {
-            // The root entry only carries metadata for the target directory.
             if ty.is_dir() {
                 self.remember_dir(rel, meta);
             }
@@ -125,7 +124,6 @@ impl Unpacker {
                 self.ensure_parent(&target_rel)?;
                 remove_non_dir(&abs)?;
                 let (from, to) = (cstr(&self.target.join(target_rel))?, cstr(&abs)?);
-                // SAFETY: valid NUL-terminated paths; link() does not follow symlinks.
                 check(unsafe { libc::link(from.as_ptr(), to.as_ptr()) })?;
             }
             EntryType::Char | EntryType::Block | EntryType::Fifo => {
@@ -144,7 +142,6 @@ impl Unpacker {
                     }
                 };
                 let path = cstr(&abs)?;
-                // SAFETY: valid NUL-terminated path.
                 let made = check(unsafe { libc::mknod(path.as_ptr(), kind | 0o600, dev) });
                 match made {
                     Err(e) if self.lenient && e.raw_os_error() == Some(libc::EPERM) => {
@@ -305,7 +302,6 @@ fn apply(path: &Path, meta: &Meta, chmod: bool, lenient: bool) -> io::Result<()>
             )
     };
     let c = cstr(path)?;
-    // SAFETY: valid NUL-terminated path.
     if let Err(e) = check(unsafe { libc::lchown(c.as_ptr(), meta.uid, meta.gid) })
         && !denied(&e)
     {
@@ -313,7 +309,6 @@ fn apply(path: &Path, meta: &Meta, chmod: bool, lenient: bool) -> io::Result<()>
     }
     for (name, value) in &meta.xattrs {
         let name = CString::new(name.clone()).map_err(io::Error::other)?;
-        // SAFETY: valid strings; value pointer and length describe a live slice.
         let set = check(unsafe {
             libc::lsetxattr(
                 c.as_ptr(),
@@ -333,7 +328,6 @@ fn apply(path: &Path, meta: &Meta, chmod: bool, lenient: bool) -> io::Result<()>
         }
     }
     if chmod {
-        // SAFETY: valid NUL-terminated path.
         check(unsafe { libc::chmod(c.as_ptr(), meta.mode) })?;
     }
     let times = [
@@ -346,7 +340,6 @@ fn apply(path: &Path, meta: &Meta, chmod: bool, lenient: bool) -> io::Result<()>
             tv_nsec: meta.mtime.1 as _,
         },
     ];
-    // SAFETY: valid path and a two-element timespec array.
     check(unsafe {
         libc::utimensat(
             libc::AT_FDCWD,

@@ -209,7 +209,6 @@ impl Machine {
             let busy = status == Status::Running
                 || starting.contains(&self.id)
                 || (!restart && status == Status::Restarting);
-            // A restart whose machine was stopped or removed meanwhile is off.
             let cancelled = restart && status != Status::Restarting;
             if busy || cancelled {
                 if restart {
@@ -269,7 +268,6 @@ impl Machine {
         let _ = fs::remove_file(dir.join("kill-request"));
 
         let root_disk = Some(dir.join(crate::engine::ROOT_DISK)).filter(|d| d.exists());
-        // Grows the volume file if its size increased; binds are checked here.
         let plan = crate::mount::plan(
             &VolumeStore::new(self.inner.store.volumes_dir()),
             &info.host_config.mounts,
@@ -451,7 +449,6 @@ impl Machine {
             .as_ref()
             .map(crate::images::ImageStore::lock)
             .transpose()?;
-        // Pulling and building can take minutes: before taking the machine lock.
         let (image, defaults, base) = self
             .inner
             .resolve_image(reference, host_config.pull_policy)?;
@@ -471,7 +468,6 @@ impl Machine {
             .unwrap_or_else(|| record.config.clone());
         requested.image = reference.to_owned();
         let config = defaults.merge(&requested)?;
-        // Swap the disk in atomically, so a failure leaves the old one.
         let dir = self.inner.store.machine_dir(&self.id);
         let part = dir.join(format!("{}.new", crate::engine::ROOT_DISK));
         let _ = fs::remove_file(&part);
@@ -660,7 +656,6 @@ impl Machine {
         match state.status {
             Status::Running => {}
             Status::Restarting => {
-                // Waiting for a restart: stopping cancels it.
                 self.inner.update_state(&self.id, |s| {
                     if s.status == Status::Restarting {
                         s.status = Status::Exited;
@@ -696,7 +691,6 @@ impl Machine {
         }
 
         match self.kill(libc::SIGKILL) {
-            // It ended between the check and the kill.
             Err(e) if e.kind() == ErrorKind::Conflict => self.inner.stop_net(&self.id),
             other => other,
         }
@@ -736,7 +730,6 @@ impl Machine {
         self.inner.emit(&self.id, EventAction::Killed, None);
         self.inner.forced().insert(self.id.clone());
         kill_group(pid);
-        // The monitor records the end; return once it has.
         self.wait_until(
             Some(Instant::now() + Duration::from_secs(10)),
             WaitFor::RunEnd,
@@ -748,7 +741,6 @@ impl Machine {
     /// Everything the machine printed on its console (kernel, guestd and
     /// workload output) since it was created. Empty before the first start.
     pub fn logs(&self) -> Result<Vec<u8>> {
-        // Existence check first so unknown ids report NotFound.
         self.inspect()?;
         match fs::read(self.inner.store.machine_dir(&self.id).join(CONSOLE_LOG)) {
             Ok(bytes) => Ok(bytes),
@@ -876,8 +868,6 @@ fn spawn_monitor(inner: Arc<Inner>, id: String, ready: Ready, run_pid: Option<u3
             },
         };
 
-        // A completed workload leaves guestd alive. Machine state and host resources
-        // change only when the VMM actually exits after shutdown or failure.
         if let Some(pid) = run_pid {
             wait_for_helper_exit(pid);
         }
@@ -887,7 +877,6 @@ fn spawn_monitor(inner: Arc<Inner>, id: String, ready: Ready, run_pid: Option<u3
 
 fn wait_for_helper_exit(pid: u32) {
     loop {
-        // SAFETY: signal zero only checks the helper's existence.
         let alive = pid > 0 && unsafe { libc::kill(pid as i32, 0) } == 0;
         if !alive {
             break;
@@ -910,7 +899,6 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
         return;
     }
 
-    // Release host resources first: whoever sees the new state sees them gone.
     inner.drop_tunnels(id);
     let network_lost = inner
         .net
@@ -918,8 +906,6 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
         .is_some_and(|net| !net.connected(&inner.net_spec(id)));
     let network_error = inner.stop_net(id).err();
     let _ = fs::remove_file(inner.socket_path(id));
-    // Requests persist across independent CLI observers. A command's old exit
-    // result cannot turn an unexpected VMM failure into a successful machine exit.
     let requested = |name: &str| {
         fs::read_to_string(inner.store.machine_dir(id).join(name))
             .ok()
@@ -944,8 +930,6 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
         if s.status != Status::Running {
             return;
         }
-        // Emitted under the state lock: whoever sees the new state (a waiter
-        // that then removes the machine, say) sees this event first.
         inner.emit(id, EventAction::Exited, Some(code.unwrap_or(-1)));
         s.status = if code.is_some() {
             Status::Exited
@@ -970,7 +954,6 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
             && !stopped_by_api
             && policy.restarts(s.exit_code, s.restart_count)
         {
-            // Docker's backoff: the delay doubles while runs are short.
             let ran = s
                 .started_at
                 .and_then(|t| now.duration_since(t).ok())
@@ -1022,7 +1005,6 @@ fn spawn_restarter(inner: Arc<Inner>, id: String, delay: Duration) {
             Machine::new(inner.clone(), id.clone()).start_with(StartKind::PolicyRestart)
             && err.kind() != ErrorKind::NotFound
         {
-            // Could not boot again: the machine stays down, with the reason.
             let _ = inner.update_state(&id, |s| {
                 if s.status == Status::Restarting {
                     s.status = Status::Exited;
@@ -1054,7 +1036,6 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
         return;
     };
     if state.status == Status::Restarting {
-        // The library went away during a restart delay: carry on.
         spawn_restarter(inner.clone(), id.to_owned(), inner.restart_delay);
         return;
     }
@@ -1066,7 +1047,6 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
         && let Next::Event(Event::Ready) = stream.next(Some(deadline))
     {
         if let Ok((record, _)) = inner.store.load(id) {
-            // Best effort: reconnect the Unix socket relay endpoint.
             let _ = start_tunnels(inner, id, &record.host_config, Tunnels::Reattach);
         }
         let _ = guest::call(
@@ -1089,8 +1069,6 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
             .pid
             .is_some_and(|pid| inner.vmm.is_alive(&crate::vmm::BootHandle { pid }))
     {
-        // A failed management reconnect says nothing about VMM/workload life.
-        // Preserve its network resources and retry on the next engine reopen.
         return;
     }
     record_exit(inner, id, code, state.pid);
@@ -1098,7 +1076,6 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
 
 /// Forcefully ends the VMM helper and everything in its process group.
 fn kill_group(pid: u32) {
-    // SAFETY: plain signal delivery; a stale pid at worst fails with ESRCH.
     unsafe {
         libc::kill(-(pid as i32), libc::SIGKILL);
         libc::kill(pid as i32, libc::SIGKILL);

@@ -1,5 +1,4 @@
 #!/bin/sh
-# This directory contains a management symlink and tool-name symlinks to us.
 set -eu
 launcher=$(readlink -f -- "$0")
 root=$(CDPATH= cd -- "$(dirname -- "$launcher")/management" && pwd -P)

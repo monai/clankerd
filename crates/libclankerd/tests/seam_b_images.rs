@@ -25,7 +25,6 @@ use libclankerd::vmm::LocalProcessVmm;
 use libclankerd::{Engine, HostConfig, LocalGuestdPopulator, MachineConfig, ROOT_DISK};
 
 fn is_root() -> bool {
-    // SAFETY: no preconditions.
     unsafe { libc::geteuid() == 0 }
 }
 
@@ -42,7 +41,6 @@ fn guestd_unpack(tar: &Path, target: &Path, lenient: bool) -> UnpackSummary {
     if lenient {
         cmd.arg("--lenient-ownership");
     }
-    // SAFETY: only async-signal-safe calls between fork and exec.
     unsafe {
         cmd.pre_exec(move || {
             if fd == 3 {

@@ -105,13 +105,11 @@ fn create_pins_the_digest_and_builds_the_root_disk_from_the_merged_layers() {
         "v1",
         &[
             layer(&[("a/keep", b"1"), ("a/gone", b"2"), ("c", b"base")]),
-            // A whiteout removes a/gone; c is overwritten.
             layer(&[("a/.wh.gone", b""), ("c", b"new"), ("b", b"3")]),
         ],
     );
     let reference = format!("{}/test/app:v1", f.registry.addr);
 
-    // Not pulled beforehand: create pulls what is missing.
     let m = f
         .engine
         .create(Some("one"), image_config(&reference), HostConfig::default())
@@ -192,7 +190,6 @@ fn a_second_machine_from_the_same_image_reuses_the_cached_base() {
         state.join(b.id()).join(ROOT_DISK),
     );
     assert_eq!(std::fs::read(&da).unwrap(), std::fs::read(&db).unwrap());
-    // Each machine owns its disk: writing one leaves the other untouched.
     std::fs::write(&da, b"changed").unwrap();
     assert_ne!(std::fs::read(&da).unwrap(), std::fs::read(&db).unwrap());
 }
@@ -229,7 +226,6 @@ fn machines_stay_pinned_when_the_tag_moves() {
         .into_iter()
         .map(|i| (i.id, i.references.len()))
         .collect();
-    // The moved tag names only the new image.
     assert!(refs.contains(&(second, 1)));
     assert!(refs.contains(&(first, 0)));
 }
@@ -304,7 +300,6 @@ fn root_disk_of_a_machine_is_a_clean_ext4_holding_the_image() {
         assert!(stat.contains("Size: 6"), "{stat}");
         assert!(stat.contains("User:     0   Group:     0"), "{stat}");
     }
-    // One cached base, cloned twice.
     let bases: Vec<_> = std::fs::read_dir(env.root().join("cache/bases"))
         .unwrap()
         .collect();

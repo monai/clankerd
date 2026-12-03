@@ -6,7 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Contracts are exercised by integration tests; these targets have no unit tests.
 [[bin]]
 name = "vmctl"
 path = "src/main.rs"

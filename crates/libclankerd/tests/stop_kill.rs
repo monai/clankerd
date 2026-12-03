@@ -89,8 +89,6 @@ fn stop_kills_a_workload_that_ignores_sigterm_after_the_timeout() {
     let state = m.inspect().unwrap().state;
     assert_eq!(state.status, Status::Exited);
     assert_eq!(state.exit_code, 137);
-    // The helper process is gone.
-    // SAFETY: signal 0 only probes for existence.
     assert_ne!(unsafe { libc::kill(pid as i32, 0) }, 0);
 }
 
@@ -137,10 +135,10 @@ fn stopping_a_stopped_machine_is_fine_and_killing_it_is_a_conflict() {
     let env = Env::new();
     let engine = env.engine();
     let m = create(&engine, "idle", "true");
-    m.stop(Duration::from_secs(1)).unwrap(); // never started
+    m.stop(Duration::from_secs(1)).unwrap();
     m.start().unwrap();
     m.wait_workload().unwrap();
-    m.stop(Duration::from_secs(1)).unwrap(); // already exited
+    m.stop(Duration::from_secs(1)).unwrap();
     assert_eq!(
         m.kill(libc::SIGKILL).unwrap_err().kind(),
         ErrorKind::Conflict

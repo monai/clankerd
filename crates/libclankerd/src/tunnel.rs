@@ -241,7 +241,6 @@ impl MachineTunnels {
     /// Sets up the configured guest listeners for socket bindings.
     /// Only done on a fresh boot: after a reattach the guest still has them.
     pub fn listen_configured(&self, host: &HostConfig) -> Result<()> {
-        // These live as long as the guest, so the handles are not kept.
         for s in &host.socket_bindings {
             self.bind_socket(&s.guest_path, &s.host_path)?.detach();
         }

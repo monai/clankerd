@@ -183,7 +183,6 @@ fn with_the_libkrun_backend_run_pulls_the_image_and_needs_the_guest_boot_directo
             && err.contains("mise exec -- cmake --build --preset default --target build"),
         "{err}"
     );
-    // The image was pulled on the way.
     let cached = std::fs::read_dir(cli.root().join("cache/images"))
         .unwrap()
         .count();
@@ -194,7 +193,6 @@ fn with_the_libkrun_backend_run_pulls_the_image_and_needs_the_guest_boot_directo
 fn entrypoint_env_user_and_workdir_flags_shape_the_workload() {
     let cli = Cli::new();
     let out = cli.root().join("out");
-    // SAFETY: no preconditions.
     let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
     let user = format!("{uid}:{gid}");
     let script = format!("echo \"$GREETING $PWD $(id -u)\" > {}", out.display());

@@ -53,7 +53,6 @@ fn the_guest_can_only_reach_targets_the_host_exposed() {
     let m = running(&env);
     let secret = env.root().join("secret.sock");
 
-    // What a compromised guest could do: dial the host endpoint directly.
     let host_socket = env
         .root()
         .join("run")

@@ -9,7 +9,6 @@ use common::*;
 use libclankerd::{HostConfig, MachineConfig};
 
 fn me() -> u32 {
-    // SAFETY: no preconditions.
     unsafe { libc::getuid() }
 }
 
@@ -62,7 +61,6 @@ fn home_comes_from_the_user_unless_the_image_sets_it() {
 #[test]
 fn a_user_that_cannot_be_switched_to_fails_the_machine_with_exit_126() {
     let env = Env::new();
-    // The tests are not root, so becoming root must fail.
     let (code, logs) = run_as(&env, "0", "echo should not run");
     assert_eq!(code, 126, "{logs}");
     assert!(!logs.contains("should not run"));

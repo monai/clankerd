@@ -5,7 +5,6 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 pub fn reachable(interface: &str) -> io::Result<bool> {
     let name = CString::new(interface).map_err(io::Error::other)?;
-    // SAFETY: a valid interface name and initialized socket data; fd owned below.
     unsafe {
         let index = libc::if_nametoindex(name.as_ptr());
         if index == 0 {
@@ -40,7 +39,6 @@ pub fn reachable(interface: &str) -> io::Result<bool> {
         destination.sin6_addr.s6_addr = [0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
         let mut request = [0u8; 24];
         request[0] = 128;
-        // A fresh unpredictable payload keeps unrelated replies from proving connectivity.
         use std::io::Read;
         std::fs::File::open("/dev/urandom")?.read_exact(&mut request[8..])?;
         if libc::sendto(
@@ -77,7 +75,6 @@ pub fn reachable(interface: &str) -> io::Result<bool> {
                 && response[0] == 129
                 && response[8..24] == request[8..]
             {
-                // Loopback/self-generated multicast replies must not prove a peer exists.
                 let local = super::snapshot::read_addresses(interface);
                 let peer = std::net::IpAddr::V6(std::net::Ipv6Addr::from(source.sin6_addr.s6_addr));
                 if !local.contains(&peer) {

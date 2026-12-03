@@ -57,7 +57,6 @@ impl LocalGuestdPopulator {
 
 impl DiskPopulator for LocalGuestdPopulator {
     fn populate(&self, disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()> {
-        // SAFETY: geteuid has no preconditions.
         if unsafe { libc::geteuid() } != 0 {
             return Err(Error::unavailable(
                 "populating a root disk locally needs root (guestd mounts the disk); \
@@ -74,7 +73,6 @@ impl DiskPopulator for LocalGuestdPopulator {
             .arg(&self.boot_dir)
             .env("LISTEN_FDS", "1")
             .stdin(Stdio::null());
-        // SAFETY: only async-signal-safe calls (dup2, fcntl) between fork and exec.
         unsafe {
             cmd.pre_exec(move || {
                 if fd == 3 {
@@ -254,7 +252,6 @@ pub(crate) fn clone_file(src: &Path, dst: &Path) -> Result<()> {
             std::ffi::CString::new(src.as_os_str().as_bytes()).map_err(std::io::Error::other)?,
             std::ffi::CString::new(dst.as_os_str().as_bytes()).map_err(std::io::Error::other)?,
         );
-        // SAFETY: valid NUL-terminated paths.
         if unsafe { libc::clonefile(s.as_ptr(), d.as_ptr(), 0) } == 0 {
             return Ok(());
         }
@@ -264,7 +261,6 @@ pub(crate) fn clone_file(src: &Path, dst: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         const FICLONE: libc::Ioctl = 0x4004_9409 as libc::Ioctl;
-        // SAFETY: FICLONE takes the source file descriptor.
         if unsafe { libc::ioctl(output.as_raw_fd(), FICLONE, input.as_raw_fd()) } == 0 {
             return Ok(());
         }
@@ -280,15 +276,13 @@ fn sparse_copy(input: &File, output: &File) -> std::io::Result<()> {
     let (ifd, mut pos) = (input.as_raw_fd(), 0i64);
     let mut buf = vec![0u8; 1 << 20];
     while (pos as u64) < len {
-        // SAFETY: lseek on a valid descriptor.
         let data = unsafe { libc::lseek(ifd, pos, libc::SEEK_DATA) };
         if data < 0 {
             if std::io::Error::last_os_error().raw_os_error() == Some(libc::ENXIO) {
-                break; // only a hole remains
+                break;
             }
             return Err(std::io::Error::last_os_error());
         }
-        // SAFETY: as above.
         let hole = unsafe { libc::lseek(ifd, data, libc::SEEK_HOLE) };
         let end = if hole < 0 { len as i64 } else { hole };
         let mut at = data;

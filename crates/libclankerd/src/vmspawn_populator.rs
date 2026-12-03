@@ -71,12 +71,10 @@ impl DiskPopulator for VmspawnPopulator {
     }
 
     fn populate(&self, disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()> {
-        // Short names: unix socket paths are limited to ~100 bytes.
         let work = tempfile::Builder::new().prefix("clankerd-pop").tempdir()?;
         let boot = work.path().join("boot");
         self.prepare_boot_dir(&boot)?;
 
-        // A real block device has the disk file's size.
         let capacity = if fs::metadata(disk)?.is_file() {
             let len = fs::metadata(disk)?.len();
             File::options()
@@ -112,13 +110,10 @@ impl DiskPopulator for VmspawnPopulator {
         let log = work.path().join(LOG_FILE);
         let mut child =
             crate::vmm::spawn_helper(&self.vmspawn, &spec_file, &log, &listener, self.dev_local)?;
-        // The helper holds the only descriptor now; if it dies, connecting fails fast.
         drop(listener);
 
         let result: Result<()> = (|| {
             wait_ready(&socket, &mut child, &log)?;
-            // In a VM the disk is the guest's first block device; in the
-            // stand-in the guest sees the host path.
             let device = if self.dev_local {
                 disk.to_path_buf()
             } else {
@@ -133,7 +128,6 @@ impl DiskPopulator for VmspawnPopulator {
         })();
         if let Err(e) = &result {
             kill(&mut child);
-            // Whatever the guest printed helps most when the unpack failed.
             let console = fs::read_to_string(work.path().join(CONSOLE_FILE)).unwrap_or_default();
             let tail: Vec<&str> = console.lines().rev().take(5).collect();
             let preserved = work.keep();
@@ -169,7 +163,6 @@ fn wait_ready(socket: &Path, child: &mut Child, log: &Path) -> Result<()> {
     loop {
         if let Ok(mut stream) = EventStream::connect(socket)
             && matches!(
-                // A listener nobody serves (the helper died) accepts and stays silent.
                 stream.next(Some(
                     deadline.min(Instant::now() + Duration::from_millis(500))
                 )),
@@ -211,7 +204,6 @@ fn wait_for_power_off(child: &mut Child) -> Result<()> {
 }
 
 fn kill(child: &mut Child) {
-    // SAFETY: plain signal delivery to the helper's process group.
     unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
     let _ = child.kill();
     let _ = child.wait();

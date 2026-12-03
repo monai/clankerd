@@ -102,8 +102,6 @@ impl Vmm for VmspawnVmm {
         let _ = fs::remove_file(spec.dir.join(STATUS_FILE));
         let listener = UnixListener::bind(&spec.guest_socket)
             .map_err(|e| Error::system(format!("binding {}: {e}", spec.guest_socket.display())))?;
-        // Keep the diagnostic file open: a late reaper write must not create a
-        // directory entry after removal, or overwrite a later run's status file.
         let mut status_file = OpenOptions::new()
             .write(true)
             .create(true)
@@ -117,7 +115,6 @@ impl Vmm for VmspawnVmm {
             self.dev_local,
         )?;
         let pid = child.id();
-        // Reap it if it ends while we are still alive.
         std::thread::spawn(move || {
             if let Ok(status) = child.wait() {
                 let _ = status_file.write_all(status.to_string().as_bytes());
@@ -184,7 +181,6 @@ pub(crate) fn spawn_helper(
         .stdout(log.try_clone()?)
         .stderr(log)
         .process_group(0);
-    // SAFETY: only async-signal-safe calls (dup2, fcntl) between fork and exec.
     unsafe {
         cmd.pre_exec(move || {
             if fd == 3 {

@@ -76,7 +76,6 @@ pub trait Vmm: Send + Sync {
         if handle.pid == 0 {
             return false;
         }
-        // SAFETY: signal zero checks existence without delivering a signal.
         (unsafe { libc::kill(handle.pid as i32, 0) == 0 })
             || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }

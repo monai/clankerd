@@ -8,8 +8,6 @@ stop_helper() {
         return 0
     fi
     /bin/launchctl bootout "system/$label"
-    # bootout requests removal; launchd can retain the registration while the
-    # old process exits. Do not bootstrap a replacement into that interval.
     remaining=15
     while /bin/launchctl print "system/$label" >/dev/null 2>&1; do
         if [ "$remaining" -eq 0 ]; then

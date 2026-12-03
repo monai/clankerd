@@ -66,7 +66,6 @@ impl LifecycleLock {
                 }
             })?;
         loop {
-            // SAFETY: flock operates on the valid owned file descriptor.
             if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0 {
                 return Ok(Self { _file: file });
             }
@@ -214,7 +213,6 @@ mod tests {
         store.create(&record, &MachineState::created()).unwrap();
 
         let stop = Arc::new(AtomicBool::new(false));
-        // Two writers over one directory stand in for two processes.
         let writers: Vec<_> = (0..2)
             .map(|_| {
                 let (store, id, stop) = (store.clone(), record.id.clone(), stop.clone());

@@ -103,7 +103,6 @@ impl Pty {
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
-        // SAFETY: openpty fills fds we then own.
         unsafe {
             assert_eq!(
                 libc::openpty(
@@ -127,7 +126,6 @@ impl Pty {
         cmd.stdin(self.slave.try_clone().unwrap())
             .stdout(self.slave.try_clone().unwrap())
             .stderr(self.slave.try_clone().unwrap());
-        // SAFETY: setsid/ioctl are async-signal-safe.
         unsafe {
             cmd.pre_exec(move || {
                 libc::setsid();
@@ -145,12 +143,10 @@ impl Pty {
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
-        // SAFETY: valid fd and pointer.
         unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &ws) };
     }
 
     fn is_cooked(&self) -> bool {
-        // SAFETY: tcgetattr fills a termios from a valid fd.
         let t = unsafe {
             let mut t = std::mem::zeroed::<libc::termios>();
             assert_eq!(libc::tcgetattr(self.slave.as_raw_fd(), &mut t), 0);
@@ -213,7 +209,6 @@ fn exec_it_forwards_keystrokes_and_window_resizes() {
     assert_eq!(wait_for_exit(&mut child).code(), Some(0));
     assert!(pty.is_cooked());
 
-    // Ctrl-C is a plain byte through the raw terminal and interrupts the guest process.
     let mut child = pty.spawn(env.command(&[
         "exec",
         "-it",
@@ -236,7 +231,6 @@ fn exec_it_restores_the_terminal_when_killed_and_when_the_guest_disappears() {
     let mut child = pty.spawn(env.command(&["exec", "-it", "m", "sh", "-c", "echo up; sleep 600"]));
     pty.read_until("up");
     assert!(!pty.is_cooked(), "expected raw mode while running");
-    // SAFETY: plain signal delivery to our child.
     unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
     wait_for_exit(&mut child);
     assert!(pty.is_cooked(), "SIGTERM left the terminal raw");

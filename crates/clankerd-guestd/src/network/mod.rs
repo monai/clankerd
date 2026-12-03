@@ -36,7 +36,6 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
         return Err("automatic networking supports the virtio interface eth0".into());
     }
     let hostname = CString::new(config.hostname.as_str()).map_err(|error| error.to_string())?;
-    // SAFETY: hostname is a valid buffer with the specified length.
     if unsafe { libc::sethostname(hostname.as_ptr(), config.hostname.len()) } < 0 {
         eprintln!(
             "clankerd-guestd: setting hostname: {}",
@@ -50,9 +49,6 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
     fs::create_dir_all("/run/clankerd/dhcpcd").map_err(|error| error.to_string())?;
     fs::create_dir_all("/run/clankerd/network").map_err(|error| error.to_string())?;
     hook::refresh().map_err(|error| format!("initializing resolver: {error}"))?;
-    // dhcpcd owns RA/SLAAC in userspace, disables kernel accept_ra/autoconf,
-    // and remains able to process RA packets while Docker forwarding is enabled.
-    // Stable DUID-LL derives from the machine's stable unique MAC, not image state.
     let mut command = Command::new("/sbin/dhcpcd");
     command
         .args([
@@ -113,15 +109,12 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
         config.interface.clone(),
         config.probe_endpoints.clone().unwrap_or_default(),
     );
-    // dhcpcd maintains both families; its failure must not stop a running workload.
     let interface = config.interface.clone();
     std::thread::spawn(move || {
         let mut delay = Duration::from_secs(1);
         loop {
             let started = Instant::now();
             let result = child.wait();
-            // -B keeps the packaged privilege-separated family in this group.
-            // Reap adopted descendants before accepting fresh lease evidence.
             unsafe {
                 libc::kill(-(child.id() as i32), libc::SIGKILL);
             }
@@ -190,8 +183,6 @@ pub fn shutdown() {
 }
 
 fn stop_failed(child: &mut std::process::Child, message: String) -> Result<(), String> {
-    // SIGTERM lets dhcpcd withdraw addresses, routes and resolver contributions.
-    // SAFETY: child PID is live and owned by this process.
     unsafe {
         libc::kill(-(child.id() as i32), libc::SIGTERM);
     }

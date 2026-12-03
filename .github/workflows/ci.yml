@@ -20,7 +20,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Installs the pinned Rust tools and rcodesign from mise.toml
       - uses: jdx/mise-action@v3
         with:
           cache: true
@@ -38,11 +37,6 @@ jobs:
 
       - run: mise exec -- cmake --build --preset default --target test
 
-      # Seam B as root: chown to foreign owners, mknod, security.capability and
-      # the loop-mount population of an ext4 root disk cannot run unprivileged
-      # (those tests skip themselves in the step above and print SKIPPED).
-      # The image tests also pull debian:trixie-slim and ghcr.io/monai/clankers:slim.
-      # The step fails if anything skipped, so a silently unprivileged run cannot pass.
       - name: Seam B (root, real images)
         env:
           CLANKERD_TEST_NETWORK: "1"
@@ -93,7 +87,6 @@ jobs:
           name: clankerd
           path: dist/*
 
-      # Real VM boot checks require a hardware-capable Mac and run separately.
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

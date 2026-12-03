@@ -79,8 +79,6 @@ impl Policy {
         {
             return true;
         }
-        // Before acquiring an address, DHCP uses 0.0.0.0:68 -> broadcast:67.
-        // Fragments cannot use this exception to carry unrelated source-zero traffic.
         source == 0
             && ip[16..20] == [255; 4]
             && ip[9] == 17
@@ -108,7 +106,6 @@ fn permits_ipv6(ip: &[u8], prefix: Option<std::net::Ipv6Addr>) -> bool {
     }
     let mut next = ip[6];
     let mut offset = 40;
-    // Linux MLD reports carry a hop-by-hop Router Alert header.
     if next == 0 && length >= 48 {
         next = ip[40];
         offset += (usize::from(ip[41]) + 1) * 8;
@@ -117,7 +114,7 @@ fn permits_ipv6(ip: &[u8], prefix: Option<std::net::Ipv6Addr>) -> bool {
         return false;
     }
     match ip[offset] {
-        131 | 132 | 143 => true, // MLD bootstrap listener reports.
+        131 | 132 | 143 => true,
         133 => ip[7] == 255 && ip[26..39] == [0; 13] && ip[39] == 2,
         135 if ip[7] == 255 && length >= offset + 24 => {
             let target = &ip[offset + 8..offset + 24];

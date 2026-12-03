@@ -11,7 +11,6 @@ use std::time::Duration;
 use crate::poll::poll_until;
 
 fn control_socket() -> io::Result<OwnedFd> {
-    // SAFETY: plain socket(2); the fd is owned right away.
     unsafe {
         let fd = libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0);
         if fd < 0 {
@@ -24,7 +23,6 @@ fn control_socket() -> io::Result<OwnedFd> {
 fn ifreq(name: &str) -> io::Result<libc::ifreq> {
     let cname = CString::new(name).map_err(io::Error::other)?;
     let bytes = cname.as_bytes_with_nul();
-    // SAFETY: ifreq is plain data; all-zero is valid.
     let mut req: libc::ifreq = unsafe { std::mem::zeroed() };
     if bytes.len() > req.ifr_name.len() {
         return Err(io::Error::other(format!(
@@ -38,7 +36,6 @@ fn ifreq(name: &str) -> io::Result<libc::ifreq> {
 }
 
 fn ioctl<T>(sock: &OwnedFd, request: libc::c_ulong, arg: &mut T, what: &str) -> io::Result<()> {
-    // SAFETY: `arg` is the structure the request expects.
     if unsafe { libc::ioctl(sock.as_raw_fd(), request as _, arg as *mut T) } < 0 {
         let e = io::Error::last_os_error();
         return Err(io::Error::new(e.kind(), format!("{what}: {e}")));
@@ -68,7 +65,6 @@ pub fn set_up(name: &str) -> io::Result<()> {
         &mut req,
         &format!("reading flags of {name}"),
     )?;
-    // SAFETY: SIOCGIFFLAGS filled the flags member of the union.
     unsafe { req.ifr_ifru.ifru_flags |= (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_short };
     ioctl(
         &sock,

@@ -95,7 +95,6 @@ impl EngineConfig {
         };
         let runtime = std::env::var_os("XDG_RUNTIME_DIR")
             .map(|d| PathBuf::from(d).join("clankerd"))
-            // SAFETY: getuid has no preconditions.
             .unwrap_or_else(|| {
                 std::env::temp_dir().join(format!("clankerd-{}", unsafe { libc::getuid() }))
             });
@@ -312,7 +311,6 @@ impl Engine {
         if config.image.is_empty() {
             return Err(Error::invalid_parameter("image is required"));
         }
-        // With an image cache the image may supply the command (merged below).
         if self.inner.images.is_none() && config.entrypoint.is_empty() && config.cmd.is_empty() {
             return Err(Error::invalid_parameter("no command specified"));
         }
@@ -327,8 +325,6 @@ impl Engine {
         let id = crate::generated_id::generate()?;
         let name = name.map_or_else(|| format!("machine-{}", &id[..8]), str::to_owned);
 
-        // Resolve and pin the image, and build its base disk, before taking the
-        // lock: pulling and building can take minutes.
         let requested = config.clone();
         let mut config = config;
         let mut image_config = None;
@@ -342,8 +338,6 @@ impl Engine {
             let (image, defaults, base) = self
                 .inner
                 .resolve_image(&config.image, host_config.pull_policy)?;
-            // What runs is decided now, from the pinned image: the stored
-            // configuration is the merged one, as in Docker's inspect.
             config = defaults.merge(&config)?;
             validate_stop_signal(&config.stop_signal)?;
             image_config = Some(defaults);
@@ -387,8 +381,6 @@ impl Engine {
         }
         drop(networks);
         if let Some((_, base)) = base {
-            // The machine's root disk: `root.ext4` in its directory, a clone of the
-            // cached base. A VMM attaches it as the guest's root block device.
             let disk = self.inner.store.machine_dir(&id).join(ROOT_DISK);
             if let Err(e) = clone_file(&base, &disk) {
                 let _ = self.inner.store.remove(&id);
@@ -481,7 +473,6 @@ impl Engine {
     pub fn list(&self, all: bool) -> Result<Vec<MachineSummary>> {
         let mut out = Vec::new();
         for id in self.inner.store.ids()? {
-            // A machine removed since `ids()` is simply skipped.
             if let Ok(info) = Machine::new(self.inner.clone(), id).summary()
                 && (all || info.state.status == crate::Status::Running)
             {

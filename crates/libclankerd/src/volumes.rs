@@ -97,7 +97,6 @@ impl VolumeStore {
                 created: SystemTime::now(),
                 size: Some(size),
             };
-            // The metadata file marks the volume complete, so it goes last.
             crate::store::write_atomic(&dir.join(META_FILE), &serde_json::to_vec(&meta)?)
         })();
         if let Err(e) = made {

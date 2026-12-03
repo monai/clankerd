@@ -155,9 +155,6 @@ fn reset_with(
     }
     persist_at(directory, &State::default())
 }
-// XNU DIOCSTOPREF returns EINVAL for an absent token and ENOENT when PF
-// is stopped (which invalidates all tokens). Only these exact ioctl errors
-// establish that a saved, valid reference has already been released.
 fn release(
     token: &str,
     command: &mut impl FnMut(&[&str], Option<&str>) -> Result<String>,

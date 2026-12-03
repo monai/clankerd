@@ -52,7 +52,6 @@ unsafe extern "C" {
     pub fn xpc_connection_cancel(connection: Raw);
     pub fn xpc_connection_send_message_with_reply_sync(connection: Raw, message: Raw) -> Raw;
 
-    // These APIs require Blocks; the C adapter supplies the closures.
     pub fn clankerd_xpc_connect() -> Raw;
     pub fn clankerd_xpc_dictionary_keys(dictionary: Raw) -> Raw;
     pub fn clankerd_xpc_serve(

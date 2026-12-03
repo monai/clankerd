@@ -33,7 +33,6 @@ pub fn init(workload: &Workload) -> Result<(), String> {
     }
     std::os::unix::fs::symlink("/run/clankerd-resolver/etc/resolv.conf", resolver)
         .map_err(|e| e.to_string())?;
-    // The rest is best effort: a failure is logged, the workload still runs.
     match delegate_controllers(Path::new("/sys/fs/cgroup")) {
         Ok(enabled) if enabled.is_empty() => {
             eprintln!("clankerd-guestd: no cgroup v2 controllers available to delegate")
@@ -41,8 +40,6 @@ pub fn init(workload: &Workload) -> Result<(), String> {
         Ok(_) => {}
         Err(e) => eprintln!("clankerd-guestd: delegating cgroup controllers: {e}"),
     }
-    // Forwarding sysctls always; the NIC only when the machine has one. A
-    // machine whose network cannot be brought up fails before workload launch.
     crate::network::prepare();
     if let Some(net) = &workload.network
         && let Err(e) = crate::network::setup(net)
@@ -55,8 +52,6 @@ pub fn init(workload: &Workload) -> Result<(), String> {
         eprintln!("clankerd-guestd: setting the clock: {e}");
     }
     write_marker(Path::new("/workload")).map_err(|e| format!("writing /{MARKER}: {e}"))?;
-    // Volume and bind mounts; a failure here must not hand the workload a
-    // missing data directory, so it fails the boot.
     crate::volume::setup_all(Path::new("/"), &workload.mounts)?;
     fs::create_dir_all("/run/clankerd-resolver").map_err(|e| e.to_string())?;
     if !Path::new("/run/clankerd-resolver/etc/resolv.conf").exists() {
@@ -86,8 +81,6 @@ pub fn delegate_controllers(root: &Path) -> io::Result<Vec<String>> {
     let available = fs::read_to_string(root.join("cgroup.controllers"))?;
     let mut enabled = Vec::new();
     for name in available.split_whitespace() {
-        // One write per controller: one that cannot be enabled (it is not
-        // delegatable here) must not stop the others.
         let write = fs::write(root.join("cgroup.subtree_control"), format!("+{name}"));
         match write {
             Ok(()) => enabled.push(name.to_owned()),
@@ -103,7 +96,6 @@ pub fn set_clock(clock: &Clock) -> io::Result<()> {
         tv_sec: clock.secs as _,
         tv_nsec: clock.nanos as _,
     };
-    // SAFETY: clock_settime reads one timespec from a valid pointer.
     if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &ts) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -123,7 +115,6 @@ pub(crate) fn mount(
         CString::new(fstype)?,
         CString::new(data)?,
     );
-    // SAFETY: valid NUL-terminated strings.
     let rc = unsafe {
         libc::mount(
             src_c.as_ptr(),
@@ -148,7 +139,6 @@ pub(crate) fn mount(
 
 fn kernel_log_tail() -> Option<String> {
     let mut buffer = vec![0u8; 64 * 1024];
-    // SAFETY: SYSLOG_ACTION_READ_ALL reads non-destructively into the allocated buffer.
     let count = unsafe { libc::klogctl(3, buffer.as_mut_ptr().cast(), buffer.len() as i32) };
     if count <= 0 {
         return None;
@@ -281,8 +271,6 @@ mod tests {
         fs::write(dir.path().join("cgroup.subtree_control"), "").unwrap();
         let enabled = delegate_controllers(dir.path()).unwrap();
         assert_eq!(enabled, ["cpuset", "cpu", "io", "memory", "pids"]);
-        // A real cgroup file accumulates the `+name` writes; the stand-in
-        // shows the last one.
         assert_eq!(
             fs::read_to_string(dir.path().join("cgroup.subtree_control")).unwrap(),
             "+pids"

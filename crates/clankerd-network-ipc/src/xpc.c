@@ -1,4 +1,3 @@
-// Blocks-based libXPC and libdispatch callbacks. Message contents belong to Rust.
 #include <dispatch/dispatch.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -30,7 +29,6 @@ void clankerd_xpc_serve(void* context, handler_t handler, disconnect_t disconnec
   xpc_connection_t listener =
       xpc_connection_create_mach_service(SERVICE, dispatch_get_main_queue(), XPC_CONNECTION_MACH_SERVICE_LISTENER);
   if (!listener) exit(1);
-  // Listener events run serially on the main queue; only this callback mutates next.
   __block unsigned long long next = 0;
   xpc_connection_set_event_handler(listener, ^(xpc_object_t event) {
     if (xpc_get_type(event) != XPC_TYPE_CONNECTION) return;
@@ -44,7 +42,6 @@ void clankerd_xpc_serve(void* context, handler_t handler, disconnect_t disconnec
         return;
       }
       if (xpc_get_type(request) != XPC_TYPE_DICTIONARY) return;
-      // Preserve XPC's reply association rather than creating an unrelated dictionary.
       xpc_object_t reply = xpc_dictionary_create_reply(request);
       if (!reply) return;
       if (handler(request, reply, uid, pid, identity, context)) {
@@ -60,7 +57,6 @@ void clankerd_xpc_serve(void* context, handler_t handler, disconnect_t disconnec
   dispatch_main();
 }
 
-// Serde pulls map entries one at a time; capture keys without cloning their values.
 xpc_object_t clankerd_xpc_dictionary_keys(xpc_object_t dictionary) {
   xpc_object_t keys = xpc_array_create(NULL, 0);
   xpc_dictionary_apply(dictionary, ^bool(const char* key, xpc_object_t value) {

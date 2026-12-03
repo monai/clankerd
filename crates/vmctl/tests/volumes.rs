@@ -80,7 +80,6 @@ fn a_named_volume_is_created_sparse_with_the_requested_size_and_survives_rm() {
     let listing = cli.ok(&["volume", "ls"]);
     assert!(listing.contains("data"), "{listing}");
 
-    // Plain rm keeps the volume.
     cli.ok(&["stop", "a"]);
     cli.ok(&["rm", "a"]);
     assert!(cli.volume_file("data").exists());
@@ -88,14 +87,12 @@ fn a_named_volume_is_created_sparse_with_the_requested_size_and_survives_rm() {
     let v: serde_json::Value = serde_json::from_str(&inspect).unwrap();
     assert_eq!(v[0]["size"], 8 * MIB);
 
-    // A new machine reuses the existing volume without resizing it.
     cli.ok(&["run", "--name", "b", "-v", "data:/storage", "img", "true"]);
     assert_eq!(
         std::fs::metadata(cli.volume_file("data")).unwrap().len(),
         8 * MIB
     );
 
-    // Explicit volume removal deletes it after the machine is removed.
     assert_eq!(cli.run(&["inspect", "b"]).status.code(), Some(1));
     assert!(cli.volume_file("data").exists());
     cli.ok(&["volume", "rm", "data"]);

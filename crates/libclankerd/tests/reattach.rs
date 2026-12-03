@@ -36,7 +36,6 @@ fn a_reattached_machine_keeps_its_restart_policy() {
     assert_eq!(m.inspect().unwrap().state.status, Status::Running);
     std::fs::write(&go, "").unwrap();
 
-    // A completed command remains available across library reattachment.
     assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 1);
     let state = m.inspect().unwrap().state;
     assert_eq!((state.status, state.restart_count), (Status::Exited, 0));
@@ -58,7 +57,6 @@ fn a_machine_left_waiting_for_a_restart_is_restarted_by_the_new_process() {
             },
         )
         .unwrap();
-    // The library died mid-delay: state says restarting, nothing is running.
     let path = env
         .root()
         .join("state/machines")
@@ -100,7 +98,6 @@ fn several_machines_run_side_by_side_independently() {
         .collect();
     assert_eq!(engine.list(false).unwrap().len(), 3);
 
-    // Ending one leaves the others running.
     std::fs::write(env.root().join("go1"), "").unwrap();
     assert_eq!(
         common::finish_workload_and_stop(&machines[1])
@@ -143,7 +140,6 @@ fn temporary_management_loss_does_not_end_a_live_machine_on_reattach() {
         .state
         .status;
     std::fs::rename(&hidden, &socket).unwrap();
-    // Restore transport before cleanup even on the failing implementation.
     let third = env.engine();
     if status == Status::Running {
         let recovered = third.get("management-gap").unwrap();
@@ -187,12 +183,10 @@ fn a_vmm_that_really_died_is_recorded_dead_on_reattach() {
     let persisted = std::fs::read(&state_path).unwrap();
     let state: serde_json::Value = serde_json::from_slice(&persisted).unwrap();
     let pid = state["pid"].as_u64().unwrap() as i32;
-    // SAFETY: this is our test's live VMM process group; no other machine shares it.
     assert_eq!(unsafe { libc::kill(-pid, libc::SIGKILL) }, 0);
     wait_for("the actual VMM death", || {
         machine.inspect().unwrap().state.status == Status::Dead
     });
-    // Stand in for a library that was away when the VMM disappeared.
     std::fs::write(&state_path, persisted).unwrap();
     let second = env.engine();
     assert_eq!(

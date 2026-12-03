@@ -339,7 +339,6 @@ impl UpdateArgs {
 pub fn invocation() -> (Cli, results::Output) {
     use clap::FromArgMatches;
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    // Shortcuts expand before clap normalizes the typed request.
     let root = definition();
     let mut i = 1;
     while i < args.len() {

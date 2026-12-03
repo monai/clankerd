@@ -39,7 +39,6 @@ fn copy_tree(source: &Path, target: &Path) -> Result<()> {
         } else if kind.is_dir() {
             copy_tree(&entry.path(), &destination)?;
         } else if kind.is_file() {
-            // Never mutate packaged configuration through hard links.
             if fs::symlink_metadata(&destination).is_ok() {
                 fs::remove_file(&destination)?;
             }

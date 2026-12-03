@@ -50,7 +50,6 @@ fn real_main() -> Result<(), String> {
     if std::env::var("LISTEN_FDS").ok().as_deref() != Some("1") {
         return Err("expected one socket via LISTEN_FDS".into());
     }
-    // SAFETY: fd 3 is the listening socket handed to us by our starter.
     let listener = unsafe { UnixListener::from_raw_fd(LISTEN_FD) };
 
     let hypervisor: Box<dyn Hypervisor> = if dev_local {
@@ -63,10 +62,6 @@ fn real_main() -> Result<(), String> {
 }
 
 fn reserve_descriptor_capacity() -> Result<(), String> {
-    // The VMM owns virtio-fs pipes, vsock listeners and transient management
-    // connections. macOS commonly inherits a soft limit of only 256.
-    // Raise this process alone, preserving its hard limit and any larger soft limit.
-    // SAFETY: initialized writable rlimit storage is passed to getrlimit.
     let mut limits: libc::rlimit = unsafe { std::mem::zeroed() };
     if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limits) } != 0 {
         return Err(format!(
@@ -77,7 +72,6 @@ fn reserve_descriptor_capacity() -> Result<(), String> {
     let desired = limits.rlim_cur.max(4096.min(limits.rlim_max));
     if desired != limits.rlim_cur {
         limits.rlim_cur = desired;
-        // SAFETY: limits preserves the inherited hard bound and soft <= hard.
         if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limits) } != 0 {
             return Err(format!(
                 "reserving VMM descriptor capacity: {}",

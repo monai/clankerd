@@ -27,14 +27,10 @@ def overlay(source, target):
 
 for root in roots:
     overlay(root, out)
-# Management owns its account database and configuration; package defaults
-# never select identities or overwrite the checked-in filesystem policy.
 overlay(rootfs, out)
 for name in ['var/lib/dhcpcd', 'run/dhcpcd']:
     (out / name).mkdir(parents=True, exist_ok=True)
 (out / 'etc/shadow').chmod(0o600)
-# busybox's distribution trigger populates applet links; the minirootfs has
-# them already. Require the shell and nologin used by dhcpcd's packaged hook.
 for required in required_files:
     if not (out / required).exists():
         raise RuntimeError('missing guest runtime input: ' + required)
@@ -43,6 +39,5 @@ for required in required_files:
         raise RuntimeError('guest runtime program is not executable: ' + required)
     if data.startswith(b'\x7fELF') and (data[4]!=2 or int.from_bytes(data[18:20], 'little')!=183):
         raise RuntimeError('guest binary is not AArch64: ' + required)
-# Runtime ownership is root in libkrun's UID mapping; host build owns no devices.
 for path in out.rglob('.stamp'):
     path.unlink()

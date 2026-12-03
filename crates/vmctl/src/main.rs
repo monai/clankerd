@@ -48,9 +48,6 @@ fn engine(cli: &Cli) -> Result<Engine, Error> {
         cli.runtime_dir.clone().unwrap_or(defaults.runtime_dir),
     );
     cfg.insecure_registries = cli.insecure_registries.clone();
-    // Real machines boot images, so the cache is on whenever libkrun is the
-    // backend; the development stand-ins use it only when a cache directory
-    // is given (their machines otherwise run host commands).
     let dev_local = std::env::var_os("CLANKERD_VMSPAWN_DEV_LOCAL").is_some_and(|v| v == "1");
     let libkrun = cli.dev_guestd.is_none()
         && (cfg!(target_os = "macos") || cli.vmspawn.is_some())
@@ -80,7 +77,6 @@ fn engine(cli: &Cli) -> Result<Engine, Error> {
             .unwrap_or_else(|| sibling("../linux-arm64/management"));
         let mut populator = VmspawnPopulator::new(&vmspawn, &guest_root);
         let mut vmm = VmspawnVmm::new(vmspawn, guest_root);
-        // Development: CLANKERD_VMSPAWN_DEV_LOCAL=1 runs guestd as a local process, not a VM.
         if dev_local {
             vmm = vmm.dev_local();
             populator = populator.dev_local();

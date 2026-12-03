@@ -131,11 +131,8 @@ pub fn drop_privileges(cmd: &mut std::process::Command, user: &Resolved) {
     use std::os::unix::process::CommandExt;
     let (uid, gid) = (user.uid, user.gid);
     let groups: Vec<libc::gid_t> = user.groups.clone();
-    // SAFETY: only async-signal-safe libc calls between fork and exec.
     unsafe {
         cmd.pre_exec(move || {
-            // Non-root callers cannot change groups; the later setuid/setgid
-            // then fail unless they are no-ops, which is the right outcome.
             libc::setgroups(groups.len() as _, groups.as_ptr());
             if libc::setgid(gid) < 0 || libc::setuid(uid) < 0 {
                 return Err(std::io::Error::last_os_error());

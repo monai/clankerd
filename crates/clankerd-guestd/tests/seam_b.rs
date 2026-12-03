@@ -69,10 +69,8 @@ fn unpacks_files_dirs_and_symlinks_with_modes_sizes_and_mtimes() {
     assert_eq!(passwd.len(), 11);
     assert_eq!(passwd.mtime(), 1_650_000_000);
     assert_eq!(fs::read(root.join("etc/passwd")).unwrap(), b"root:x:0:0\n");
-    // Directory mtime survives its children being created after it.
     assert_eq!(lstat(root, "etc").mtime(), 1_600_000_000);
     assert_eq!(lstat(root, "etc").permissions().mode() & 0o7777, 0o755);
-    // Missing parent dir of bin/tool is created implicitly.
     assert!(lstat(root, "bin").is_dir());
     assert_eq!(
         lstat(root, "bin/tool").permissions().mode() & 0o7777,
@@ -144,7 +142,6 @@ fn nanosecond_and_pre_epoch_mtimes_from_pax_are_kept() {
     let ns = lstat(dir.path(), "ns");
     assert_eq!((ns.mtime(), ns.mtime_nsec()), (1_700_000_000, 123_456_789));
     let old = lstat(dir.path(), "old");
-    // -86400.5 s is 86401 s before the epoch plus half a second.
     assert_eq!((old.mtime(), old.mtime_nsec()), (-86_401, 500_000_000));
     let future = lstat(dir.path(), "future");
     assert_eq!(
@@ -179,7 +176,6 @@ fn user_xattrs_including_binary_values_are_applied() {
 
 #[test]
 fn entries_escaping_the_target_are_rejected() {
-    // A symlink pointing outside, then a file written "through" it.
     let outside = tempfile::tempdir().unwrap();
     let tar = Tb::new()
         .symlink("escape", outside.path().to_str().unwrap(), Meta::default())
@@ -218,7 +214,6 @@ fn xattr_get(path: &Path, name: &str) -> Option<Vec<u8>> {
     let p = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
     let n = std::ffi::CString::new(name).unwrap();
     let mut buf = vec![0u8; 65536];
-    // SAFETY: valid NUL-terminated strings and a writable buffer of the given length.
     let r = unsafe { libc::lgetxattr(p.as_ptr(), n.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
     if r < 0 {
         return None;
@@ -226,8 +221,6 @@ fn xattr_get(path: &Path, name: &str) -> Option<Vec<u8>> {
     buf.truncate(r as usize);
     Some(buf)
 }
-
-// ---- formatting ----
 
 use clankerd_proto::rootdisk::{
     FormatExt4, METHOD_FORMAT_EXT4, METHOD_POPULATE_DISK, PopulateDisk,
@@ -289,7 +282,6 @@ fn formatted_image_is_clean_ext4_of_the_requested_size() {
     assert_eq!(reply.error, None, "{:?}", reply.parameters);
 
     assert_eq!(fs::metadata(&image).unwrap().len(), 64 << 20);
-    // Sparse: formatting must not allocate the whole file.
     assert!(fs::metadata(&image).unwrap().blocks() * 512 < 32 << 20);
     e2fsck_clean(&image);
     let stats = debugfs(&image, "stats");
@@ -346,8 +338,6 @@ fn formatting_a_missing_device_is_an_invalid_parameter() {
     );
 }
 
-// ---- root only ----
-
 fn dev_major(dev: u64) -> u64 {
     ((dev >> 32) & 0xffff_f000) | ((dev >> 8) & 0xfff)
 }
@@ -359,7 +349,6 @@ fn dev_minor(dev: u64) -> u64 {
 #[test]
 fn root_owners_devices_setuid_and_file_capabilities_are_reproduced() {
     require_root!();
-    // CAP_NET_RAW (bit 13) in vfs_cap_data revision 2 layout.
     let cap: Vec<u8> = [
         &0x0200_0001u32.to_le_bytes()[..],
         &0x0000_2000u32.to_le_bytes(),

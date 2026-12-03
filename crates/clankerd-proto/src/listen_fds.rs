@@ -57,7 +57,6 @@ pub unsafe fn take() -> Vec<Passed> {
         var("LISTEN_FDNAMES").as_deref(),
         std::process::id(),
     );
-    // SAFETY: single-threaded early startup is the caller's obligation.
     unsafe {
         std::env::remove_var("LISTEN_PID");
         std::env::remove_var("LISTEN_FDS");
@@ -68,7 +67,6 @@ pub unsafe fn take() -> Vec<Passed> {
         .enumerate()
         .map(|(i, name)| {
             let fd = FIRST_FD + i as RawFd;
-            // SAFETY: the convention says fds 3.. are ours.
             unsafe {
                 libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
                 Passed {

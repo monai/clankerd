@@ -277,7 +277,6 @@ mod tests {
 
         assert!(format_if_blank(tools.path(), &vol).unwrap());
         assert_eq!(ext4_bytes(&vol).unwrap(), Some(16 * MIB));
-        // A second start must not wipe it.
         assert!(!format_if_blank(tools.path(), &vol).unwrap());
     }
 
@@ -303,10 +302,8 @@ mod tests {
         let vol = sparse(dir.path(), 16 * MIB);
         format_if_blank(tools.path(), &vol).unwrap();
 
-        // Same size: nothing to do.
         assert!(!grow_if_needed(tools.path(), &vol, 16 * MIB).unwrap());
 
-        // The host enlarges the sparse file and passes the new size.
         set_len(&vol, 48 * MIB);
         assert!(grow_if_needed(tools.path(), &vol, 48 * MIB).unwrap());
         assert_eq!(ext4_bytes(&vol).unwrap(), Some(48 * MIB));
@@ -326,7 +323,6 @@ mod tests {
     }
 
     fn is_root() -> bool {
-        // SAFETY: geteuid has no preconditions.
         unsafe { libc::geteuid() == 0 }
     }
 
@@ -345,7 +341,6 @@ mod tests {
         let target = dir.path().join("mnt");
         let umount = |t: &Path| {
             let c = std::ffi::CString::new(t.to_str().unwrap()).unwrap();
-            // SAFETY: valid NUL-terminated path.
             assert_eq!(unsafe { libc::umount2(c.as_ptr(), 0) }, 0);
         };
 

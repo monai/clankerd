@@ -24,7 +24,6 @@ fn create(owner: &Connection, key: &str, identity: &str) -> clankerd_network_ipc
         })
         .unwrap()
 }
-// Exercise the real vmnet notification and packet path without booting a VM.
 fn assert_gateway_arp(socket: &UnixDatagram) {
     socket.set_nonblocking(false).unwrap();
     socket

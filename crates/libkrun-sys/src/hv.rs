@@ -14,9 +14,6 @@ type VmDestroy = unsafe extern "C" fn() -> u32;
 
 /// Creates and destroys a VM in this process, mapping failure to a clear error.
 pub fn probe() -> Result<(), Error> {
-    // SAFETY: dlopen/dlsym on a system framework; the symbols have the
-    // documented signatures `hv_return_t hv_vm_create(hv_vm_config_t)` and
-    // `hv_return_t hv_vm_destroy(void)`.
     unsafe {
         let lib = libc::dlopen(FRAMEWORK.as_ptr(), libc::RTLD_NOW);
         if lib.is_null() {

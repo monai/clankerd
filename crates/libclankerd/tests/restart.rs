@@ -82,8 +82,6 @@ fn machine_failure_retries_to_the_limit_and_manual_stop_cancels_restart() {
     machine.start().unwrap();
     for expected in 1..=2 {
         let old_pid = machine.inspect().unwrap().state.pid.unwrap();
-        // A crashed VMM, independent of the guest command.
-        // SAFETY: this PID identifies only the test-owned VMM process group.
         unsafe {
             libc::kill(-(old_pid as i32), libc::SIGKILL);
         }
@@ -95,7 +93,6 @@ fn machine_failure_retries_to_the_limit_and_manual_stop_cancels_restart() {
         });
     }
     let pid = machine.inspect().unwrap().state.pid.unwrap();
-    // SAFETY: this PID identifies only the test-owned VMM process group.
     unsafe {
         libc::kill(-(pid as i32), libc::SIGKILL);
     }
@@ -125,7 +122,6 @@ fn a_successful_command_cannot_mask_a_later_machine_failure() {
     machine.start().unwrap();
     assert_eq!(machine.wait_workload().unwrap().exit_code, 0);
     let old_pid = machine.inspect().unwrap().state.pid.unwrap();
-    // SAFETY: this PID identifies only the test-owned VMM process group.
     unsafe {
         libc::kill(-(old_pid as i32), libc::SIGKILL);
     }

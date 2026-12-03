@@ -37,7 +37,6 @@ pub fn compare(tar_path: &Path, root: &Path, privileged: bool) -> Report {
     }
     let mut expected: BTreeSet<PathBuf> = BTreeSet::new();
     let mut ar = tar::Archive::new(std::fs::File::open(tar_path).unwrap());
-    // Last entry for a path wins, like an unpack does.
     let mut last: BTreeMap<PathBuf, usize> = BTreeMap::new();
     for (index, e) in ar.entries().unwrap().enumerate() {
         let e = e.unwrap();
@@ -55,11 +54,11 @@ pub fn compare(tar_path: &Path, root: &Path, privileged: bool) -> Report {
             expected.insert(anc.to_path_buf());
         }
         if last[&path] != i || path.as_os_str().is_empty() {
-            continue; // superseded entry, or the root itself
+            continue;
         }
         r.entries += 1;
         if !privileged && matches!(ty, EntryType::Char | EntryType::Block) {
-            continue; // a lenient unpack cannot mknod
+            continue;
         }
         let abs = root.join(&path);
         let meta = match std::fs::symlink_metadata(&abs) {
@@ -199,7 +198,6 @@ pub fn compare(tar_path: &Path, root: &Path, privileged: bool) -> Report {
         }
     }
 
-    // Nothing extra: every path found on disk must come from the tar.
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).unwrap() {
@@ -279,10 +277,8 @@ pub fn lgetxattr(path: &Path, name: &str) -> Option<Vec<u8>> {
     let p = CString::new(path.as_os_str().as_bytes()).unwrap();
     let n = CString::new(name).unwrap();
     let mut buf = vec![0u8; 65536];
-    // SAFETY: valid NUL-terminated strings and a writable buffer of the given length.
     #[cfg(target_os = "linux")]
     let r = unsafe { libc::lgetxattr(p.as_ptr(), n.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
-    // SAFETY: as above; macOS spells the no-follow variant as a flag.
     #[cfg(target_os = "macos")]
     let r = unsafe {
         libc::getxattr(

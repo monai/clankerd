@@ -20,7 +20,6 @@ pub fn write_sysctls(proc_sys: &Path, entries: &[(&str, &str)]) -> Vec<String> {
     let mut errors = Vec::new();
     for (key, value) in entries {
         let path = proc_sys.join(key.replace('.', "/"));
-        // No `create`: /proc/sys has no files for keys the kernel lacks.
         let result = OpenOptions::new()
             .write(true)
             .open(&path)
@@ -126,7 +125,6 @@ mod tests {
             errors[0].contains("net.ipv6.conf.all.forwarding"),
             "{errors:?}"
         );
-        // Not created out of thin air.
         assert!(!sys.path().join("net/ipv6/conf/all/forwarding").exists());
         assert_eq!(
             fs::read_to_string(sys.path().join("net/ipv4/ip_forward"))
@@ -197,7 +195,6 @@ mod tests {
         assert!(hosts.starts_with("127.0.0.1\tlocalhost\n"), "{hosts}");
         assert!(hosts.contains("127.0.1.1\t0123456789ab\n"), "{hosts}");
 
-        // Idempotent.
         write_hostname(root.path(), "0123456789ab").unwrap();
         let again = fs::read_to_string(root.path().join("etc/hosts")).unwrap();
         assert_eq!(again.matches("0123456789ab").count(), 1, "{again}");

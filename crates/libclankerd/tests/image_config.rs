@@ -94,7 +94,6 @@ fn inspect_reports_the_image_defaults_merged_with_overrides_and_stores_the_image
     assert_eq!(overridden.config.env, ["PATH=/usr/bin", "MODE=dev"]);
     assert_eq!(overridden.config.user, "root");
     assert_eq!(overridden.config.working_dir, "/tmp");
-    // The stored defaults are the image's, not the merge.
     assert_eq!(overridden.image_config.unwrap().cmd, ["echo default"]);
 }
 

@@ -52,7 +52,6 @@ pub fn drive(
     }
 
     if let Some(mut stdin) = streams.stdin.take() {
-        // Detached: a blocked stdin read must not keep vmctl from exiting.
         std::thread::spawn(move || {
             let mut buf = [0u8; 8192];
             let mut input = io::stdin().lock();
@@ -61,7 +60,6 @@ pub fn drive(
                     break;
                 }
             }
-            // Dropping `stdin` sends EOF.
         });
     }
 
@@ -93,13 +91,11 @@ fn copy(from: &mut impl Read, to: &mut impl Write) {
 }
 
 pub fn isatty(fd: i32) -> bool {
-    // SAFETY: isatty only inspects the descriptor.
     unsafe { libc::isatty(fd) == 1 }
 }
 
 pub fn window_size() -> Option<(u16, u16)> {
     for fd in [libc::STDOUT_FILENO, libc::STDIN_FILENO] {
-        // SAFETY: TIOCGWINSZ writes a winsize through a valid pointer.
         let ws = unsafe {
             let mut ws = std::mem::zeroed::<libc::winsize>();
             (libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) == 0).then_some(ws)
@@ -119,7 +115,6 @@ extern "C" fn on_winch(_: libc::c_int) {
 
 /// Forwards SIGWINCH as exec resizes.
 fn watch_resizes(resize: impl Fn(u16, u16) + Send + 'static) {
-    // SAFETY: the handler only stores to an atomic.
     unsafe { libc::signal(libc::SIGWINCH, on_winch as *const () as libc::sighandler_t) };
     std::thread::spawn(move || {
         loop {
@@ -141,7 +136,6 @@ pub(crate) struct RawMode;
 
 impl RawMode {
     pub(crate) fn enter(host_interrupts: bool) -> io::Result<RawMode> {
-        // SAFETY: termios calls on stdin with properly initialised structs.
         unsafe {
             let mut t = std::mem::zeroed::<libc::termios>();
             if libc::tcgetattr(libc::STDIN_FILENO, &mut t) != 0 {
@@ -179,14 +173,12 @@ impl Drop for RawMode {
 
 fn restore() {
     if let Some(t) = SAVED.get() {
-        // SAFETY: tcsetattr is async-signal-safe and `t` is a valid termios.
         unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, t) };
     }
 }
 
 extern "C" fn restore_and_die(sig: libc::c_int) {
     restore();
-    // SAFETY: async-signal-safe; re-raise with the default action.
     unsafe {
         libc::signal(sig, libc::SIG_DFL);
         libc::raise(sig);

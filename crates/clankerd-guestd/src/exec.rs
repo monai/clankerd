@@ -151,7 +151,6 @@ impl Session {
         let st = self.state.lock().unwrap();
         match (st.pid, &st.exit) {
             (Some(pid), None) => {
-                // SAFETY: plain signal delivery to a process we spawned and have not reaped.
                 unsafe { libc::kill(-pid, signal) };
                 Ok(())
             }
@@ -167,7 +166,6 @@ pub(crate) fn set_winsize(fd: i32, rows: u16, cols: u16) {
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
-    // SAFETY: TIOCSWINSZ reads a winsize from a valid pointer.
     unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, &ws) };
 }
 
@@ -266,7 +264,6 @@ impl ExecHandle {
             let (sink, done) = (sink.clone(), done_tx.clone());
             std::thread::spawn(move || {
                 let mut buf = vec![0u8; 32 * 1024];
-                // EIO is how a PTY master reports that the slave side is gone.
                 while let Ok(n) = file.read(&mut buf) {
                     if n == 0 {
                         break;
@@ -292,7 +289,6 @@ impl ExecHandle {
                     },
                     stdin_tx,
                 );
-                // The host went away: hang the process up rather than leak it.
                 let _ = session.kill(libc::SIGHUP);
             });
         }
@@ -309,7 +305,6 @@ impl ExecHandle {
                 signal: None,
             },
         };
-        // Everything the process wrote must reach the host before its status.
         let deadline = Instant::now() + DRAIN_GRACE;
         for _ in 0..readers {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -327,7 +322,6 @@ impl ExecHandle {
 
     fn spawn(&self, namespace: Option<&File>) -> Result<Spawned, (i32, String)> {
         let spec = &self.session.spec;
-        // Like Docker, an exec runs as the machine's user unless told otherwise.
         let user_spec = if spec.user.is_empty() {
             &self.base_user
         } else {
@@ -358,7 +352,6 @@ impl ExecHandle {
             .map_err(|e| (126, format!("workload namespace: {e}")))?;
 
         let tty = spec.tty;
-        // SAFETY: only async-signal-safe libc calls between fork and exec.
         unsafe {
             cmd.pre_exec(move || {
                 if libc::setsid() < 0 {
@@ -393,7 +386,6 @@ impl ExecHandle {
             let read = File::from(dup(&master)?);
             let write = File::from(dup(&master)?);
             let child = workload_root::spawn_exec(&mut cmd, namespace).map_err(fail)?;
-            // The Command still owns slave dups; release them so EOF can happen.
             drop(cmd);
             self.session.state.lock().unwrap().master = Some(Arc::new(master));
             Ok(Spawned {
@@ -424,7 +416,6 @@ impl ExecHandle {
 
 pub(crate) fn open_pty(size: Option<(u16, u16)>) -> std::io::Result<(OwnedFd, OwnedFd)> {
     let (mut m, mut s) = (-1, -1);
-    // SAFETY: openpty fills two fds we then own; null name/termios/winsize are allowed.
     let rc = unsafe {
         libc::openpty(
             &mut m,
@@ -437,10 +428,8 @@ pub(crate) fn open_pty(size: Option<(u16, u16)>) -> std::io::Result<(OwnedFd, Ow
     if rc < 0 {
         return Err(std::io::Error::last_os_error());
     }
-    // SAFETY: both fds are fresh and owned by nobody else.
     let (master, slave) = unsafe { (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(s)) };
     for fd in [&master, &slave] {
-        // SAFETY: setting close-on-exec on a valid fd; Command dups the slave onto 0..2.
         unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
     }
     if let Some((rows, cols)) = size {
@@ -460,7 +449,6 @@ pub(crate) fn spawn_stdin_writer(mut file: File, tty: bool) -> Sender<Vec<u8>> {
             }
         }
         if tty {
-            // A terminal has no half-close: send the end-of-file character.
             let _ = file.write_all(&[0x04]);
         }
     });

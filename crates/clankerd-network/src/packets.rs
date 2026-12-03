@@ -13,8 +13,6 @@ use std::{
 
 pub const FRAME_SIZE: usize = 65536;
 pub const BATCH_SIZE: usize = 64;
-// Darwin Unix datagrams can return ENOBUFS while reporting POLLOUT. Retrying
-// only after a deadline avoids spinning on that readiness indication.
 const RETRY: Duration = Duration::from_millis(1);
 
 pub struct Batch {
@@ -155,7 +153,6 @@ pub fn forward(
                 }
             }
         }
-        // Keep reading guest traffic while host-to-guest delivery is stalled.
         if pending != 0 && due(from_guest_retry) {
             match interface.write(&outgoing[..pending]) {
                 Ok(()) => {
@@ -283,7 +280,6 @@ mod tests {
     impl Harness {
         fn new(incoming: Vec<Vec<u8>>, blocked: bool) -> Self {
             let (socket, guest) = socket_pair().unwrap();
-            // Force real downstream congestion, independently of host defaults.
             let size: libc::c_int = 4096;
             assert_eq!(
                 unsafe {
@@ -380,7 +376,6 @@ mod tests {
         let frames: Vec<_> = (0..200).map(frame).collect();
         let mut h = Harness::new(frames.clone(), false);
         wait_for(&h.reads);
-        // Let the tiny receive queue fill before consuming any download frames.
         std::thread::sleep(Duration::from_millis(20));
         h.guest.send(&frame(999)).unwrap();
         assert_eq!(

@@ -141,7 +141,6 @@ pub(crate) fn format_device(
         )));
     }
     let mut cmd = Command::new(&mke2fs);
-    // Ignore any mke2fs.conf of the environment: built-in ext4 defaults only.
     cmd.env("MKE2FS_CONFIG", "/nonexistent/mke2fs.conf")
         .args(["-t", "ext4", "-F", "-q", "-m", "0", "-b", "4096"])
         .args(["-E", "lazy_itable_init=1,nodiscard,root_owner=0:0"]);
@@ -183,7 +182,6 @@ fn unpack_stream<R: Read>(
     lenient: bool,
 ) -> Result<UnpackSummary, Failure> {
     let summary = unpack(&mut *input, target, lenient)?;
-    // Consume the end-of-archive padding up to the stream's end marker.
     io::copy(input, &mut io::sink())?;
     Ok(summary)
 }
@@ -200,8 +198,6 @@ fn populate_disk(
     let device = Path::new(&p.device);
     let mut tar = TarStreamReader::new(input);
     if ctx.lenient && device.is_dir() {
-        // Development without root or a block device: unpack straight into
-        // the directory, skipping format and mount.
         return summary(unpack_stream(&mut tar, device, true)?);
     }
     format_device(ctx, device, p.size, None)?;
@@ -220,7 +216,6 @@ fn populate_disk(
     fs::create_dir_all(&mount_point)?;
     mount_ext4(&source, &mount_point)?;
     let result = unpack_stream(&mut tar, &mount_point, false);
-    // SAFETY: sync has no preconditions.
     unsafe { libc::sync() };
     let umount = umount(&mount_point);
     let _ = fs::remove_dir(&mount_point);
@@ -233,7 +228,6 @@ fn populate_disk(
 fn mount_ext4(source: &Path, target: &Path) -> io::Result<()> {
     let src = CString::new(source.as_os_str().as_bytes())?;
     let dst = CString::new(target.as_os_str().as_bytes())?;
-    // SAFETY: valid NUL-terminated strings; no data argument.
     let rc = unsafe {
         libc::mount(
             src.as_ptr(),
@@ -255,7 +249,6 @@ fn mount_ext4(source: &Path, target: &Path) -> io::Result<()> {
 
 fn umount(target: &Path) -> Result<(), Failure> {
     let dst = CString::new(target.as_os_str().as_bytes()).map_err(io::Error::other)?;
-    // SAFETY: valid NUL-terminated string.
     if unsafe { libc::umount2(dst.as_ptr(), 0) } < 0 {
         return Err(Failure::failed(format!(
             "unmounting {}: {}",
@@ -285,7 +278,6 @@ impl LoopDevice {
             .read(true)
             .write(true)
             .open("/dev/loop-control")?;
-        // SAFETY: LOOP_CTL_GET_FREE takes no argument and returns a device number.
         let n = unsafe { libc::ioctl(ctl.as_raw_fd(), LOOP_CTL_GET_FREE) };
         if n < 0 {
             return Err(io::Error::last_os_error());
@@ -293,17 +285,13 @@ impl LoopDevice {
         let path = PathBuf::from(format!("/dev/loop{n}"));
         let dev = OpenOptions::new().read(true).write(true).open(&path)?;
         let backing = OpenOptions::new().read(true).write(true).open(file)?;
-        // SAFETY: LOOP_SET_FD takes the backing file descriptor.
         if unsafe { libc::ioctl(dev.as_raw_fd(), LOOP_SET_FD, backing.as_raw_fd()) } < 0 {
             return Err(io::Error::last_os_error());
         }
-        // struct loop_info64 is 232 bytes; lo_flags sits at offset 52.
         let mut info = [0u8; 232];
         info[52..56].copy_from_slice(&LO_FLAGS_AUTOCLEAR.to_ne_bytes());
-        // SAFETY: info is a correctly sized loop_info64.
         if unsafe { libc::ioctl(dev.as_raw_fd(), LOOP_SET_STATUS64, info.as_ptr()) } < 0 {
             let e = io::Error::last_os_error();
-            // SAFETY: detaching the device we just attached.
             unsafe { libc::ioctl(dev.as_raw_fd(), LOOP_CLR_FD) };
             return Err(e);
         }
@@ -314,7 +302,6 @@ impl LoopDevice {
 impl Drop for LoopDevice {
     fn drop(&mut self) {
         if let Ok(dev) = OpenOptions::new().read(true).write(true).open(&self.path) {
-            // SAFETY: detaching our own device; fails harmlessly if already cleared.
             unsafe { libc::ioctl(dev.as_raw_fd(), LOOP_CLR_FD) };
         }
     }

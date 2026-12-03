@@ -144,7 +144,6 @@ fn change_image_follows_the_pull_policy() {
             },
         )
         .unwrap();
-    // v2 was never pulled and the policy forbids it.
     let err = m
         .change_image(&format!("{}/t/app:v2", registry.addr))
         .unwrap_err();

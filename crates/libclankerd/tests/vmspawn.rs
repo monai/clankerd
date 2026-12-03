@@ -64,7 +64,6 @@ fn the_helper_outlives_the_library_process() {
         );
         m.start().unwrap();
     }
-    // A new Engine stands in for a restarted library process.
     let engine = libclankerd::Engine::new(env.config(dev_vmm())).unwrap();
     let m = engine.get("survivor").unwrap();
     assert_eq!(m.inspect().unwrap().state.status, Status::Running);
@@ -562,7 +561,6 @@ fn force_remove_finishes_machine_writers_before_deleting_state() {
                     .collect::<Vec<_>>())
             )
         });
-        // SAFETY: signal zero checks that forced removal finished the helper.
         assert_eq!(unsafe { libc::kill(pid as i32, 0) }, -1);
         assert!(!directory.exists());
         assert_eq!(
@@ -628,7 +626,6 @@ fn configured_unix_socket_survives_library_exit_and_machine_restart() {
 #[cfg(target_os = "linux")]
 #[test]
 fn helper_descriptor_capacity_is_raised_within_its_inherited_hard_limit_only() {
-    // SAFETY: parent is writable initialized rlimit storage.
     let mut parent: libc::rlimit = unsafe { std::mem::zeroed() };
     assert_eq!(
         unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut parent) },
@@ -653,7 +650,6 @@ fn helper_descriptor_capacity_is_raised_within_its_inherited_hard_limit_only() {
     machine.start().unwrap();
     common::finish_workload_and_stop(&machine).unwrap();
     assert_eq!(std::fs::read_to_string(observed).unwrap().trim(), "512 512");
-    // SAFETY: after is writable initialized rlimit storage; observation does not change limits.
     let mut after: libc::rlimit = unsafe { std::mem::zeroed() };
     assert_eq!(
         unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut after) },

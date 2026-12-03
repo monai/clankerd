@@ -189,7 +189,6 @@ impl Tunnels {
         match handle {
             Some(h) => {
                 h.stop.store(true, Ordering::Relaxed);
-                // Return only once the listener is really closed.
                 let _ = h.thread.join();
                 reply(out, json!({}), None)
             }

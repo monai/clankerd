@@ -189,7 +189,6 @@ fn link_local(address: Ipv6Addr) -> bool {
     address.segments()[0] & 0xffc0 == 0xfe80
 }
 fn monotonic_secs() -> u64 {
-    // SAFETY: valid timespec storage; CLOCK_MONOTONIC cannot jump on clock setup.
     unsafe {
         let mut time: libc::timespec = std::mem::zeroed();
         libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time);
@@ -202,9 +201,6 @@ pub fn refresh() -> io::Result<()> {
     refresh_locked()
 }
 
-// The hook runs in separate processes while PID1 expires DNS every second.
-// Hold one lock across contribution changes and publication so older snapshots
-// cannot overwrite a newer lease/RA event or collide on the PID1 temp file.
 fn lock(state: &Path) -> io::Result<File> {
     fs::create_dir_all(state)?;
     let file = OpenOptions::new()
@@ -214,7 +210,6 @@ fn lock(state: &Path) -> io::Result<File> {
         .write(true)
         .open(state.join("resolver.lock"))?;
     loop {
-        // SAFETY: file owns a live descriptor. Closing it releases LOCK_EX.
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0 {
             return Ok(file);
         }

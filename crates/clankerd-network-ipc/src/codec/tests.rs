@@ -165,7 +165,6 @@ fn descriptors_are_owned_capabilities_outside_serde() {
     let (sender, original) = UnixDatagram::pair().unwrap();
     let envelope = Object::dictionary().unwrap();
     unsafe { envelope.borrow().attach_fd(c"packet_fd", original.as_fd()) }.unwrap();
-    // Ordinary decoding, including ignored fields, never duplicates a capability.
     assert!(from_object::<serde::de::IgnoredAny>(envelope.borrow()).is_err());
     let received = envelope.borrow().receive_fd(c"packet_fd").unwrap().unwrap();
     assert_ne!(

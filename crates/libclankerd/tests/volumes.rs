@@ -108,7 +108,6 @@ fn a_new_volume_is_a_sparse_file_of_the_requested_size() {
     let file = volume_file(&env, "data");
     let meta = std::fs::metadata(&file).unwrap();
     assert_eq!(meta.len(), 64 * MIB);
-    // Sparse: nothing but the hole was allocated (no fs work on the host).
     assert_eq!(std::os::unix::fs::MetadataExt::blocks(&meta), 0);
     assert!(std::fs::read(&file).unwrap().iter().all(|&b| b == 0));
 
@@ -191,7 +190,6 @@ fn volume_boot_mappings_preserve_order_targets_and_sizes_with_or_without_a_root(
                     size,
                 });
             }
-            // A bind interleaved with volumes must not consume a block index.
             mounts.insert(count.min(1), Mount::bind(env.root(), "/shared"));
             expected.insert(
                 count.min(1),
@@ -230,7 +228,6 @@ fn a_volume_survives_stop_start_and_rm_and_is_reused_by_a_new_machine() {
         .unwrap();
     m.start().unwrap();
     common::finish_workload_and_stop(&m).unwrap();
-    // The "guest" writes into the volume: here, directly into the file.
     let file = volume_file(&env, "data");
     write_marker(&file);
 
@@ -242,7 +239,6 @@ fn a_volume_survives_stop_start_and_rm_and_is_reused_by_a_new_machine() {
     assert_eq!(read_marker(&file), b"kept");
     assert_eq!(engine.volumes().unwrap().len(), 1);
 
-    // A new machine mounts the same volume without recreating it.
     let b = engine
         .create(Some("b"), sh("true"), with_mounts(vec![mount]))
         .unwrap();
@@ -362,7 +358,6 @@ fn a_larger_size_grows_the_file_and_is_passed_to_the_guest_at_the_next_start() {
     let b = engine
         .create(Some("b"), sh("true"), with_mounts(vec![big]))
         .unwrap();
-    // Takes effect at start, not at create.
     assert_eq!(
         std::fs::metadata(volume_file(&env, "data")).unwrap().len(),
         16 * MIB
@@ -658,7 +653,6 @@ fn volumes_can_be_created_and_removed_on_their_own() {
         ErrorKind::NotFound
     );
 
-    // In use: refuse.
     engine
         .create(
             Some("a"),
@@ -706,7 +700,6 @@ fn failed_update_persistence_rolls_back_all_new_volumes_and_preserves_saved_conf
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
     if common::is_root() {
-        // Run this permission-denial contract without root's DAC override.
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "failed_update_persistence_rolls_back_all_new_volumes_and_preserves_saved_configuration", "--nocapture"])
             .gid(65534).uid(65534).output().unwrap();
@@ -735,7 +728,6 @@ fn failed_update_persistence_rolls_back_all_new_volumes_and_preserves_saved_conf
         let existing = dir.path().join("state/volumes/existing/data.ext4");
         write_marker(&existing);
         let before = machine.inspect().unwrap();
-        // Establish the lifecycle lock before making record persistence fail.
         machine
             .update(&before.config, before.host_config.clone())
             .unwrap();

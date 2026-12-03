@@ -109,7 +109,6 @@ pub fn start() -> Result<(), String> {
         }
         if fs::read_to_string(&marker).ok().as_deref() == Some(&child.id().to_string()) {
             KEEPER.store(child.id(), Ordering::Relaxed);
-            // PID1's generic reaper now owns this long-lived namespace process.
             crate::power::release(child.id());
             return Ok(());
         }
@@ -122,7 +121,6 @@ pub fn start() -> Result<(), String> {
 }
 
 pub fn keeper() -> io::Result<()> {
-    // This is a fresh executable, so Rust allocation here is safe.
     if unsafe { libc::unshare(libc::CLONE_NEWNS) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -201,8 +199,6 @@ pub fn configure(cmd: &mut Command, cwd: &str, role: CommandRole) -> io::Result<
         }
         return Ok(());
     }
-    // Open before fork; OwnedFd/File are CLOEXEC. No old root directory is
-    // retained in the executed workload. stdio is deliberately inherited.
     let namespace = File::open(format!("/proc/{keeper}/ns/mnt"))?;
     let root = File::open(format!("/proc/{keeper}/root"))?;
     let cwd = CString::new(if cwd.is_empty() { "/" } else { cwd })?;
@@ -228,8 +224,6 @@ pub fn configure(cmd: &mut Command, cwd: &str, role: CommandRole) -> io::Result<
             if libc::chdir(cwd.as_ptr()) < 0 {
                 return Err(io::Error::last_os_error());
             }
-            // Keep Rust's exec-error pipe alive until exec; mark all extra
-            // descriptors CLOEXEC rather than closing that pipe prematurely.
             if libc::syscall(
                 libc::SYS_close_range,
                 3u32,
@@ -265,8 +259,6 @@ fn spawn_in_pid_namespace(
     cmd: &mut Command,
     select_namespace: impl FnOnce() -> libc::c_int,
 ) -> io::Result<std::process::Child> {
-    // PID namespace selection is per calling thread and applies to its next
-    // child. Restore it before the caller can create threads or other children.
     let management = File::open("/proc/thread-self/ns/pid")?;
     if select_namespace() < 0 {
         return Err(io::Error::last_os_error());

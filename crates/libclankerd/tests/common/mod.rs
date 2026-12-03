@@ -140,7 +140,6 @@ pub fn wait_for_file(path: &Path) {
 }
 
 pub fn is_root() -> bool {
-    // SAFETY: no preconditions.
     unsafe { libc::geteuid() == 0 }
 }
 

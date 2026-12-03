@@ -23,7 +23,6 @@ pub enum Request {
     Create { key: String, settings: Settings },
     Stop { key: String, generation: String },
     Status { key: String, generation: String },
-    // A struct variant makes Serde enforce deny_unknown_fields here too.
     List {},
 }
 

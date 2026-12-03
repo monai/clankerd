@@ -44,7 +44,6 @@ add_custom_target(test DEPENDS test-build test-rust)
 if(CLANKERD_CHECK_SYSTEM MATCHES "^(Linux|Darwin)$")
 find_program(CLANKERD_CLANG_FORMAT_EXECUTABLE NAMES clang-format)
 if(NOT CLANKERD_CLANG_FORMAT_EXECUTABLE)
-    # Keep configuring unrelated build targets possible without developer tools.
     set(CLANKERD_CLANG_FORMAT_EXECUTABLE clang-format)
 endif()
 set(c_sources

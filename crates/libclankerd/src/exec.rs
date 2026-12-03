@@ -219,8 +219,6 @@ impl ExecStreams {
             );
         }
         if let Some(socket) = self.exit_ack_socket.take() {
-            // The received status is authoritative even if the guest's bounded
-            // shutdown wait has already ended. This RPC only releases that wait.
             let _ = clankerd_proto::guest::acknowledge_exit(
                 &socket,
                 clankerd_proto::guest::ExitAcknowledgment {

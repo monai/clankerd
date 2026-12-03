@@ -10,7 +10,6 @@ use std::os::unix::net::UnixStream;
 const VMADDR_CID_HOST: u32 = 2;
 
 fn socket() -> io::Result<OwnedFd> {
-    // SAFETY: plain socket call; the fd is wrapped immediately.
     unsafe {
         let fd = libc::socket(libc::AF_VSOCK, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
         if fd < 0 {
@@ -21,7 +20,6 @@ fn socket() -> io::Result<OwnedFd> {
 }
 
 fn addr(cid: u32, port: u32) -> libc::sockaddr_vm {
-    // SAFETY: sockaddr_vm is plain old data; all-zero is a valid value.
     let mut a: libc::sockaddr_vm = unsafe { std::mem::zeroed() };
     a.svm_family = libc::AF_VSOCK as libc::sa_family_t;
     a.svm_cid = cid;
@@ -33,7 +31,6 @@ fn addr(cid: u32, port: u32) -> libc::sockaddr_vm {
 pub fn listen(port: u32) -> io::Result<OwnedFd> {
     let fd = socket()?;
     let a = addr(libc::VMADDR_CID_ANY, port);
-    // SAFETY: `a` is a valid sockaddr_vm of the given length.
     let rc = unsafe {
         libc::bind(
             fd.as_raw_fd(),
@@ -41,7 +38,6 @@ pub fn listen(port: u32) -> io::Result<OwnedFd> {
             std::mem::size_of::<libc::sockaddr_vm>() as libc::socklen_t,
         )
     };
-    // SAFETY: listen on a bound socket.
     if rc < 0 || unsafe { libc::listen(fd.as_raw_fd(), 64) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -49,7 +45,6 @@ pub fn listen(port: u32) -> io::Result<OwnedFd> {
 }
 
 pub fn accept(listener: &OwnedFd) -> Option<UnixStream> {
-    // SAFETY: accept on a valid listening fd; the peer address is not needed.
     let c = unsafe {
         libc::accept4(
             listener.as_raw_fd(),
@@ -61,7 +56,6 @@ pub fn accept(listener: &OwnedFd) -> Option<UnixStream> {
     if c < 0 {
         return None;
     }
-    // SAFETY: c is a fresh fd we own.
     Some(UnixStream::from(unsafe { OwnedFd::from_raw_fd(c) }))
 }
 
@@ -69,7 +63,6 @@ pub fn accept(listener: &OwnedFd) -> Option<UnixStream> {
 pub fn connect_host(port: u32) -> io::Result<UnixStream> {
     let fd = socket()?;
     let a = addr(VMADDR_CID_HOST, port);
-    // SAFETY: `a` is a valid sockaddr_vm of the given length.
     let rc = unsafe {
         libc::connect(
             fd.as_raw_fd(),

@@ -58,7 +58,6 @@ impl Attach {
     /// when [`Attach::wanted`].
     pub fn spawn(self: &Arc<Self>, cmd: &mut Command, w: &Workload) -> std::io::Result<Child> {
         if w.tty {
-            // SAFETY: only async-signal-safe libc calls between fork and exec.
             unsafe {
                 cmd.pre_exec(|| {
                     if libc::setsid() < 0 {
@@ -125,7 +124,6 @@ impl Attach {
 
     fn read_output(&self, channel: u8, mut file: File) {
         let mut buf = vec![0u8; 32 * 1024];
-        // EIO is how a PTY master reports that the slave side is gone.
         while let Ok(n) = file.read(&mut buf) {
             if n == 0 {
                 break;

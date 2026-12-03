@@ -43,7 +43,6 @@ fn awake_clock() -> Duration {
         tv_sec: 0,
         tv_nsec: 0,
     };
-    // SAFETY: clock_gettime writes one timespec to a valid pointer.
     unsafe { libc::clock_gettime(AWAKE, &mut ts) };
     Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
 }
@@ -84,7 +83,6 @@ fn resync_all(inner: &Arc<Inner>) {
             .load_state(&id)
             .is_ok_and(|s| s.status == Status::Running)
         {
-            // Best effort: a machine that just ended has nothing to correct.
             let _ = Machine::new(inner.clone(), id).sync_clock();
         }
     }
@@ -103,9 +101,7 @@ mod tests {
 
     #[test]
     fn a_wall_clock_that_ran_ahead_of_the_awake_clock_means_the_host_slept() {
-        // One second apart on both clocks: no sleep.
         assert_eq!(slept(at(100, 50), at(101, 51)), None);
-        // Eight hours of wall time, one second awake: slept for the rest.
         assert_eq!(
             slept(at(100, 50), at(100 + 28_800, 51)),
             Some(Duration::from_secs(28_799))

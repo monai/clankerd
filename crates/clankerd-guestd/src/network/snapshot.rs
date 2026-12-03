@@ -10,7 +10,6 @@ pub fn read(interface: &str) -> NetworkStatus {
     let mut status = NetworkStatus::default();
     let ipv6 = fs::read_to_string("/proc/net/if_inet6").unwrap_or_default();
     let mut head = std::ptr::null_mut();
-    // SAFETY: getifaddrs allocates a linked list valid until freeifaddrs.
     unsafe {
         if libc::getifaddrs(&mut head) != 0 {
             return status;

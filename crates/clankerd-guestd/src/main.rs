@@ -204,7 +204,6 @@ fn main() {
 
     BOOTED.store(boot_root, std::sync::atomic::Ordering::Relaxed);
     if boot_root {
-        // Keep PID1 in management and prepare the workload's private root.
         if let Err(e) = boot::init(workload.as_ref().unwrap_or(&Workload::default())) {
             die(&e);
         }
@@ -218,7 +217,6 @@ fn main() {
     });
 
     let listener = if std::env::var("LISTEN_FDS").ok().as_deref() == Some("1") {
-        // SAFETY: fd 3 is the listening socket handed to us by our parent.
         Listener::Unix(unsafe { UnixListener::from_raw_fd(LISTEN_FD) })
     } else if let Some(port) = vsock_port {
         Listener::Vsock(
@@ -236,8 +234,6 @@ fn main() {
 
     let tunnels = Arc::new(tunnel::Tunnels::new(host));
 
-    // A local-process stand-in can observe explicitly configured loopback
-    // destinations without configuring any host interface or resolver.
     if !boot_root
         && let Some(endpoints) = workload
             .as_ref()
@@ -343,7 +339,6 @@ fn spawn_workload(w: &Workload, attach: &Arc<attach::Attach>) -> Result<std::pro
     let mut cmd = Command::new(prog);
     cmd.args(rest).stdin(Stdio::null()).env_clear();
     cmd.env("PATH", DEFAULT_PATH);
-    // Like Docker: HOME is the user's home unless the image sets it.
     if let Some(home) = user
         .as_ref()
         .and_then(|u| u.home.clone())
@@ -565,8 +560,6 @@ fn serve(
         }
         METHOD_SET_CLOCK => {
             let result = params::<clankerd_proto::guest::Clock>(&call).and_then(|clock| {
-                // Only a booted guest owns its clock; a local stand-in must
-                // never touch the host's.
                 if BOOTED.load(std::sync::atomic::Ordering::Relaxed) {
                     boot::set_clock(&clock)
                         .map_err(|e| (ERROR_CONFLICT, format!("setting the clock: {e}")))?;
@@ -708,11 +701,7 @@ fn events(out: &mut UnixStream, shared: &Shared) -> std::io::Result<()> {
         if let Some(code) = g.exit_code {
             break code;
         }
-        // Events has no further client input. Observe its read half so a
-        // detached observer releases both descriptors and its worker thread,
-        // even when the workload has no events to wake the condition variable.
         let mut byte = 0u8;
-        // SAFETY: out owns a live stream descriptor and byte is writable storage.
         let received = unsafe {
             libc::recv(
                 out.as_raw_fd(),

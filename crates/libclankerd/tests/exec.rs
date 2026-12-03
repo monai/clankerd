@@ -91,7 +91,7 @@ fn non_tty_separates_stdout_and_stderr_and_honours_stdin_eof() {
     let mut stdin = streams.stdin.take().unwrap();
     stdin.write_all(b"line one\n").unwrap();
     stdin.write_all(b"line two\n").unwrap();
-    stdin.close(); // EOF: without it `cat` would never finish
+    stdin.close();
     let status = streams.wait().unwrap();
     assert_eq!(status.exit_code, 0);
     assert_eq!(read_all(&mut streams.stdout), b"line one\nline two\n");
@@ -104,7 +104,6 @@ fn output_is_fully_drained_before_the_status() {
     let engine = env.engine();
     let m = running(&engine, "e3");
     let (_exec, mut streams) = started(&m, cfg("head -c 3000000 /dev/zero; echo e >&2; exit 3"));
-    // Wait first: every byte must already be queued when the status arrives.
     let status = streams.wait().unwrap();
     assert_eq!(status.exit_code, 3);
     assert_eq!(read_all(&mut streams.stdout).len(), 3_000_000);
@@ -117,7 +116,6 @@ fn kill_delivers_signals_and_reports_signal_deaths() {
     let engine = env.engine();
     let m = running(&engine, "e4");
 
-    // A process that handles SIGINT sees it and picks its own exit code.
     let (exec, mut streams) = started(
         &m,
         cfg("trap 'echo got-int; exit 5' INT; echo ready; while :; do sleep 0.05; done"),
@@ -127,7 +125,6 @@ fn kill_delivers_signals_and_reports_signal_deaths() {
     assert_eq!(streams.wait().unwrap().exit_code, 5);
     assert_eq!(read_all(&mut streams.stdout), b"\ngot-int\n");
 
-    // One that does not dies from the signal: 128 + signal, signal reported.
     let (exec, mut streams) = started(&m, cfg("exec sleep 600"));
     wait_running(&exec);
     exec.kill(libc::SIGTERM).unwrap();
@@ -136,7 +133,6 @@ fn kill_delivers_signals_and_reports_signal_deaths() {
     assert_eq!(status.exit_code, 128 + libc::SIGTERM);
     assert_eq!(exec.inspect().unwrap().signal, Some(libc::SIGTERM));
 
-    // A finished exec cannot be signalled.
     assert_eq!(
         exec.kill(libc::SIGTERM).unwrap_err().kind(),
         ErrorKind::Conflict
@@ -202,7 +198,6 @@ fn tty_runs_a_full_screen_program() {
     };
     let (exec, mut streams) = started(&m, config);
     let mut stdin = streams.stdin.take().unwrap();
-    // vi draws its screen with escape sequences; wait for the first one.
     read_until(&mut streams.stdout, "\x1b[");
     exec.resize(40, 120).unwrap();
     stdin.write_all(b"ihello from vi\x1b:wq\r").unwrap();
@@ -215,7 +210,6 @@ fn four_sessions_run_concurrently_and_independently() {
     let env = Env::new();
     let engine = env.engine();
     let m = running(&engine, "e9");
-    // Each session blocks until all four are alive, so they must overlap.
     let gate = env.root().join("gate");
     let handles: Vec<_> = (0..4)
         .map(|i| {
@@ -257,7 +251,6 @@ fn user_resolution_runs_as_the_requested_user() {
     let env = Env::new();
     let engine = env.engine();
     let m = running(&engine, "e10");
-    // SAFETY: getuid cannot fail.
     let uid = unsafe { libc::getuid() };
     let config = ExecConfig {
         user: uid.to_string(),

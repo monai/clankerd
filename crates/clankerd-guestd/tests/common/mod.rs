@@ -15,7 +15,6 @@ use serde::Serialize;
 pub mod tarbuild;
 
 pub fn is_root() -> bool {
-    // SAFETY: geteuid has no preconditions.
     unsafe { libc::geteuid() == 0 }
 }
 
@@ -74,7 +73,6 @@ impl Guestd {
         if lenient {
             cmd.arg("--lenient-ownership");
         }
-        // SAFETY: only async-signal-safe calls between fork and exec.
         unsafe {
             cmd.pre_exec(move || {
                 if fd == 3 {
@@ -142,7 +140,6 @@ impl Guestd {
             },
         )
         .unwrap();
-        // The reply may arrive early (errors); ignore EPIPE while streaming.
         if method == clankerd_proto::rootdisk::METHOD_POPULATE_DISK {
             let _ = clankerd_proto::rootdisk::write_tar_stream(stream, &mut conn);
         } else {

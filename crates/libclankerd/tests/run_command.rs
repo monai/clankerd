@@ -20,7 +20,6 @@ fn wait_does_not_finish_until_the_guest_process_has_exited() {
     machine.wait_workload().unwrap();
     machine.stop(Duration::from_secs(5)).unwrap();
     machine.wait().unwrap();
-    // SAFETY: signal zero only checks process existence.
     assert_eq!(
         unsafe { libc::kill(pid as i32, 0) },
         -1,
@@ -128,7 +127,6 @@ fn state_goes_created_running_exited() {
     assert_eq!(m.inspect().unwrap().state.status, Status::Created);
 
     m.start().unwrap();
-    // start() returns only after guestd's ready event: the machine is running.
     let state = m.inspect().unwrap().state;
     assert_eq!(state.status, Status::Running);
     assert!(state.started_at.is_some());
@@ -195,7 +193,6 @@ fn a_running_machine_is_reattached_after_restart() {
         .start()
         .unwrap();
 
-    // A second Engine over the same directories stands in for a restarted process.
     let second = env.engine();
     let m = second.get("survivor").unwrap();
     assert_eq!(m.inspect().unwrap().state.status, Status::Running);
@@ -226,7 +223,6 @@ fn start_times_out_with_a_clear_error_if_guest_never_reports_ready() {
     struct Mute;
     impl Vmm for Mute {
         fn boot(&self, spec: &BootSpec) -> libclankerd::Result<BootHandle> {
-            // Listens, never answers: a guest that hangs before ready.
             let l = UnixListener::bind(&spec.guest_socket).unwrap();
             std::mem::forget(l);
             Ok(BootHandle { pid: 0x7fff_fff0 })

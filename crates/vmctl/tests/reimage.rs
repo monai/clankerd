@@ -27,7 +27,6 @@ fn reimage_rebuilds_the_root_and_retains_volume_and_explicit_configuration() {
             serde_json::json!({"Cmd":["echo",command],"Env":["IMAGE=default"]}),
         ));
         let reference = format!("{}/test/app:{tag}", registry.addr);
-        // Prepare cached image bases through the existing population stand-in.
         engine
             .create(
                 None,

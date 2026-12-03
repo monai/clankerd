@@ -30,9 +30,7 @@ pub struct Libkrun;
 impl Hypervisor for Libkrun {
     fn boot(&self, spec: &SpawnSpec) -> Result<(), String> {
         let mut cfg = libkrun_sys::BootConfig::new(&spec.boot_dir, format!("/{BOOT_GUESTD}"));
-        // libkrun's init passes these as the program's arguments (after argv[0]).
         cfg.argv = if spec.populate {
-            // Population boot: no workload, only the root-disk methods.
             vec![
                 "--populate".into(),
                 "--vsock-port".into(),
@@ -48,13 +46,11 @@ impl Hypervisor for Libkrun {
                 HOST_VSOCK_PORT.to_string(),
             ];
             if spec.root_disk.is_some() {
-                // Prepare the workload disk/root independently of guest management.
                 argv.push("--boot".into());
             }
             argv
         };
         cfg.argv.extend(["--management-root".into(), "/".into()]);
-        // Order matters: the first disk is /dev/vda (root), the next /dev/vdb.
         if let Some(disk) = &spec.root_disk {
             cfg.disks.push(libkrun_sys::Disk {
                 block_id: "root".into(),
@@ -79,11 +75,9 @@ impl Hypervisor for Libkrun {
                 read_only: s.read_only,
             })
             .collect();
-        // Make init.krun exec guestd as PID 1 instead of forking it.
         cfg.env = vec!["KRUN_INIT_PID1=1".into()];
 
         cfg.console_log = Some(spec.console_log.clone());
-        // Hold the XPC owner while libkrun owns the packet descriptor.
         let _network_owner = if let Some(net) = &spec.net
             && !spec.populate
         {
@@ -137,9 +131,7 @@ impl Hypervisor for DevLocal {
             cmd.arg("--populate")
                 .arg("--management-root")
                 .arg(&spec.boot_dir);
-            // SAFETY: geteuid has no preconditions.
             if unsafe { libc::geteuid() } != 0 {
-                // Unprivileged development runs cannot chown or mount.
                 cmd.arg("--lenient-ownership");
             }
         } else {
@@ -151,7 +143,6 @@ impl Hypervisor for DevLocal {
             .stdin(Stdio::null())
             .stdout(console.try_clone().map_err(|e| e.to_string())?)
             .stderr(console);
-        // SAFETY: only async-signal-safe calls (dup2, fcntl) between fork and exec.
         unsafe {
             cmd.pre_exec(move || {
                 if fd == 3 {

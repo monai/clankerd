@@ -50,7 +50,6 @@ fn missing_pulls_only_what_is_not_cached() {
         first
     );
 
-    // The tag moves; the cached copy is still used.
     registry.push("t/app", "v1", &[layer(&[("f", b"2")])]);
     assert_eq!(
         create_with(&engine, &reference, PullPolicy::Missing).unwrap(),
