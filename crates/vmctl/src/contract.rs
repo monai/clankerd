@@ -80,7 +80,7 @@ pub enum ImageCommand {
 
 #[derive(Subcommand)]
 pub enum MachineCommand {
-    /// Create and boot a machine; return the image command status, leaving guestd running.
+    #[command(about = "Run a command in an ephemeral machine, or keep it with --detach")]
     Run(RunArgs),
     /// Create a machine without starting it.
     Create(CreateArgs),
@@ -436,6 +436,19 @@ pub fn invocation() -> (Cli, results::Output) {
             clap::Error::raw(
                 clap::error::ErrorKind::MissingRequiredArgument,
                 "update requires at least one configuration change",
+            ),
+            json,
+        );
+    }
+    if let Command::Machine(command) = &cli.command
+        && let MachineCommand::Run(a) = command.as_ref()
+        && !a.detach
+        && matches!(a.create.host.restart, Some(policy) if policy != RestartPolicy::No)
+    {
+        invocation_error(
+            clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                "--restart other than no requires detached run (--detach)",
             ),
             json,
         );

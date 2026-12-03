@@ -4,6 +4,9 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
 mod exec;
@@ -14,7 +17,8 @@ use contract::*;
 use libclankerd::net::Network;
 use libclankerd::vmm::{LocalProcessVmm, VmspawnVmm};
 use libclankerd::{
-    Engine, EngineConfig, Error, HostConfig, LocalGuestdPopulator, MachineConfig, VmspawnPopulator,
+    Engine, EngineConfig, Error, ErrorKind, HostConfig, LocalGuestdPopulator, Machine,
+    MachineConfig, VmspawnPopulator,
 };
 mod contract;
 
@@ -161,6 +165,106 @@ fn run(cli: Cli, output: Output) -> Result<u8, Error> {
     }
 }
 
+static INTERRUPTS: AtomicUsize = AtomicUsize::new(0);
+
+extern "C" fn on_interrupt(_: libc::c_int) {
+    INTERRUPTS.fetch_add(1, Ordering::Relaxed);
+}
+
+fn install_interrupt_handler() -> Result<(), Error> {
+    let previous = unsafe {
+        libc::signal(
+            libc::SIGINT,
+            on_interrupt as *const () as libc::sighandler_t,
+        )
+    };
+    if previous == libc::SIG_ERR {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+fn run_foreground(machine: Machine, tty: bool, interactive: bool) -> Result<u8, Error> {
+    let _raw = if tty && interactive {
+        exec::RawMode::enter(true).ok()
+    } else {
+        None
+    };
+    let (completed, result) = mpsc::channel();
+    let running = machine.clone();
+    thread::spawn(move || {
+        let status = running
+            .start_attached(if tty { exec::window_size() } else { None })
+            .and_then(|streams| {
+                let resize = streams.resizer();
+                exec::drive(streams, tty, move |rows, cols| {
+                    let _ = resize(rows, cols);
+                })
+            });
+        let _ = running.stop(Duration::from_secs(10));
+        let _ = completed.send(status);
+    });
+
+    let mut forwarded = false;
+    loop {
+        let status = result.recv_timeout(Duration::from_millis(20));
+        let interrupts = INTERRUPTS.load(Ordering::Relaxed);
+        if interrupts >= 2 {
+            remove_foreground(&machine, true);
+            return Ok(128 + libc::SIGINT as u8);
+        }
+        match status {
+            Ok(status) => {
+                remove_foreground(&machine, false);
+                return Ok(status?.exit_code as u8);
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                remove_foreground(&machine, true);
+                return Err(Error::unavailable("foreground run ended without a result"));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if interrupts == 1 && !forwarded {
+            forwarded = true;
+            let running = machine.clone();
+            thread::spawn(move || {
+                while INTERRUPTS.load(Ordering::Relaxed) == 1 {
+                    match running.kill(libc::SIGINT) {
+                        Err(error)
+                            if matches!(
+                                error.kind(),
+                                ErrorKind::Conflict | ErrorKind::Unavailable
+                            ) =>
+                        {
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                        _ => break,
+                    }
+                }
+            });
+        }
+    }
+}
+
+fn remove_foreground(machine: &Machine, force: bool) {
+    let removal = machine.remove(force).or_else(|error| {
+        if force || error.kind() == ErrorKind::NotFound {
+            Err(error)
+        } else {
+            machine.remove(true)
+        }
+    });
+    if let Err(error) = removal
+        && error.kind() != ErrorKind::NotFound
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "Error: {}: cleanup: {error}",
+            machine.id()
+        );
+    }
+}
+
 fn machine(engine: &Engine, command: MachineCommand, output: Output) -> Result<u8, Error> {
     match command {
         MachineCommand::Run(args) => {
@@ -180,13 +284,10 @@ fn machine(engine: &Engine, command: MachineCommand, output: Output) -> Result<u
                     Ok(m.id().into())
                 }));
             }
-            let m = create(engine, args.create)?;
-            let streams = m.start_attached(if tty { exec::window_size() } else { None })?;
-            let resize = streams.resizer();
-            let status = exec::drive(streams, tty, move |rows, cols| {
-                let _ = resize(rows, cols);
-            })?;
-            Ok(status.exit_code as u8)
+            install_interrupt_handler()?;
+            let interactive = args.create.interactive;
+            let machine = create(engine, args.create)?;
+            run_foreground(machine, tty, interactive)
         }
         MachineCommand::Exec(args) => exec::run(engine, args),
         MachineCommand::Create(args) => {

@@ -226,6 +226,7 @@ fn command_failure_leaves_the_machine_running_without_policy_restarts() {
     let script = format!("echo run >> {}; exit 5", log.display());
     let out = cli.run(&[
         "run",
+        "-d",
         "--restart",
         "on-failure:2",
         "--name",
@@ -235,7 +236,12 @@ fn command_failure_leaves_the_machine_running_without_policy_restarts() {
         "-c",
         &script,
     ]);
-    assert_eq!(out.status.code(), Some(5), "{}", text(&out.stderr));
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    wait_for("workload exit", || {
+        let inspect = cli.run(&["inspect", "flaky"]);
+        let state: serde_json::Value = serde_json::from_slice(&inspect.stdout).unwrap();
+        state[0]["workload"]["exit_code"] == 5
+    });
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
     let inspect = cli.run(&["inspect", "flaky"]);
     let v: serde_json::Value = serde_json::from_slice(&inspect.stdout).unwrap();

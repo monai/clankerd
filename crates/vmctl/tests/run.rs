@@ -44,6 +44,12 @@ fn immediate_foreground_commands_preserve_output_and_exit_codes() {
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(String::from_utf8(output.stdout).unwrap(), "quick-output");
+        let listed = vmctl(dir.path(), &guestd, &["ps", "-a", "--output", "json"]);
+        assert!(listed.status.success(), "{}", common::text(&listed.stderr));
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&listed.stdout).unwrap(),
+            serde_json::json!([])
+        );
     }
 }
 
@@ -55,6 +61,7 @@ fn logs_show_workload_output() {
     let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
     let run = [
         "run",
+        "-d",
         "--name",
         "talker",
         "img",
@@ -63,31 +70,33 @@ fn logs_show_workload_output() {
         "echo from-guest",
     ];
     assert!(v(&run).status.success());
-    let out = v(&["logs", "talker"]);
-    assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("from-guest"));
+    common::wait_for("console output", || {
+        let out = v(&["logs", "talker"]);
+        out.status.success() && common::text(&out.stdout).contains("from-guest")
+    });
     assert_eq!(v(&["logs", "nope"]).status.code(), Some(1));
 }
 
 #[test]
-fn run_ps_inspect_rm() {
+fn detached_run_ps_inspect_rm() {
     let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
     let guestd = guestd();
     let _cleanup = common::cleanup_on_drop(dir.path(), &guestd);
     let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
 
-    assert_eq!(
-        v(&["run", "--name", "ok", "img", "sh", "-c", "exit 0"])
-            .status
-            .code(),
-        Some(0)
-    );
-    assert_eq!(
-        v(&["run", "--name", "three", "img", "sh", "-c", "exit 3"])
-            .status
-            .code(),
-        Some(3)
-    );
+    for (name, code) in [("ok", 0), ("three", 3)] {
+        let script = format!("exit {code}");
+        assert!(
+            v(&["run", "-d", "--name", name, "img", "sh", "-c", &script])
+                .status
+                .success()
+        );
+    }
+    common::wait_for("workload exit", || {
+        let out = v(&["inspect", "three"]);
+        let inspected: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        inspected[0]["workload"]["status"] == "exited"
+    });
 
     assert!(
         v(&["ps"]).stdout.iter().filter(|b| **b == b'\n').count() == 3,
@@ -129,7 +138,7 @@ fn run_ps_inspect_rm() {
 }
 
 #[test]
-fn run_and_logs_through_the_vmspawn_helper() {
+fn foreground_run_streams_through_the_vmspawn_helper() {
     let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
     let (guestd, vmspawn) = (guestd(), built("clankerd-vmspawn"));
     let _cleanup = common::cleanup_on_drop(dir.path(), &guestd);
@@ -153,9 +162,10 @@ fn run_and_logs_through_the_vmspawn_helper() {
         "-c",
         "echo hi-vm; exit 4",
     ];
-    assert_eq!(v(&run).status.code(), Some(4));
-    let logs = v(&["logs", "m"]);
-    assert!(String::from_utf8_lossy(&logs.stdout).contains("hi-vm"));
+    let out = v(&run);
+    assert_eq!(out.status.code(), Some(4));
+    assert_eq!(out.stdout, b"hi-vm\n");
+    assert_eq!(v(&["inspect", "m"]).status.code(), Some(1));
 }
 
 #[test]
@@ -174,6 +184,12 @@ fn a_missing_helper_binary_is_reported_by_path() {
     assert_eq!(out.status.code(), Some(1));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("/no/such/clankerd-vmspawn"), "{err}");
+    let listed = vmctl(dir.path(), &guestd(), &["ps", "-a", "--output", "json"]);
+    assert!(listed.status.success(), "{}", common::text(&listed.stderr));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&listed.stdout).unwrap(),
+        serde_json::json!([])
+    );
 }
 
 #[test]

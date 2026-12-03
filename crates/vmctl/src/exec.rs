@@ -25,6 +25,11 @@ pub fn run(engine: &Engine, args: ExecArgs) -> Result<u8, Error> {
         size: if args.tty { window_size() } else { None },
     })?;
     let streams = exec.start()?;
+    let _raw = if args.tty {
+        RawMode::enter(false).ok()
+    } else {
+        None
+    };
     let status = drive(streams, args.tty, {
         let exec = exec.clone();
         move |rows, cols| {
@@ -42,9 +47,6 @@ pub fn drive(
     tty: bool,
     resize: impl Fn(u16, u16) + Send + 'static,
 ) -> Result<ExecStatus, Error> {
-    // Restores the terminal when dropped: normal return, `?`, or panic unwind.
-    // Fatal signals are covered inside `RawMode`.
-    let _raw = if tty { RawMode::enter().ok() } else { None };
     if tty {
         watch_resizes(resize);
     }
@@ -135,10 +137,10 @@ static SAVED: OnceLock<libc::termios> = OnceLock::new();
 
 /// Puts the controlling terminal in raw mode; restores it on drop and when
 /// vmctl is terminated by SIGTERM, SIGHUP or SIGQUIT.
-struct RawMode;
+pub(crate) struct RawMode;
 
 impl RawMode {
-    fn enter() -> io::Result<RawMode> {
+    pub(crate) fn enter(host_interrupts: bool) -> io::Result<RawMode> {
         // SAFETY: termios calls on stdin with properly initialised structs.
         unsafe {
             let mut t = std::mem::zeroed::<libc::termios>();
@@ -150,6 +152,17 @@ impl RawMode {
                 libc::signal(sig, restore_and_die as *const () as libc::sighandler_t);
             }
             libc::cfmakeraw(&mut t);
+            if host_interrupts {
+                t.c_lflag |= libc::ISIG | libc::NOFLSH;
+                let disabled =
+                    libc::fpathconf(libc::STDIN_FILENO, libc::_PC_VDISABLE) as libc::cc_t;
+                t.c_cc[libc::VQUIT] = disabled;
+                t.c_cc[libc::VSUSP] = disabled;
+                #[cfg(target_os = "macos")]
+                {
+                    t.c_cc[libc::VDSUSP] = disabled;
+                }
+            }
             if libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &t) != 0 {
                 return Err(io::Error::last_os_error());
             }

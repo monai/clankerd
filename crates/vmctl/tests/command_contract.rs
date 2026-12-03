@@ -97,6 +97,7 @@ fn invalid_invocations_are_rejected_before_execution() {
         vec!["kill", "--signal", "TERM", "missing"],
         vec!["rm", "-v", "missing"],
         vec!["run", "--output", "json", "img", "true"],
+        vec!["run", "--restart", "always", "img", "true"],
         vec!["exec", "--output", "json", "missing", "true"],
     ] {
         let out = v(&args);
@@ -490,7 +491,7 @@ fn foreground_output_is_byte_correct_without_opening_stdin() {
     assert_eq!(out.stderr, b"\xfeerr");
     let rejected = vmctl(dir.path(), &guestd, &["exec", "bytes", "true"]);
     assert_eq!(rejected.status.code(), Some(1));
-    assert!(text(&rejected.stderr).contains("workload is not running"));
+    assert!(text(&rejected.stderr).contains("no such machine"));
 }
 
 #[test]

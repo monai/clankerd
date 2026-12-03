@@ -63,7 +63,16 @@ impl Cli {
 fn a_named_volume_is_created_sparse_with_the_requested_size_and_survives_rm() {
     let cli = Cli::new();
     cli.ok(&["volume", "create", "--size", "8M", "data"]);
-    cli.ok(&["run", "--name", "a", "-v", "data:/storage", "img", "true"]);
+    cli.ok(&[
+        "run",
+        "-d",
+        "--name",
+        "a",
+        "-v",
+        "data:/storage",
+        "img",
+        "true",
+    ]);
     assert_eq!(
         std::fs::metadata(cli.volume_file("data")).unwrap().len(),
         8 * MIB
@@ -87,8 +96,7 @@ fn a_named_volume_is_created_sparse_with_the_requested_size_and_survives_rm() {
     );
 
     // Explicit volume removal deletes it after the machine is removed.
-    cli.ok(&["stop", "b"]);
-    cli.ok(&["rm", "b"]);
+    assert_eq!(cli.run(&["inspect", "b"]).status.code(), Some(1));
     assert!(cli.volume_file("data").exists());
     cli.ok(&["volume", "rm", "data"]);
     assert!(!cli.volume_file("data").exists());

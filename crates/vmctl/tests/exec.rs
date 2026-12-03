@@ -273,6 +273,41 @@ fn run_it_attaches_the_terminal_to_the_main_process_and_returns_its_exit_code() 
 }
 
 #[test]
+fn foreground_run_forwards_ctrl_c_and_returns_the_workloads_exit_code() {
+    let env = Env::empty();
+    let mut pty = Pty::new(31, 97);
+    let script = "trap 'exit 23' INT; echo ready; while :; do sleep 0.1; done";
+    let mut child =
+        pty.spawn(env.command(&["run", "-t", "--name", "job", "img", "sh", "-c", script]));
+
+    assert!(pty.read_until("ready").contains("ready"));
+    assert!(pty.is_cooked());
+    pty.master.write_all(&[0x03]).unwrap();
+
+    assert_eq!(wait_for_exit(&mut child).code(), Some(23));
+    assert_eq!(env.vmctl(&["inspect", "job"]).status.code(), Some(1));
+}
+
+#[test]
+fn foreground_run_force_removes_the_machine_on_second_ctrl_c() {
+    let env = Env::empty();
+    let mut pty = Pty::new(31, 97);
+    let script = "trap 'echo interrupted' INT; echo ready; while :; do sleep 0.1; done";
+    let mut child =
+        pty.spawn(env.command(&["run", "-it", "--name", "job", "img", "sh", "-c", script]));
+
+    assert!(pty.read_until("ready").contains("ready"));
+    pty.master.write_all(&[0x03]).unwrap();
+    assert!(pty.read_until("interrupted").contains("interrupted"));
+    assert!(child.try_wait().unwrap().is_none());
+    pty.master.write_all(&[0x03]).unwrap();
+
+    assert_eq!(wait_for_exit(&mut child).code(), Some(130));
+    assert!(pty.is_cooked());
+    assert_eq!(env.vmctl(&["inspect", "job"]).status.code(), Some(1));
+}
+
+#[test]
 fn run_dash_i_pipes_stdin_to_the_main_process() {
     let env = Env::empty();
     let mut child = env

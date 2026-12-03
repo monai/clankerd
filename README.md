@@ -57,9 +57,13 @@ vmctl=build/artifact/darwin-arm64/vmctl
 ```
 
 `create` saves a machine without booting it. `start` boots it and runs the image
-command once. `run` combines create and start, waits for the image command and
-returns its exit code; `run -d` returns immediately. Both leave the machine
-running. `exec -it` opens a separate interactive session.
+command once. Foreground `run` streams the image command's output, removes the
+machine when the command exits, and returns its exit code. Named volumes survive.
+`run -d` returns after startup and leaves the machine available until you remove it.
+`exec -it` opens a separate interactive session.
+
+In a foreground run, the first Ctrl-C sends SIGINT to the workload. Press Ctrl-C
+again to force-remove the machine and return exit code 130.
 
 ### Upgrade a machine's image
 
