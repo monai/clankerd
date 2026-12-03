@@ -170,12 +170,10 @@ fn settings(spec: &NetSpec) -> Result<Settings> {
         subnet_mask: (!bridged).then(|| mask.to_string()),
         nat66_prefix: host.shared_ipv6_prefix.map(|p| p.to_string()),
         shared_interface: host.bridge_interface.clone(),
-        network_id: spec.network_id.clone(),
         subnet: format!(
             "{}/{}",
             host.shared_network.address, host.shared_network.prefix_len
         ),
-        firewall: !bridged && std::env::var("CLANKERD_NETWORK_PF").as_deref() != Ok("off"),
     })
 }
 fn identity_bytes(id: &str) -> [u8; 32] {

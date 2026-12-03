@@ -1,6 +1,6 @@
 # Clankerd
 
-Clankerd manages machines and their connectivity. This glossary defines the language used to describe machine networking and its isolation boundaries.
+Clankerd manages machines and their connectivity. This glossary defines the language used to describe machine networking.
 
 ## Language
 
@@ -20,30 +20,25 @@ The operating system and software running inside a machine.
 ### Networking
 
 **Virtual network**:
-A group of machines whose membership permits peer communication within the group and defines an isolation boundary against other virtual networks.
-_Avoid_: Group or domain as the name of the network object; subnet when referring to membership or isolation policy.
+A group of machines attached to the same virtual network subnet.
+_Avoid_: Group or domain as the name of the network object; subnet when referring to membership.
 
 **Network membership**:
-The relationship between a machine and the virtual network whose peers it is permitted to communicate with.
+The relationship between a machine and the virtual network it joins.
 _Avoid_: Peer participation or peer opt-out for this model.
 
 **Peer**:
-Another machine considered in relation to a machine's network connectivity; permitted peers belong to the same virtual network.
+Another machine on the same virtual network.
 
 **Subnet**:
 An IP address range assigned to a network, expressed using an address and prefix length. A subnet describes addressing, not an isolation guarantee.
 _Avoid_: IP address class when describing the network's address range.
 
-**Isolation domain**:
-The security boundary represented by a virtual network: peer traffic is permitted within it and excluded across its boundary.
-_Avoid_: Domain without qualification, which is ambiguous with a DNS domain.
-
 **Singleton network**:
-A virtual network containing exactly one machine, providing individual machine isolation through network membership.
-_Avoid_: Isolated peer inside a shared group when the machine instead belongs to its own virtual network.
+A virtual network containing exactly one machine.
 
 **Shared network**:
-A virtual network that supplies built-in Internet access in addition to connectivity with the host and permitted peers.
+A virtual network that supplies built-in Internet access in addition to connectivity with the host and peers.
 _Avoid_: Shared as a synonym for unrestricted communication between virtual networks.
 
 **Host-only network**:

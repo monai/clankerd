@@ -234,9 +234,6 @@ version = "0.1.0"
 dependencies = [
  "clankerd-network-ipc",
  "libc",
- "serde",
- "serde_json",
- "sysinfo",
 ]
 
 [[package]]

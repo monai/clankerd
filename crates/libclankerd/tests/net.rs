@@ -175,14 +175,13 @@ fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
             assert!(initial.start_address.is_none());
         } else {
             assert!(initial.start_address.is_some());
-            assert!(initial.network_id.is_some());
         }
         assert_eq!(initial.nat66_prefix.is_some(), expected == "shared");
         m.stop(Duration::from_secs(10)).unwrap();
         m.start().unwrap();
         let again = rig.service.last();
         assert_eq!(initial.interface_id, again.interface_id);
-        assert_eq!(initial.network_id, again.network_id);
+        assert_eq!(initial.subnet, again.subnet);
         assert_eq!(initial.nat66_prefix, again.nat66_prefix);
         m.remove(true).unwrap();
     }
@@ -224,7 +223,10 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
         )
         .unwrap();
     m.start().unwrap();
-    assert_eq!(rig.service.last().network_id, Some(a.id));
+    assert_eq!(
+        rig.service.last().subnet,
+        format!("{}/{}", a.subnet.address, a.subnet.prefix_len)
+    );
     let info = m.inspect().unwrap();
     let next = HostConfig {
         virtual_network: Some(b.name),
@@ -237,7 +239,10 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
     m.stop(Duration::from_secs(10)).unwrap();
     m.update(&info.config, next).unwrap();
     m.start().unwrap();
-    assert_eq!(rig.service.last().network_id, Some(b.id));
+    assert_eq!(
+        rig.service.last().subnet,
+        format!("{}/{}", b.subnet.address, b.subnet.prefix_len)
+    );
     m.remove(true).unwrap();
 }
 #[test]

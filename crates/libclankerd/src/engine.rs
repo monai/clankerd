@@ -183,13 +183,8 @@ impl Inner {
             .load(id)
             .map(|(record, _)| record.host_config)
             .unwrap_or_default();
-        let network_id = host_config
-            .virtual_network
-            .as_deref()
-            .and_then(|name| crate::networks::resource_id(&self.store, name).ok());
         NetSpec {
             machine_id: id.to_owned(),
-            network_id,
             host_config,
             dir: self.store.machine_dir(id),
         }

@@ -40,7 +40,7 @@ Restart or uninstall the shared network helper with `restart-network-helper` or
 `uninstall-network-helper`, using the same CMake build preset. Both require
 administrator access. Restarting, replacing, or crashing the helper interrupts
 networking for every running machine using it; stop/start those machines to
-restore networking. Required cleanup failure also terminates the helper.
+restore networking.
 
 ## Run a machine
 
@@ -117,16 +117,13 @@ Linux ownership and permissions in host extended attributes.
 "$vmctl" network inspect team
 ```
 
-Machines on the same virtual network can communicate. Separate virtual networks
-isolate peers. `shared` supplies Internet access; `host-only` supplies host and
-peer access without built-in Internet access. Without `--network`, machines use
-the default shared network. Use `--bridge-interface en0` instead to attach to a
-physical LAN. Network setup uses the installed root LaunchDaemon; the VM runs as
-your user. Each machine belongs to one virtual network; change membership with
-`vmctl update --network NAME MACHINE` while stopped. A network cannot be removed
-while a saved machine belongs to it. Use a network with one member for individual
-isolation. The Mac and its administrator are trusted; cross-network isolation
-requires the host PF rules to retain the `com.apple/*` anchor and clankerd's rules.
+Machines use shared networking by default. Choose `host-only` for host and peer
+access without built-in Internet access. Use `--bridge-interface en0` to join
+the physical LAN.
+
+Change membership with `vmctl update --network NAME MACHINE` while the machine
+is stopped. Remove a network after all machines leave it. Cross-network access
+follows macOS routing and firewall policy.
 
 Use `"$vmctl" --help` and `"$vmctl" run --help` for commands and flags.
 Machine commands also have shortcuts: `vmctl create`, `vmctl exec`, and so on.
@@ -143,7 +140,7 @@ flowchart TB
         Engine --> Store["Saved state, image cache and disks"]
         Engine -->|starts one per machine| VM["clankerd-vmspawn · VM helper"]
         VM --> FFI["libkrun-sys → libkrun + libkrunfw"]
-        Engine --> Net["clankerd-network · vmnet and PF"]
+        Engine --> Net["clankerd-network · vmnet"]
         Net <-->|Ethernet relay| VM
     end
     subgraph guest["Linux machine"]
@@ -186,7 +183,7 @@ All Rust components live under `crates/`:
 | `crates/clankerd-vmspawn/` | Per-machine host process; boots libkrun, relays guest traffic and owns forwarding |
 | `crates/clankerd-guestd/` | Linux PID 1; boot setup, workloads, exec sessions and shutdown |
 | `crates/clankerd-proto/` | Host/guest messages, VM launch specifications and stream codecs |
-| `crates/clankerd-network/` | Mac networking helper; Apple vmnet attachments and PF firewall rules |
+| `crates/clankerd-network/` | Mac networking helper for Apple vmnet attachments |
 | `crates/libkrun-sys/` | Rust bindings and boot configuration for libkrun |
 | `cmake/` | Build graph and locked guest distribution inputs |
 | `crates/clankerd-guestd/rootfs/` | Guest management filesystem policy |

@@ -10,8 +10,6 @@ pub use vmnet::{Attachment, Network, NetworkService};
 /// Inputs for one native interface.
 pub(crate) struct NetSpec {
     pub machine_id: String,
-    /// Stable resource identity, independent of names, state paths and native addressing.
-    pub network_id: Option<String>,
     pub host_config: crate::HostConfig,
     /// The machine's state directory (interface lease).
     pub dir: PathBuf,

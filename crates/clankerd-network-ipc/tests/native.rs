@@ -17,9 +17,7 @@ fn create(owner: &Connection, key: &str, identity: &str) -> clankerd_network_ipc
                 subnet_mask: Some("255.255.255.0".into()),
                 nat66_prefix: None,
                 shared_interface: None,
-                network_id: None,
                 subnet: "192.168.231.0/24".into(),
-                firewall: false,
             },
         })
         .unwrap()

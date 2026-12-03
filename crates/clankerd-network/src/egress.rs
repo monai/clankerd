@@ -1,4 +1,4 @@
-//! Validate selected IPv4/IPv6 source bounds before a frame reaches host PF states.
+//! Validate selected IPv4/IPv6 source bounds before a guest frame reaches vmnet.
 use clankerd_network_ipc::Settings;
 use std::net::{Ipv4Addr, Ipv6Addr};
 

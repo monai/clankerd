@@ -37,11 +37,10 @@ After building with the selected preset, install the matching helper with
 `install-network-helper`; stop development VMs first. `verify-network-helper`
 checks packet descriptors, gateway ARP, owner disconnect and stale-generation
 safety on 192.168.231.0/24. Ensure that subnet is unused by unrelated vmnet networks.
-It does not establish guest connectivity, PF isolation, Shared Internet or bridging.
+It does not establish guest connectivity, Shared Internet or bridging.
 
 Helper-failure probes require an idle or isolated host because helper termination
-interrupts all clients. Check saved PF evidence after failed release and confirm
-startup refuses requests until recovery succeeds. Existing machines need stop/start;
+interrupts all clients. Existing machines need stop/start;
 restarting the helper alone does not reconnect them. No stable executable recovery
 journey exists yet.
 

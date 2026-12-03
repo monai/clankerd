@@ -18,7 +18,6 @@ struct Entry {
     worker: Option<JoinHandle<()>>,
     wake: Arc<UnixDatagram>,
     connection: u64,
-    firewall: bool,
 }
 impl Drop for Entry {
     fn drop(&mut self) {
@@ -34,20 +33,6 @@ static INTERFACES: OnceLock<Mutex<Registry>> = OnceLock::new();
 fn registry() -> &'static Mutex<Registry> {
     INTERFACES.get_or_init(Mutex::default)
 }
-fn remove(entries: &mut Registry, key: &(u32, String)) {
-    if let Some(entry) = entries.remove(key) {
-        let firewall = entry.firewall;
-        drop(entry);
-        if firewall {
-            if let Err(error) =
-                crate::pf::apply(key.0, crate::pf::Change::Remove { key: key.1.clone() })
-            {
-                crate::cleanup_failed(format!("network firewall cleanup for {}: {error}", key.1));
-            }
-        }
-    }
-}
-
 fn request(request: Request, peer: Peer) -> Result<Reply, String> {
     let Peer {
         uid, connection, ..
@@ -72,18 +57,6 @@ fn request(request: Request, peer: Peer) -> Result<Reply, String> {
                 .and_then(|mut f| f.read_exact(&mut random))
                 .map_err(|e| e.to_string())?;
             let generation: String = random.iter().map(|b| format!("{b:02x}")).collect();
-            if settings.firewall {
-                crate::pf::apply(
-                    uid,
-                    crate::pf::Change::Register {
-                        key: key.1.clone(),
-                        network_id: settings.network_id.ok_or("missing network identity")?,
-                        subnet: settings.subnet,
-                        prefix,
-                    },
-                )
-                .map_err(|e| e.to_string())?;
-            }
             let active = Arc::new(AtomicBool::new(true));
             let running = active.clone();
             let worker = std::thread::spawn(move || {
@@ -104,7 +77,6 @@ fn request(request: Request, peer: Peer) -> Result<Reply, String> {
                     worker: Some(worker),
                     wake,
                     connection,
-                    firewall: settings.firewall,
                 },
             );
             return Ok(Reply {
@@ -118,7 +90,7 @@ fn request(request: Request, peer: Peer) -> Result<Reply, String> {
                 .get(&key)
                 .is_some_and(|e| e.generation == generation)
             {
-                remove(&mut entries, &key);
+                entries.remove(&key);
             }
         }
         Request::Status { key, generation } => {
@@ -140,21 +112,14 @@ fn disconnected(connection: u64) {
         .map(|(k, _)| k.clone())
         .collect();
     for key in keys {
-        remove(&mut entries, &key);
+        entries.remove(&key);
     }
 }
 fn shutdown() {
     let mut entries = registry().lock().unwrap();
-    let keys: Vec<_> = entries.keys().cloned().collect();
-    for key in keys {
-        remove(&mut entries, &key);
-    }
+    entries.clear();
 }
 pub fn run() -> ! {
-    if let Err(error) = crate::pf::reset() {
-        eprintln!("cannot reset previous daemon firewall state: {error}");
-        std::process::exit(1);
-    }
     std::thread::spawn(|| {
         loop {
             std::thread::sleep(Duration::from_secs(5));
@@ -165,7 +130,7 @@ pub fn run() -> ! {
                 .map(|(k, _)| k.clone())
                 .collect();
             for key in stopped {
-                remove(&mut entries, &key);
+                entries.remove(&key);
             }
         }
     });

@@ -245,9 +245,6 @@ impl<'a> Networks<'a> {
         Ok(())
     }
 }
-pub(crate) fn resource_id(store: &Store, name: &str) -> Result<String> {
-    Ok(read_resource(&store.networks_dir(), name)?.id)
-}
 fn resource_path(root: &Path, name: &str) -> Result<PathBuf> {
     if !crate::volumes::valid_name(name) || name.len() > 128 {
         return Err(Error::invalid_parameter("invalid virtual network name"));

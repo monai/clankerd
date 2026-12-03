@@ -50,7 +50,7 @@ pub enum Command {
     /// Manage OCI images.
     #[command(subcommand)]
     Image(ImageCommand),
-    /// Manage virtual networks and their isolation boundaries.
+    /// Manage virtual networks.
     #[command(subcommand)]
     Network(NetworkCommand),
     /// Manage named volumes.

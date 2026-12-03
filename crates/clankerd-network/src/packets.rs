@@ -322,9 +322,7 @@ mod tests {
                 subnet_mask: None,
                 nat66_prefix: None,
                 shared_interface: None,
-                network_id: None,
                 subnet: "192.168.105.0/24".into(),
-                firewall: false,
             };
             let policy = Policy::new(&settings).unwrap();
             let running = active.clone();
