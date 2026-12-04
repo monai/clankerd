@@ -54,8 +54,7 @@ impl From<io::Error> for Failure {
     }
 }
 
-/// Serves `call` if it is a root-disk method; returns whether it did.
-pub fn handle(
+pub fn try_serve_rootdisk_call(
     call: &Call,
     input: &mut BufReader<UnixStream>,
     out: &mut UnixStream,

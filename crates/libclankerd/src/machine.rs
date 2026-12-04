@@ -223,7 +223,7 @@ impl Machine {
                 self.inner.stopped().remove(&self.id);
             }
             for name in crate::mount::volume_names(&info.host_config.mounts) {
-                self.check_volume_free(&starting, name)?;
+                self.ensure_volume_exclusive(&starting, name)?;
             }
             starting.insert(self.id.clone());
         }
@@ -233,8 +233,7 @@ impl Machine {
         result
     }
 
-    /// A volume is one filesystem: only one machine may run on it at a time.
-    fn check_volume_free(
+    fn ensure_volume_exclusive(
         &self,
         starting: &std::collections::HashSet<String>,
         volume: &str,

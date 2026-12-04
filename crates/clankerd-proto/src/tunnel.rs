@@ -44,12 +44,10 @@ pub struct Connect {
     pub target: Target,
 }
 
-/// Parameters of [`METHOD_LISTEN`]: the guest listens on the Unix socket `listen` and tunnels every connection to `target`
-/// on the host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Listen {
-    pub listen: Target,
-    pub target: Target,
+    pub bind: Target,
+    pub connect: Target,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

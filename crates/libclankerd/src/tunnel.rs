@@ -174,7 +174,7 @@ fn guest_call(socket: &Path, method: &str, parameters: Value) -> Result<Value> {
 pub struct GuestBinding {
     guest_socket: PathBuf,
     id: u64,
-    target: Target,
+    connect: Target,
     allowed: Allowed,
     remote: Option<PathBuf>,
 }
@@ -197,7 +197,7 @@ impl Drop for GuestBinding {
             METHOD_UNLISTEN,
             serde_json::to_value(Unlisten { id: self.id }).unwrap(),
         );
-        revoke(&self.allowed, &self.target);
+        revoke(&self.allowed, &self.connect);
     }
 }
 
@@ -258,31 +258,31 @@ impl MachineTunnels {
         )
     }
 
-    fn listen(&self, listen: Target, target: Target) -> Result<GuestBinding> {
+    fn listen(&self, bind: Target, connect: Target) -> Result<GuestBinding> {
         if let Some(socket) = &self.control_socket {
             let reply = crate::forwarding::call(
                 socket,
                 "Listen",
                 serde_json::to_value(Listen {
-                    listen,
-                    target: target.clone(),
+                    bind,
+                    connect: connect.clone(),
                 })?,
             )?;
             return Ok(GuestBinding {
                 guest_socket: PathBuf::new(),
                 id: serde_json::from_value(reply)?,
-                target,
+                connect,
                 allowed: self.allowed.clone(),
                 remote: Some(socket.clone()),
             });
         }
-        self.allowed.lock().unwrap().push(target.clone());
+        self.allowed.lock().unwrap().push(connect.clone());
         let reply = guest_call(
             &self.guest_socket,
             METHOD_LISTEN,
             serde_json::to_value(Listen {
-                listen,
-                target: target.clone(),
+                bind,
+                connect: connect.clone(),
             })
             .unwrap(),
         );
@@ -292,12 +292,12 @@ impl MachineTunnels {
             Ok(Listening { id }) => Ok(GuestBinding {
                 guest_socket: self.guest_socket.clone(),
                 id,
-                target,
+                connect,
                 allowed: self.allowed.clone(),
                 remote: None,
             }),
             Err(e) => {
-                revoke(&self.allowed, &target);
+                revoke(&self.allowed, &connect);
                 Err(e)
             }
         }

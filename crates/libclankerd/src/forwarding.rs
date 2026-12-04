@@ -146,7 +146,7 @@ fn dispatch(request: Call, state: &ForwardingState) -> Result<Value> {
         },
         "Listen" => {
             let listen: Listen = serde_json::from_value(request.parameters)?;
-            let binding = match (listen.listen, listen.target) {
+            let binding = match (listen.bind, listen.connect) {
                 (Target::Unix { path: guest }, Target::Unix { path: host })
                     if guest.is_absolute() && host.is_absolute() =>
                 {

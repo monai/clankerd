@@ -66,8 +66,7 @@ const LISTEN_FD: i32 = 3;
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const DRAIN_LIMIT: Duration = Duration::from_secs(5);
 
-/// Set once guestd booted a root disk: it is then PID 1 of a VM and may set the clock.
-static BOOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ROOT_DISK_BOOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 struct Shared {
     inner: Mutex<Inner>,
@@ -100,7 +99,7 @@ impl RunningWorkload {
             return Err(std::io::Error::last_os_error());
         }
         let pidfd = unsafe { std::fs::File::from_raw_fd(fd as i32) };
-        let namespace = BOOTED
+        let namespace = ROOT_DISK_BOOTED
             .load(std::sync::atomic::Ordering::Relaxed)
             .then(|| std::fs::File::open(format!("/proc/{pid}/ns/pid")).ok())
             .flatten();
@@ -138,7 +137,9 @@ impl Inner {
         let Some(workload) = self.workload.as_ref().filter(|w| !w.has_exited()) else {
             return Err((ERROR_CONFLICT, "the workload is not running".into()));
         };
-        if BOOTED.load(std::sync::atomic::Ordering::Relaxed) && workload.namespace.is_none() {
+        if ROOT_DISK_BOOTED.load(std::sync::atomic::Ordering::Relaxed)
+            && workload.namespace.is_none()
+        {
             return Err((
                 ERROR_CONFLICT,
                 "the workload PID namespace is unavailable".into(),
@@ -202,7 +203,7 @@ fn main() {
         )
     };
 
-    BOOTED.store(boot_root, std::sync::atomic::Ordering::Relaxed);
+    ROOT_DISK_BOOTED.store(boot_root, std::sync::atomic::Ordering::Relaxed);
     if boot_root {
         if let Err(e) = boot::init(workload.as_ref().unwrap_or(&Workload::default())) {
             die(&e);
@@ -479,7 +480,7 @@ fn serve(
     let Ok(Some(call)) = varlink::read::<Call, _>(&mut input) else {
         return;
     };
-    if rootdisk::handle(&call, &mut input, &mut out, &disk) {
+    if rootdisk::try_serve_rootdisk_call(&call, &mut input, &mut out, &disk) {
         return;
     }
     if tunnel::handles(&call.method) {
@@ -549,7 +550,7 @@ fn serve(
             shared.cv.notify_all();
         }
         clankerd_proto::guest::METHOD_NETWORK_STATUS => {
-            let status = if BOOTED.load(std::sync::atomic::Ordering::Relaxed) {
+            let status = if ROOT_DISK_BOOTED.load(std::sync::atomic::Ordering::Relaxed) {
                 network::status("eth0")
             } else {
                 let mut status = clankerd_proto::guest::NetworkStatus::default();
@@ -560,7 +561,7 @@ fn serve(
         }
         METHOD_SET_CLOCK => {
             let result = params::<clankerd_proto::guest::Clock>(&call).and_then(|clock| {
-                if BOOTED.load(std::sync::atomic::Ordering::Relaxed) {
+                if ROOT_DISK_BOOTED.load(std::sync::atomic::Ordering::Relaxed) {
                     boot::set_clock(&clock)
                         .map_err(|e| (ERROR_CONFLICT, format!("setting the clock: {e}")))?;
                 }

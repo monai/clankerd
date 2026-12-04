@@ -16,9 +16,8 @@ use crate::error::{Error, Result};
 use crate::image_config::ImageConfig;
 use crate::state::MachineState;
 
-/// The immutable part of a machine record.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Record {
+pub struct MachineRecord {
     pub id: String,
     pub name: String,
     pub created: SystemTime,
@@ -120,7 +119,7 @@ impl Store {
         Ok(ids)
     }
 
-    pub fn create(&self, record: &Record, state: &MachineState) -> Result<()> {
+    pub fn create(&self, record: &MachineRecord, state: &MachineState) -> Result<()> {
         let dir = self.machine_dir(&record.id);
         fs::create_dir_all(&dir)?;
         write_json(&dir.join("config.json"), record)?;
@@ -128,11 +127,11 @@ impl Store {
     }
 
     /// Replaces the machine's record (config.json) atomically.
-    pub fn save_record(&self, record: &Record) -> Result<()> {
+    pub fn save_record(&self, record: &MachineRecord) -> Result<()> {
         write_json(&self.machine_dir(&record.id).join("config.json"), record)
     }
 
-    pub fn load(&self, id: &str) -> Result<(Record, MachineState)> {
+    pub fn load(&self, id: &str) -> Result<(MachineRecord, MachineState)> {
         let dir = self.machine_dir(id);
         Ok((
             read_json(&dir.join("config.json"), id)?,
@@ -200,7 +199,7 @@ mod tests {
     fn state_reads_never_see_a_torn_write_from_concurrent_writers() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
-        let record = Record {
+        let record = MachineRecord {
             id: "a".repeat(64),
             name: "n".into(),
             created: SystemTime::now(),

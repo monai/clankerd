@@ -113,7 +113,7 @@ impl Tunnels {
     }
 
     fn listen(self: &Arc<Self>, params: Value, out: &mut UnixStream) -> std::io::Result<()> {
-        let Ok(Listen { listen, target }) = serde_json::from_value::<Listen>(params) else {
+        let Ok(Listen { bind, connect }) = serde_json::from_value::<Listen>(params) else {
             return reply(
                 out,
                 Value::Null,
@@ -128,7 +128,7 @@ impl Tunnels {
             );
         };
         let stop = Arc::new(AtomicBool::new(false));
-        let thread = match self.start_listener(&listen, target, host_socket, stop.clone()) {
+        let thread = match self.start_listener(&bind, connect, host_socket, stop.clone()) {
             Ok(t) => t,
             Err(e) => {
                 return reply(
@@ -148,12 +148,12 @@ impl Tunnels {
 
     fn start_listener(
         &self,
-        listen: &Target,
-        target: Target,
+        bind: &Target,
+        connect: Target,
         host_socket: HostEndpoint,
         stop: Arc<AtomicBool>,
     ) -> std::io::Result<std::thread::JoinHandle<()>> {
-        match listen {
+        match bind {
             Target::Unix { path } => {
                 let path = crate::workload_root::filesystem_path(path)?;
                 if let Some(parent) = path.parent() {
@@ -166,7 +166,7 @@ impl Tunnels {
                 Ok(std::thread::spawn(move || {
                     while !stop.load(Ordering::Relaxed) {
                         match l.accept() {
-                            Ok((sock, _)) => carry(sock, &host_socket, &target),
+                            Ok((sock, _)) => carry(sock, &host_socket, &connect),
                             Err(_) => std::thread::sleep(POLL),
                         }
                     }
@@ -198,16 +198,16 @@ impl Tunnels {
 }
 
 /// Carries one guest connection to `target` on the host.
-fn carry<S: Duplex>(sock: S, host_socket: &HostEndpoint, target: &Target) {
+fn carry<S: Duplex>(sock: S, host_socket: &HostEndpoint, connect: &Target) {
     let host_socket = host_socket.clone();
-    let target = target.clone();
+    let connect = connect.clone();
     std::thread::spawn(move || {
         let Ok(mut conn) = host_socket.connect() else {
             return;
         };
         let call = Call {
             method: METHOD_HOST_CONNECT.into(),
-            parameters: serde_json::to_value(Connect { target }).unwrap(),
+            parameters: serde_json::to_value(Connect { target: connect }).unwrap(),
             more: false,
             upgrade: true,
         };

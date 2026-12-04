@@ -17,7 +17,7 @@ use crate::machine::{Machine, MachineSummary};
 use crate::net::{NetSpec, Network};
 use crate::rootdisk::{DiskPopulator, clone_file, ensure_base};
 use crate::state::MachineState;
-use crate::store::{Record, Store};
+use crate::store::{MachineRecord, Store};
 use crate::tunnel::{MachineTunnels, validate_host_config};
 use crate::vmm::{UnavailableVmm, Vmm};
 use crate::volumes::{VolumeInfo, VolumeStore};
@@ -238,12 +238,12 @@ impl Inner {
     }
 
     /// Finds a machine by exact name, exact id or unique id prefix.
-    pub fn resolve(&self, key: &str) -> Result<Record> {
+    pub fn resolve(&self, key: &str) -> Result<MachineRecord> {
         let _g = self.lock();
         self.resolve_locked(key)
     }
 
-    fn resolve_locked(&self, key: &str) -> Result<Record> {
+    fn resolve_locked(&self, key: &str) -> Result<MachineRecord> {
         if crate::generated_id::is_full(key) {
             match self.store.load(key) {
                 Ok((record, _)) => return Ok(record),
@@ -357,7 +357,7 @@ impl Engine {
             networks.assign(&mut host_config)?;
             let volumes = self.volume_store();
             new_volumes = crate::mount::ensure_volume(&volumes, &host_config.mounts)?;
-            let record = Record {
+            let record = MachineRecord {
                 id: id.clone(),
                 name,
                 created: SystemTime::now(),

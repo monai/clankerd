@@ -17,9 +17,8 @@ use std::path::{Component, Path, PathBuf};
 use clankerd_proto::rootdisk::UnpackSummary;
 use tar::{Archive, Entry, EntryType};
 
-/// Everything applied to an entry after it exists.
 #[derive(Debug, Default, Clone)]
-struct Meta {
+struct EntryMeta {
     uid: u32,
     gid: u32,
     mode: u32,
@@ -58,7 +57,7 @@ struct Unpacker {
     known_dirs: HashSet<PathBuf>,
     /// Directory metadata is applied last, deepest first, so that creating
     /// children neither fails on restrictive modes nor disturbs mtimes.
-    dir_meta: HashMap<PathBuf, Meta>,
+    dir_meta: HashMap<PathBuf, EntryMeta>,
     dir_order: Vec<PathBuf>,
     summary: UnpackSummary,
 }
@@ -162,7 +161,7 @@ impl Unpacker {
         Ok(())
     }
 
-    fn remember_dir(&mut self, rel: PathBuf, meta: Meta) {
+    fn remember_dir(&mut self, rel: PathBuf, meta: EntryMeta) {
         if self.dir_meta.insert(rel.clone(), meta).is_none() {
             self.dir_order.push(rel.clone());
         }
@@ -228,9 +227,9 @@ fn normalize(raw: &[u8]) -> io::Result<PathBuf> {
     Ok(out)
 }
 
-fn read_meta<R: Read>(entry: &mut Entry<'_, R>) -> io::Result<Meta> {
+fn read_meta<R: Read>(entry: &mut Entry<'_, R>) -> io::Result<EntryMeta> {
     let h = entry.header();
-    let mut meta = Meta {
+    let mut meta = EntryMeta {
         uid: u32::try_from(h.uid()?)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "tar uid exceeds u32"))?,
         gid: u32::try_from(h.gid()?)
@@ -293,7 +292,7 @@ fn parse_pax_time(s: &str) -> io::Result<(i64, i64)> {
 
 /// Order matters: chown clears setuid and file capabilities, so it goes first;
 /// xattrs need write access (user.*), so they precede chmod.
-fn apply(path: &Path, meta: &Meta, chmod: bool, lenient: bool) -> io::Result<()> {
+fn apply(path: &Path, meta: &EntryMeta, chmod: bool, lenient: bool) -> io::Result<()> {
     let denied = |e: &io::Error| {
         lenient
             && matches!(
