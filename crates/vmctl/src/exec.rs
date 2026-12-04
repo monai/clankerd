@@ -10,7 +10,7 @@ use libclankerd::{Engine, Error, ExecConfig, ExecStatus, ExecStreams, INHERIT_WO
 use crate::contract::ExecArgs;
 
 pub fn run(engine: &Engine, args: ExecArgs) -> Result<u8, Error> {
-    let stdin_is_tty = isatty(libc::STDIN_FILENO);
+    let stdin_is_tty = is_tty(libc::STDIN_FILENO);
     if args.tty && !stdin_is_tty {
         return Err(Error::invalid_parameter("the input device is not a TTY"));
     }
@@ -90,7 +90,7 @@ fn copy(from: &mut impl Read, to: &mut impl Write) {
     }
 }
 
-pub fn isatty(fd: i32) -> bool {
+pub fn is_tty(fd: i32) -> bool {
     unsafe { libc::isatty(fd) == 1 }
 }
 

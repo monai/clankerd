@@ -300,7 +300,7 @@ fn lookup<'a>(
         if let Some(image) = matches.next() {
             if matches.next().is_some() {
                 return Err(Error::invalid_parameter(format!(
-                    "multiple images match ID prefix {target}; use a longer prefix"
+                    "multiple images match id prefix {target}; use a longer prefix"
                 )));
             }
             return Ok(Some((image, None)));

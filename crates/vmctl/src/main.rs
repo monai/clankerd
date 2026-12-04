@@ -265,7 +265,7 @@ fn machine(engine: &Engine, command: MachineCommand, output: Output) -> Result<u
     match command {
         MachineCommand::Run(args) => {
             let tty = args.create.tty;
-            if tty && !args.detach && !exec::isatty(libc::STDIN_FILENO) {
+            if tty && !args.detach && !exec::is_tty(libc::STDIN_FILENO) {
                 return Err(Error::invalid_parameter("the input device is not a TTY"));
             }
             if args.detach {

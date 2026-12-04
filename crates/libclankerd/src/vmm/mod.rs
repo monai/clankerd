@@ -1,4 +1,4 @@
-//! The `Vmm` extension point: whatever boots a machine and runs clankerd-guestd in it.
+//! The `Vmm` extension point: whatever boots a machine and runs guestd in it.
 //!
 //! [`VmspawnVmm`] (the clankerd-vmspawn helper, running libkrun) is the
 //! production implementation; [`LocalProcessVmm`] runs guestd as a local process and is the stand-in used
