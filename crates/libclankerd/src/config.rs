@@ -250,7 +250,7 @@ pub struct HostConfig {
     pub cpus: Option<u32>,
     /// Bytes.
     pub memory: Option<u64>,
-    /// Bind mounts and the machine's (at most one) named volume.
+    /// Bind mounts and named volumes; each named volume may be mounted at most once per machine.
     pub mounts: Vec<Mount>,
     /// Host unix sockets exposed at paths inside the guest.
     pub socket_bindings: Vec<SocketBinding>,
