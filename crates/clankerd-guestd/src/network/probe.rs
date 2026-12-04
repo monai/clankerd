@@ -14,11 +14,11 @@ const POLL: Duration = Duration::from_secs(1);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static RESULTS: Mutex<[Option<(String, NetworkProbeObservation)>; 2]> = Mutex::new([None, None]);
 
-pub fn start(endpoints: NetworkProbeEndpoints) {
+pub fn start_without_interface(endpoints: NetworkProbeEndpoints) {
     start_on(None, endpoints);
 }
 
-pub fn start_network(interface: String, endpoints: NetworkProbeEndpoints) {
+pub fn start_on_interface(interface: String, endpoints: NetworkProbeEndpoints) {
     start_on(Some(interface), endpoints);
 }
 

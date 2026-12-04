@@ -95,7 +95,7 @@ impl NativeInterface {
         })
     }
 }
-fn lease(dir: &Path) -> Option<Lease> {
+fn read_lease(dir: &Path) -> Option<Lease> {
     serde_json::from_slice(&fs::read(dir.join(LEASE)).ok()?).ok()
 }
 impl Network {
@@ -124,7 +124,7 @@ impl Network {
     }
 
     pub(crate) fn stop(&self, spec: &NetSpec) -> Result<()> {
-        if let Some(lease) = lease(&spec.machine_state_dir) {
+        if let Some(lease) = read_lease(&spec.machine_state_dir) {
             self.request(&Request::Stop {
                 key: lease.machine_dir,
                 generation: lease.generation,
@@ -139,7 +139,7 @@ impl Network {
     }
 
     pub(crate) fn connected(&self, spec: &NetSpec) -> bool {
-        lease(&spec.machine_state_dir).is_some_and(|lease| {
+        read_lease(&spec.machine_state_dir).is_some_and(|lease| {
             self.request(&Request::Status {
                 key: lease.machine_dir,
                 generation: lease.generation,

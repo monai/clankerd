@@ -172,7 +172,7 @@ fn unpack_tar(
             target.display()
         )));
     }
-    summary(unpack_stream(input, target, ctx.lenient)?)
+    unpack_summary_json(unpack_stream(input, target, ctx.lenient)?)
 }
 
 fn unpack_stream<R: Read>(
@@ -185,7 +185,7 @@ fn unpack_stream<R: Read>(
     Ok(summary)
 }
 
-fn summary(s: UnpackSummary) -> Result<Value, Failure> {
+fn unpack_summary_json(s: UnpackSummary) -> Result<Value, Failure> {
     Ok(serde_json::to_value(s).unwrap_or(Value::Null))
 }
 
@@ -197,7 +197,7 @@ fn populate_disk(
     let device = Path::new(&p.device);
     let mut tar = TarStreamReader::new(input);
     if ctx.lenient && device.is_dir() {
-        return summary(unpack_stream(&mut tar, device, true)?);
+        return unpack_summary_json(unpack_stream(&mut tar, device, true)?);
     }
     format_device(ctx, device, p.size, None)?;
 
@@ -221,7 +221,7 @@ fn populate_disk(
     drop(loop_dev);
     let unpacked = result?;
     umount?;
-    summary(unpacked)
+    unpack_summary_json(unpacked)
 }
 
 fn mount_ext4(source: &Path, target: &Path) -> io::Result<()> {

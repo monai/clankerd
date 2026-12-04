@@ -105,7 +105,7 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
         "clankerd-guestd: network ready: {}",
         serde_json::to_string(&status(&config.interface)).unwrap()
     );
-    probe::start_network(
+    probe::start_on_interface(
         config.interface.clone(),
         config.probe_endpoints.clone().unwrap_or_default(),
     );

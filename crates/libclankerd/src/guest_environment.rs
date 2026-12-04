@@ -3,27 +3,22 @@ use crate::{Error, Result};
 use std::os::unix::fs::PermissionsExt;
 use std::{fs, path::Path};
 pub(crate) fn place(source: &Path, target: &Path) -> Result<()> {
-    let management = source;
     for required in [
         "sbin/mke2fs",
         "sbin/dhcpcd",
         "usr/sbin/resize2fs",
         "usr/sbin/clankerd-guestd",
     ] {
-        if !management.join(required).is_file()
-            || fs::metadata(management.join(required))?
-                .permissions()
-                .mode()
-                & 0o111
-                == 0
+        if !source.join(required).is_file()
+            || fs::metadata(source.join(required))?.permissions().mode() & 0o111 == 0
         {
             return Err(Error::unavailable(format!(
                 "management filesystem missing {required} in {}; run mise exec -- cmake --build --preset default --target build",
-                management.display()
+                source.display()
             )));
         }
     }
-    copy_tree(management, target)
+    copy_tree(source, target)
 }
 fn copy_tree(source: &Path, target: &Path) -> Result<()> {
     fs::create_dir_all(target)?;

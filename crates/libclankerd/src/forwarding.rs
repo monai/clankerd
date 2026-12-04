@@ -26,8 +26,8 @@ enum Binding {
 struct ForwardingState {
     tunnels: Arc<MachineTunnels>,
     bindings: Mutex<HashMap<u64, Binding>>,
-    next: AtomicU64,
-    ready: Mutex<Option<std::result::Result<(), String>>>,
+    next_binding_id: AtomicU64,
+    init_result: Mutex<Option<std::result::Result<(), String>>>,
 }
 
 /// Kept alive by clankerd-vmspawn for the entire VM lifetime.
@@ -62,8 +62,8 @@ impl ForwardingServer {
         let state = Arc::new(ForwardingState {
             tunnels,
             bindings: Mutex::default(),
-            next: AtomicU64::new(1),
-            ready: Mutex::new(None),
+            next_binding_id: AtomicU64::new(1),
+            init_result: Mutex::new(None),
         });
         let initialization = state.clone();
         std::thread::spawn(move || {
@@ -86,7 +86,7 @@ impl ForwardingServer {
                 }
                 std::thread::sleep(Duration::from_millis(20));
             };
-            *initialization.ready.lock().unwrap() = Some(result);
+            *initialization.init_result.lock().unwrap() = Some(result);
         });
         let acceptor = Acceptor::spawn(move || match listener.accept() {
             Ok((connection, _)) => {
@@ -139,7 +139,7 @@ fn dispatch(request: Call, state: &ForwardingState) -> Result<Value> {
         .strip_prefix("io.clankerd.Forwarding.")
         .unwrap_or_default()
     {
-        "Ready" => match &*state.ready.lock().unwrap() {
+        "Ready" => match &*state.init_result.lock().unwrap() {
             None => Ok(json!(false)),
             Some(Ok(())) => Ok(json!(true)),
             Some(Err(message)) => Err(Error::unavailable(message.clone())),
@@ -154,7 +154,7 @@ fn dispatch(request: Call, state: &ForwardingState) -> Result<Value> {
                 }
                 _ => return Err(Error::invalid_parameter("invalid forwarding listener")),
             };
-            let id = state.next.fetch_add(1, Ordering::Relaxed);
+            let id = state.next_binding_id.fetch_add(1, Ordering::Relaxed);
             state
                 .bindings
                 .lock()

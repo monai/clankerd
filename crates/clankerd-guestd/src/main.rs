@@ -68,7 +68,7 @@ const DRAIN_LIMIT: Duration = Duration::from_secs(5);
 
 static ROOT_DISK_BOOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-struct Shared {
+struct DaemonState {
     inner: Mutex<Inner>,
     cv: Condvar,
     execs: exec::Registry,
@@ -241,10 +241,10 @@ fn main() {
             .and_then(|workload| workload.network.as_ref())
             .and_then(|network| network.probe_endpoints.clone())
     {
-        network::probe::start(endpoints);
+        network::probe::start_without_interface(endpoints);
     }
 
-    let shared = Arc::new(Shared {
+    let shared = Arc::new(DaemonState {
         inner: Mutex::new(Inner {
             expect_attach: workload.as_ref().is_some_and(|w| w.expect_attach),
             ..Default::default()
@@ -379,7 +379,7 @@ fn spawn_workload(w: &Workload, attach: &Arc<attach::Attach>) -> Result<std::pro
 /// Records the command result, then waits for an explicit machine shutdown.
 fn supervise(
     child: Result<std::process::Child, i32>,
-    shared: Arc<Shared>,
+    shared: Arc<DaemonState>,
     exit_file: Option<PathBuf>,
 ) {
     let (code, signal) = match child {
@@ -469,7 +469,7 @@ fn supervise(
 
 fn serve(
     conn: UnixStream,
-    shared: Arc<Shared>,
+    shared: Arc<DaemonState>,
     tunnels: Arc<tunnel::Tunnels>,
     disk: Arc<rootdisk::DiskProvisioning>,
 ) {
@@ -580,7 +580,7 @@ fn serve(
 }
 
 /// Shutdown requests machine teardown; other signals target the OCI command only.
-fn signal_workload(call: &Call, shared: &Shared) -> Result<Value, exec::Failure> {
+fn signal_workload(call: &Call, shared: &DaemonState) -> Result<Value, exec::Failure> {
     let shutdown = call.method == METHOD_SHUTDOWN;
     let signal = if shutdown {
         if call.parameters.is_null() {
@@ -603,7 +603,7 @@ fn signal_workload(call: &Call, shared: &Shared) -> Result<Value, exec::Failure>
     Ok(serde_json::json!({}))
 }
 
-fn end_stream(shared: &Shared) {
+fn end_stream(shared: &DaemonState) {
     shared.inner.lock().unwrap().streams -= 1;
     shared.cv.notify_all();
 }
@@ -629,7 +629,7 @@ fn params<T: serde::de::DeserializeOwned>(call: &Call) -> Result<T, exec::Failur
         .map_err(|e| (ERROR_INVALID_PARAMETER, e.to_string()))
 }
 
-fn exec_call(call: &Call, shared: &Shared) -> Result<Value, exec::Failure> {
+fn exec_call(call: &Call, shared: &DaemonState) -> Result<Value, exec::Failure> {
     fn json<T: serde::Serialize>(v: &T) -> Value {
         serde_json::to_value(v).unwrap()
     }
@@ -648,7 +648,12 @@ fn exec_call(call: &Call, shared: &Shared) -> Result<Value, exec::Failure> {
 }
 
 /// Upgrades the connection and runs the exec as a framed stream.
-fn exec_start(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, shared: &Arc<Shared>) {
+fn exec_start(
+    input: BufReader<UnixStream>,
+    mut out: UnixStream,
+    p: Value,
+    shared: &Arc<DaemonState>,
+) {
     let handle = serde_json::from_value::<clankerd_proto::guest::ExecRef>(p)
         .map_err(|e| (ERROR_INVALID_PARAMETER, e.to_string()))
         .and_then(|r| {
@@ -668,7 +673,7 @@ fn exec_start(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, share
 }
 
 /// Upgrades the connection and attaches it to the workload's terminal or stdio.
-fn attach(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, shared: &Arc<Shared>) {
+fn attach(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, shared: &Arc<DaemonState>) {
     let params = match serde_json::from_value::<clankerd_proto::guest::AttachParams>(p) {
         Ok(p) => p,
         Err(e) => {
@@ -690,7 +695,7 @@ fn attach(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, shared: &
     end_stream(shared);
 }
 
-fn events(out: &mut UnixStream, shared: &Shared) -> std::io::Result<()> {
+fn events(out: &mut UnixStream, shared: &DaemonState) -> std::io::Result<()> {
     let reply = |event: &Event, continues| Reply {
         parameters: serde_json::to_value(event).unwrap(),
         continues,

@@ -33,7 +33,7 @@ pub struct VolumeInfo {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Meta {
+struct VolumeMeta {
     created: SystemTime,
     #[serde(default)]
     size: Option<u64>,
@@ -93,7 +93,7 @@ impl VolumeStore {
         }
         let made = (|| -> Result<()> {
             File::create(self.data_path(name))?.set_len(size)?;
-            let meta = Meta {
+            let meta = VolumeMeta {
                 created: SystemTime::now(),
                 size: Some(size),
             };
@@ -112,7 +112,7 @@ impl VolumeStore {
             return Err(not_found());
         }
         let meta = match fs::read(self.dir(name).join(META_FILE)) {
-            Ok(b) => serde_json::from_slice::<Meta>(&b)?,
+            Ok(b) => serde_json::from_slice::<VolumeMeta>(&b)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(not_found()),
             Err(e) => return Err(e.into()),
         };
@@ -154,12 +154,14 @@ impl VolumeStore {
         Ok(())
     }
 
-    /// Makes the image at least `want` bytes (never shrinks) and returns its
-    /// size. The guest grows the filesystem into the new space at boot.
-    pub fn grow_to(&self, name: &str, want: Option<u64>) -> Result<u64> {
+    /// Makes the image at least `target_size` bytes (never shrinks) and
+    /// returns its size. The guest grows the filesystem into the new space at
+    /// boot.
+    pub fn grow_to(&self, name: &str, target_size: Option<u64>) -> Result<u64> {
         let info = self.get(name)?;
-        let capacity = info.size.max(want.unwrap_or(info.size));
-        let mut meta: Meta = serde_json::from_slice(&fs::read(self.dir(name).join(META_FILE))?)?;
+        let capacity = info.size.max(target_size.unwrap_or(info.size));
+        let mut meta: VolumeMeta =
+            serde_json::from_slice(&fs::read(self.dir(name).join(META_FILE))?)?;
         meta.size = Some(capacity);
         crate::store::write_atomic(&self.dir(name).join(META_FILE), &serde_json::to_vec(&meta)?)?;
         if fs::metadata(&info.path)?.len() < capacity {
