@@ -115,7 +115,7 @@ pub enum MachineCommand {
         #[arg(short, long)]
         all: bool,
     },
-    /// Show machine configuration and state as JSON.
+    /// Inspect machine configuration and state as JSON.
     Inspect {
         #[arg(required = true)]
         machines: Vec<String>,
@@ -150,12 +150,12 @@ pub enum NetworkCommand {
     },
     /// Inspect virtual networks as JSON.
     Inspect {
-        #[arg(required = true, value_name = "NETWORK")]
+        #[arg(required = true)]
         names: Vec<String>,
     },
     /// Remove unused virtual networks.
     Rm {
-        #[arg(required = true, value_name = "NETWORK")]
+        #[arg(required = true)]
         names: Vec<String>,
     },
 }
@@ -171,12 +171,12 @@ pub enum VolumeCommand {
         size: Option<u64>,
         name: String,
     },
-    /// Show volumes as JSON.
+    /// Inspect volumes as JSON.
     Inspect {
         #[arg(required = true)]
         names: Vec<String>,
     },
-    /// Delete volumes and their data (not while a machine mounts them).
+    /// Remove volumes and their data (not while a machine mounts them).
     Rm {
         #[arg(required = true)]
         names: Vec<String>,
@@ -243,10 +243,10 @@ pub struct HostArgs {
     /// Physical LAN interface; selects bridged attachment.
     #[arg(long)]
     pub bridge_interface: Option<String>,
-    /// Virtual CPU count (positive integer); omitted: library default.
+    /// Virtual CPU count (positive integer); create default: 2.
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     pub cpus: Option<u32>,
-    /// Bytes or integer K/M/G/T, optionally B/iB (powers of 1024).
+    /// Bytes or integer K/M/G/T, optionally B/iB (powers of 1024); create default: 1G.
     #[arg(short = 'm', long, value_parser = parse::size)]
     pub memory: Option<u64>,
     /// Machine restart policy: no, always, on-failure[:N], unless-stopped. Create default: no.
@@ -542,6 +542,7 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
             let arg = if arg.get_help().is_none() {
                 let help = match arg.get_id().as_str() {
                     "image" => "OCI image reference.",
+                    "images" => "Cached image ID or reference.",
                     "machine" | "machines" => "Existing machine name or identifier.",
                     "name" | "names" => {
                         "Resource name (name lookup only for networks and volumes)."
