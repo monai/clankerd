@@ -1,6 +1,13 @@
 //! Validate selected IPv4/IPv6 source bounds before a guest frame reaches vmnet.
-use clankerd_network_ipc::Settings;
+use clankerd_network_ipc::{OperationMode, Settings};
 use std::net::{Ipv4Addr, Ipv6Addr};
+
+const NEXT_HEADER_ICMPV6: u8 = 58;
+const ICMPV6_MLD_LISTENER_REPORT: u8 = 131;
+const ICMPV6_MLD_LISTENER_DONE: u8 = 132;
+const ICMPV6_ROUTER_SOLICITATION: u8 = 133;
+const ICMPV6_NEIGHBOR_SOLICITATION: u8 = 135;
+const ICMPV6_MLD_LISTENER_REPORT_V2: u8 = 143;
 
 pub struct Policy {
     bridged: bool,
@@ -21,8 +28,8 @@ impl Policy {
             return Err("expected aligned subnet /8 through /30".into());
         }
         Ok(Self {
-            bridged: settings.operation_mode == "bridged",
-            host_only: settings.operation_mode == "host-only",
+            bridged: settings.operation_mode == OperationMode::Bridged,
+            host_only: settings.operation_mode == OperationMode::HostOnly,
             base,
             mask: u32::MAX << (32 - bits),
             prefix: settings
@@ -110,13 +117,15 @@ fn permits_ipv6(ip: &[u8], prefix: Option<std::net::Ipv6Addr>) -> bool {
         next = ip[40];
         offset += (usize::from(ip[41]) + 1) * 8;
     }
-    if next != 58 || length < offset + 8 {
+    if next != NEXT_HEADER_ICMPV6 || length < offset + 8 {
         return false;
     }
     match ip[offset] {
-        131 | 132 | 143 => true,
-        133 => ip[7] == 255 && ip[26..39] == [0; 13] && ip[39] == 2,
-        135 if ip[7] == 255 && length >= offset + 24 => {
+        ICMPV6_MLD_LISTENER_REPORT | ICMPV6_MLD_LISTENER_DONE | ICMPV6_MLD_LISTENER_REPORT_V2 => {
+            true
+        }
+        ICMPV6_ROUTER_SOLICITATION => ip[7] == 255 && ip[26..39] == [0; 13] && ip[39] == 2,
+        ICMPV6_NEIGHBOR_SOLICITATION if ip[7] == 255 && length >= offset + 24 => {
             let target = &ip[offset + 8..offset + 24];
             let solicited = [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xff];
             ip[24..37] == solicited

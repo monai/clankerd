@@ -26,12 +26,13 @@ pub struct MachineRecord {
     pub summary: MachineSummaryRecord,
     pub workload: Option<WorkloadRecord>,
 }
+pub type EpochMillis = u64;
 #[derive(Serialize, JsonSchema)]
 pub struct MachineSummaryRecord {
     pub id: String,
     pub name: String,
     /// Milliseconds since Unix epoch (UTC).
-    pub created: u64,
+    pub created: EpochMillis,
     pub image_id: String,
     pub config: ConfigRecord,
     pub host_config: HostRecord,
@@ -90,8 +91,8 @@ pub struct StateRecord {
     pub oom_killed: bool,
     pub error: String,
     pub pid: Option<u32>,
-    pub started_at: Option<u64>,
-    pub finished_at: Option<u64>,
+    pub started_at: Option<EpochMillis>,
+    pub finished_at: Option<EpochMillis>,
     pub restart_count: u32,
 }
 #[derive(Serialize, JsonSchema)]
@@ -142,7 +143,7 @@ pub struct ProbeRecord {
     pub destination: String,
     pub connected: bool,
     /// Milliseconds since Unix epoch (UTC).
-    pub checked_at: u64,
+    pub checked_at: EpochMillis,
     pub diagnostic: String,
 }
 impl From<clankerd_proto::guest::FamilyConnectivity> for FamilyRecord {
@@ -177,14 +178,14 @@ pub struct NetworkRecord {
     pub mode: String,
     pub subnet: SubnetRecord,
     pub ipv6_prefix: Option<String>,
-    pub created: u64,
+    pub created: EpochMillis,
 }
 #[derive(Serialize, JsonSchema)]
 pub struct VolumeRecord {
     pub name: String,
     pub path: String,
     pub size: u64,
-    pub created: u64,
+    pub created: EpochMillis,
 }
 #[derive(Serialize, JsonSchema)]
 pub struct ImageRecord {
@@ -193,7 +194,7 @@ pub struct ImageRecord {
     pub layers: Vec<LayerRecord>,
     pub config: String,
     pub size: u64,
-    pub pulled: u64,
+    pub pulled: EpochMillis,
 }
 #[derive(Serialize, JsonSchema)]
 pub struct LayerRecord {
@@ -201,7 +202,7 @@ pub struct LayerRecord {
     pub media_type: String,
     pub size: u64,
 }
-fn timestamp(t: SystemTime) -> u64 {
+fn timestamp(t: SystemTime) -> EpochMillis {
     t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 impl From<MachineInfo> for MachineRecord {

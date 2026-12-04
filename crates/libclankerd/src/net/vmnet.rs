@@ -1,6 +1,6 @@
 use super::NetSpec;
 use crate::{Error, NetworkMode, Result};
-use clankerd_network_ipc::{Connection, Request, Response, Settings};
+use clankerd_network_ipc::{Connection, OperationMode, Request, Response, Settings};
 use clankerd_proto::spawn::NetDevice;
 use std::{fs, path::Path, sync::Arc};
 
@@ -159,11 +159,10 @@ fn settings(spec: &NetSpec) -> Result<Settings> {
             spec.machine_id
         )),
         operation_mode: match host.network_mode {
-            NetworkMode::Shared => "shared",
-            NetworkMode::HostOnly => "host-only",
-            NetworkMode::Bridged => "bridged",
-        }
-        .into(),
+            NetworkMode::Shared => OperationMode::Shared,
+            NetworkMode::HostOnly => OperationMode::HostOnly,
+            NetworkMode::Bridged => OperationMode::Bridged,
+        },
         start_address: (!bridged).then(|| start.to_string()),
         end_address: (!bridged).then(|| end.to_string()),
         subnet_mask: (!bridged).then(|| mask.to_string()),

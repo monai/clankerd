@@ -2,11 +2,28 @@
 use std::io;
 use std::os::fd::OwnedFd;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OperationMode {
+    Shared,
+    HostOnly,
+    Bridged,
+}
+impl OperationMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Shared => "shared",
+            Self::HostOnly => "host-only",
+            Self::Bridged => "bridged",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub interface_id: String,
-    pub operation_mode: String,
+    pub operation_mode: OperationMode,
     pub start_address: Option<String>,
     pub end_address: Option<String>,
     pub subnet_mask: Option<String>,

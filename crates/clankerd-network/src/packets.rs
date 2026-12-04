@@ -224,7 +224,7 @@ pub fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clankerd_network_ipc::Settings;
+    use clankerd_network_ipc::{OperationMode, Settings};
     use std::{
         collections::VecDeque,
         sync::{Mutex, atomic::AtomicUsize, mpsc},
@@ -316,7 +316,7 @@ mod tests {
             };
             let settings = Settings {
                 interface_id: String::new(),
-                operation_mode: "host-only".into(),
+                operation_mode: OperationMode::HostOnly,
                 start_address: None,
                 end_address: None,
                 subnet_mask: None,

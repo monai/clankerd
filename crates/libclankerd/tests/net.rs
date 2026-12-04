@@ -156,27 +156,43 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
 #[test]
 fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
     for (name, mode, expected) in [
-        ("shared", libclankerd::NetworkMode::Shared, "shared"),
-        ("host-only", libclankerd::NetworkMode::HostOnly, "host-only"),
-        ("bridged", libclankerd::NetworkMode::Bridged, "bridged"),
+        (
+            "shared",
+            libclankerd::NetworkMode::Shared,
+            clankerd_network_ipc::OperationMode::Shared,
+        ),
+        (
+            "host-only",
+            libclankerd::NetworkMode::HostOnly,
+            clankerd_network_ipc::OperationMode::HostOnly,
+        ),
+        (
+            "bridged",
+            libclankerd::NetworkMode::Bridged,
+            clankerd_network_ipc::OperationMode::Bridged,
+        ),
     ] {
         let rig = rig();
         let host = HostConfig {
             network_mode: mode,
-            bridge_interface: (expected == "bridged").then(|| "en0".into()),
+            bridge_interface: (expected == clankerd_network_ipc::OperationMode::Bridged)
+                .then(|| "en0".into()),
             ..Default::default()
         };
         let m = rig.engine.create(Some(name), sh("sleep 60"), host).unwrap();
         m.start().unwrap();
         let initial = rig.service.last();
         assert_eq!(initial.operation_mode, expected);
-        if expected == "bridged" {
+        if expected == clankerd_network_ipc::OperationMode::Bridged {
             assert_eq!(initial.shared_interface.as_deref(), Some("en0"));
             assert!(initial.start_address.is_none());
         } else {
             assert!(initial.start_address.is_some());
         }
-        assert_eq!(initial.nat66_prefix.is_some(), expected == "shared");
+        assert_eq!(
+            initial.nat66_prefix.is_some(),
+            expected == clankerd_network_ipc::OperationMode::Shared
+        );
         m.stop(Duration::from_secs(10)).unwrap();
         m.start().unwrap();
         let again = rig.service.last();

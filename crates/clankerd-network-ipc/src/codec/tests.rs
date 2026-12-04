@@ -1,5 +1,5 @@
 use super::{from_object, to_object};
-use crate::{Request, Response, Settings, ffi, xpc::Object};
+use crate::{OperationMode, Request, Response, Settings, ffi, xpc::Object};
 use std::{
     fmt::Debug,
     os::{
@@ -17,7 +17,7 @@ fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + De
 fn protocol_models_round_trip_through_native_objects() {
     let settings = Settings {
         interface_id: "interface-1".into(),
-        operation_mode: "host-only".into(),
+        operation_mode: OperationMode::HostOnly,
         start_address: Some("192.168.231.1".into()),
         end_address: Some("192.168.231.254".into()),
         subnet_mask: Some("255.255.255.0".into()),
