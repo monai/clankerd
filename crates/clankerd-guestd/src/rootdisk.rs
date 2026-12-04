@@ -26,7 +26,7 @@ use serde_json::Value;
 
 use crate::unpack::unpack;
 
-pub struct Ctx {
+pub struct DiskProvisioning {
     /// Management filesystem containing sbin/ and usr/sbin/.
     pub management_root: Option<PathBuf>,
     /// Populate boot: power off after the host acknowledges `PopulateDisk`.
@@ -59,7 +59,7 @@ pub fn handle(
     call: &Call,
     input: &mut BufReader<UnixStream>,
     out: &mut UnixStream,
-    ctx: &Ctx,
+    ctx: &DiskProvisioning,
 ) -> bool {
     if call.method == METHOD_FINISH_POPULATION
         && ctx.populate_mode
@@ -103,13 +103,13 @@ fn params<T: DeserializeOwned>(call: &Call) -> Result<T, Failure> {
         .map_err(|e| Failure::invalid(format!("bad parameters: {e}")))
 }
 
-fn format_ext4(ctx: &Ctx, p: FormatExt4) -> Result<Value, Failure> {
+fn format_ext4(ctx: &DiskProvisioning, p: FormatExt4) -> Result<Value, Failure> {
     format_device(ctx, Path::new(&p.device), p.size, p.label.as_deref())?;
     Ok(Value::Object(Default::default()))
 }
 
 pub(crate) fn format_device(
-    ctx: &Ctx,
+    ctx: &DiskProvisioning,
     device: &Path,
     size: Option<u64>,
     label: Option<&str>,
@@ -162,7 +162,7 @@ pub(crate) fn format_device(
 }
 
 fn unpack_tar(
-    ctx: &Ctx,
+    ctx: &DiskProvisioning,
     input: &mut BufReader<UnixStream>,
     p: UnpackTar,
 ) -> Result<Value, Failure> {
@@ -191,7 +191,7 @@ fn summary(s: UnpackSummary) -> Result<Value, Failure> {
 }
 
 fn populate_disk(
-    ctx: &Ctx,
+    ctx: &DiskProvisioning,
     input: &mut BufReader<UnixStream>,
     p: PopulateDisk,
 ) -> Result<Value, Failure> {
@@ -319,7 +319,7 @@ mod tests {
             .unwrap()
             .set_len(16 << 20)
             .unwrap();
-        let ctx = Ctx {
+        let ctx = DiskProvisioning {
             management_root: None,
             populate_mode: false,
             populated: AtomicBool::new(false),

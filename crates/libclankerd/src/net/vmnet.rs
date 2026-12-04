@@ -38,16 +38,15 @@ impl Network {
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Lease {
-    key: String,
+    machine_dir: String,
     generation: String,
 }
 const LEASE: &str = "net-lease.json";
-/// A packet descriptor and the XPC connection that owns its native interface.
-pub struct Attachment {
+pub struct NativeInterface {
     pub packet: std::os::fd::OwnedFd,
     pub connection: Connection,
 }
-impl Attachment {
+impl NativeInterface {
     pub fn open(device: &NetDevice) -> std::io::Result<Self> {
         let connection = Connection::connect()?;
         let reply = connection.request(&Request::Create {
@@ -83,7 +82,7 @@ impl Attachment {
         fs::write(
             &temporary,
             serde_json::to_vec(&Lease {
-                key: device.key.clone(),
+                machine_dir: device.key.clone(),
                 generation,
             })?,
         )?;
@@ -115,7 +114,7 @@ impl Network {
             super::bridge::validate_interface(interface, &supported)?;
         }
         self.stop(spec)?;
-        let key = spec.dir.to_string_lossy().into_owned();
+        let key = spec.machine_state_dir.to_string_lossy().into_owned();
         let settings = settings(spec)?;
         Ok(NetDevice {
             key,
@@ -125,12 +124,12 @@ impl Network {
     }
 
     pub(crate) fn stop(&self, spec: &NetSpec) -> Result<()> {
-        if let Some(lease) = lease(&spec.dir) {
+        if let Some(lease) = lease(&spec.machine_state_dir) {
             self.request(&Request::Stop {
-                key: lease.key,
+                key: lease.machine_dir,
                 generation: lease.generation,
             })?;
-            match fs::remove_file(spec.dir.join(LEASE)) {
+            match fs::remove_file(spec.machine_state_dir.join(LEASE)) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
@@ -140,9 +139,9 @@ impl Network {
     }
 
     pub(crate) fn connected(&self, spec: &NetSpec) -> bool {
-        lease(&spec.dir).is_some_and(|lease| {
+        lease(&spec.machine_state_dir).is_some_and(|lease| {
             self.request(&Request::Status {
-                key: lease.key,
+                key: lease.machine_dir,
                 generation: lease.generation,
             })
             .is_ok_and(|response| response.connected)

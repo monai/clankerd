@@ -81,13 +81,13 @@ impl Hypervisor for Libkrun {
         let _network_owner = if let Some(net) = &spec.net
             && !spec.populate
         {
-            let attachment = libclankerd::net::Attachment::open(net)
+            let interface = libclankerd::net::NativeInterface::open(net)
                 .map_err(|error| format!("attaching native Ethernet socket: {error}"))?;
             cfg.nets.push(libkrun_sys::NetDevice {
-                socket: attachment.packet,
+                socket: interface.packet,
                 mac: net.mac,
             });
-            Some(attachment.connection)
+            Some(interface.connection)
         } else {
             None
         };
@@ -182,22 +182,22 @@ pub fn run(
             .map_err(|e| e.to_string())
         })
         .transpose()?;
-    let guest = spec.vsock_socket.clone();
-    std::thread::spawn(move || proxy(listener, guest));
+    let guest_socket = spec.vsock_socket.clone();
+    std::thread::spawn(move || proxy(listener, guest_socket));
     if !spec.populate {
-        let (guest, exit_file) = (spec.vsock_socket.clone(), spec.exit_file.clone());
-        std::thread::spawn(move || record_exit(&guest, &exit_file));
+        let (guest_socket, exit_file) = (spec.vsock_socket.clone(), spec.exit_file.clone());
+        std::thread::spawn(move || record_exit(&guest_socket, &exit_file));
     }
     hypervisor.boot(spec)
 }
 
 /// Accepts connections and pipes each one to the guest's socket. A guest that
 /// is not listening yet makes the connection close, which clients retry.
-fn proxy(listener: UnixListener, guest: std::path::PathBuf) {
+fn proxy(listener: UnixListener, guest_socket: std::path::PathBuf) {
     for client in listener.incoming().flatten() {
-        let guest = guest.clone();
+        let guest_socket = guest_socket.clone();
         std::thread::spawn(move || {
-            let Ok(upstream) = UnixStream::connect(&guest) else {
+            let Ok(upstream) = UnixStream::connect(&guest_socket) else {
                 return;
             };
             pipe(client, upstream);
@@ -221,16 +221,16 @@ fn pipe(a: UnixStream, b: UnixStream) {
 
 /// Subscribes to the guest's events until it reports the workload's exit,
 /// then writes the code to `exit_file`. Retries until the guest is up.
-fn record_exit(guest: &Path, exit_file: &Path) {
+fn record_exit(guest_socket: &Path, exit_file: &Path) {
     loop {
-        if let Some(code) = wait_for_exit(guest) {
+        if let Some(code) = wait_for_exit(guest_socket) {
             let tmp = exit_file.with_extension("tmp");
             if let Err(error) =
                 fs::write(&tmp, code.to_string()).and_then(|()| fs::rename(&tmp, exit_file))
             {
                 eprintln!("clankerd-vmspawn: recording workload exit: {error}");
             } else if clankerd_proto::guest::acknowledge_exit(
-                guest,
+                guest_socket,
                 ExitAcknowledgment {
                     exit_code: code,
                     observer: ExitObserver::Recorded,
@@ -245,8 +245,8 @@ fn record_exit(guest: &Path, exit_file: &Path) {
     }
 }
 
-fn wait_for_exit(guest: &Path) -> Option<i32> {
-    let mut conn = UnixStream::connect(guest).ok()?;
+fn wait_for_exit(guest_socket: &Path) -> Option<i32> {
+    let mut conn = UnixStream::connect(guest_socket).ok()?;
     varlink::write(
         &mut conn,
         &Call {

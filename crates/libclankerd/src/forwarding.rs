@@ -23,7 +23,7 @@ enum Binding {
     Guest(GuestBinding),
 }
 
-struct Control {
+struct ForwardingState {
     tunnels: Arc<MachineTunnels>,
     bindings: Mutex<HashMap<u64, Binding>>,
     next: AtomicU64,
@@ -37,13 +37,17 @@ pub struct ForwardingServer {
 }
 
 impl ForwardingServer {
-    pub fn start(config: &ForwardingConfig, guest: PathBuf, host: PathBuf) -> Result<Self> {
+    pub fn start(
+        config: &ForwardingConfig,
+        guest_socket: PathBuf,
+        host_socket: PathBuf,
+    ) -> Result<Self> {
         let host_config = HostConfig {
             socket_bindings: config.socket_bindings.clone(),
             ..Default::default()
         };
         validate_host_config(&host_config)?;
-        let tunnels = MachineTunnels::start(guest.clone(), host)?;
+        let tunnels = MachineTunnels::start(guest_socket.clone(), host_socket)?;
         match std::fs::remove_file(&config.control_socket) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -55,17 +59,17 @@ impl ForwardingServer {
             std::fs::Permissions::from_mode(0o600),
         )?;
         listener.set_nonblocking(true)?;
-        let control = Arc::new(Control {
+        let state = Arc::new(ForwardingState {
             tunnels,
             bindings: Mutex::default(),
             next: AtomicU64::new(1),
             ready: Mutex::new(None),
         });
-        let initialization = control.clone();
+        let initialization = state.clone();
         std::thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(120);
             let result = loop {
-                if let Ok(mut stream) = EventStream::connect(&guest)
+                if let Ok(mut stream) = EventStream::connect(&guest_socket)
                     && matches!(
                         stream.next(Some(Instant::now() + Duration::from_millis(250))),
                         Next::Event(Event::Ready)
@@ -86,8 +90,8 @@ impl ForwardingServer {
         });
         let acceptor = Acceptor::spawn(move || match listener.accept() {
             Ok((connection, _)) => {
-                let control = control.clone();
-                std::thread::spawn(move || serve(connection, &control));
+                let state = state.clone();
+                std::thread::spawn(move || serve(connection, &state));
                 true
             }
             Err(_) => false,
@@ -105,7 +109,7 @@ impl Drop for ForwardingServer {
     }
 }
 
-fn serve(mut connection: UnixStream, control: &Control) {
+fn serve(mut connection: UnixStream, state: &ForwardingState) {
     if connection.set_nonblocking(false).is_err() {
         return;
     }
@@ -113,7 +117,7 @@ fn serve(mut connection: UnixStream, control: &Control) {
     let Ok(Some(request)) = varlink::read::<Call, _>(&mut BufReader::new(&mut connection)) else {
         return;
     };
-    let result = dispatch(request, control);
+    let result = dispatch(request, state);
     let reply = match result {
         Ok(parameters) => Reply {
             parameters,
@@ -129,13 +133,13 @@ fn serve(mut connection: UnixStream, control: &Control) {
     let _ = varlink::write(&mut connection, &reply);
 }
 
-fn dispatch(request: Call, control: &Control) -> Result<Value> {
+fn dispatch(request: Call, state: &ForwardingState) -> Result<Value> {
     match request
         .method
         .strip_prefix("io.clankerd.Forwarding.")
         .unwrap_or_default()
     {
-        "Ready" => match &*control.ready.lock().unwrap() {
+        "Ready" => match &*state.ready.lock().unwrap() {
             None => Ok(json!(false)),
             Some(Ok(())) => Ok(json!(true)),
             Some(Err(message)) => Err(Error::unavailable(message.clone())),
@@ -146,12 +150,12 @@ fn dispatch(request: Call, control: &Control) -> Result<Value> {
                 (Target::Unix { path: guest }, Target::Unix { path: host })
                     if guest.is_absolute() && host.is_absolute() =>
                 {
-                    control.tunnels.bind_socket(&guest, &host)?
+                    state.tunnels.bind_socket(&guest, &host)?
                 }
                 _ => return Err(Error::invalid_parameter("invalid forwarding listener")),
             };
-            let id = control.next.fetch_add(1, Ordering::Relaxed);
-            control
+            let id = state.next.fetch_add(1, Ordering::Relaxed);
+            state
                 .bindings
                 .lock()
                 .unwrap()
@@ -160,7 +164,7 @@ fn dispatch(request: Call, control: &Control) -> Result<Value> {
         }
         "Remove" => {
             let id: u64 = serde_json::from_value(request.parameters["id"].clone())?;
-            let binding = control.bindings.lock().unwrap().remove(&id);
+            let binding = state.bindings.lock().unwrap().remove(&id);
             match binding {
                 Some(Binding::Guest(binding)) => drop(binding),
                 None => {}

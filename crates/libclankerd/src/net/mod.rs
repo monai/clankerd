@@ -5,14 +5,13 @@ mod vmnet;
 use crate::Result;
 use std::path::PathBuf;
 
-pub use vmnet::{Attachment, Network, NetworkService};
+pub use vmnet::{NativeInterface, Network, NetworkService};
 
 /// Inputs for one native interface.
 pub(crate) struct NetSpec {
     pub machine_id: String,
     pub host_config: crate::HostConfig,
-    /// The machine's state directory (interface lease).
-    pub dir: PathBuf,
+    pub machine_state_dir: PathBuf,
 }
 
 pub(crate) fn validate_host_config(host: &crate::HostConfig) -> Result<()> {

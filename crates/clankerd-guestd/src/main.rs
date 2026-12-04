@@ -209,7 +209,7 @@ fn main() {
         }
     }
     let management_root = management_root.or_else(|| boot_root.then(|| PathBuf::from("/")));
-    let disk = Arc::new(rootdisk::Ctx {
+    let disk = Arc::new(rootdisk::DiskProvisioning {
         management_root,
         populate_mode: populate,
         populated: Default::default(),
@@ -470,7 +470,7 @@ fn serve(
     conn: UnixStream,
     shared: Arc<Shared>,
     tunnels: Arc<tunnel::Tunnels>,
-    disk: Arc<rootdisk::Ctx>,
+    disk: Arc<rootdisk::DiskProvisioning>,
 ) {
     let Ok(mut out) = conn.try_clone() else {
         return;

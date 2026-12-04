@@ -260,14 +260,14 @@ impl Machine {
     }
 
     fn boot(&self, info: &MachineInfo, kind: StartKind) -> Result<()> {
-        let dir = self.inner.store.machine_dir(&self.id);
-        let exit_file = dir.join("exit");
+        let machine_dir = self.inner.store.machine_dir(&self.id);
+        let exit_file = machine_dir.join("exit");
         let socket = self.inner.socket_path(&self.id);
         let _ = fs::remove_file(&exit_file);
-        let _ = fs::remove_file(dir.join("shutdown-request"));
-        let _ = fs::remove_file(dir.join("kill-request"));
+        let _ = fs::remove_file(machine_dir.join("shutdown-request"));
+        let _ = fs::remove_file(machine_dir.join("kill-request"));
 
-        let root_disk = Some(dir.join(crate::engine::ROOT_DISK)).filter(|d| d.exists());
+        let root_disk = Some(machine_dir.join(crate::engine::ROOT_DISK)).filter(|d| d.exists());
         let plan = crate::mount::plan(
             &VolumeStore::new(self.inner.store.volumes_dir()),
             &info.host_config.mounts,
@@ -291,7 +291,7 @@ impl Machine {
                 socket_bindings: info.host_config.socket_bindings.clone(),
             },
             machine_id: self.id.clone(),
-            dir,
+            machine_dir,
             root_disk,
             guest_socket: socket.clone(),
             host_socket: self.inner.host_socket_path(&self.id),

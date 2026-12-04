@@ -43,9 +43,9 @@ impl Vmm for Recording {
                 return Err(libclankerd::Error::unavailable("wrong prefix"));
             }
             std::fs::write(
-                spec.dir.join("net-lease.json"),
+                spec.machine_dir.join("net-lease.json"),
                 serde_json::to_vec(&serde_json::json!({
-                    "key": net.key, "generation": response.generation.unwrap()
+                    "machine_dir": net.key, "generation": response.generation.unwrap()
                 }))
                 .unwrap(),
             )

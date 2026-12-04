@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use libclankerd::{Engine, Error, ExecConfig, ExecStatus, ExecStreams};
+use libclankerd::{Engine, Error, ExecConfig, ExecStatus, ExecStreams, INHERIT_WORKING_DIR};
 
 use crate::contract::ExecArgs;
 
@@ -18,7 +18,7 @@ pub fn run(engine: &Engine, args: ExecArgs) -> Result<u8, Error> {
     let exec = machine.exec_create(ExecConfig {
         cmd: args.cmd,
         env: args.env,
-        working_dir: args.workdir.unwrap_or_default(),
+        working_dir: args.workdir.unwrap_or_else(|| INHERIT_WORKING_DIR.into()),
         user: args.user.unwrap_or_default(),
         tty: args.tty,
         attach_stdin: args.interactive || args.tty,

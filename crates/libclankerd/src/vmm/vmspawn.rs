@@ -65,15 +65,15 @@ impl Vmm for VmspawnVmm {
     }
     fn boot(&self, spec: &BootSpec) -> Result<BootHandle> {
         if let Some(disk) = &spec.root_disk {
-            crate::rootdisk::restore_root_capacity(disk, &spec.dir)?;
+            crate::rootdisk::restore_root_capacity(disk, &spec.machine_dir)?;
         }
-        let boot = spec.dir.join("boot");
+        let boot = spec.machine_dir.join("boot");
         self.prepare_boot_dir(&boot, spec)?;
 
         let spawn_spec = SpawnSpec {
             forwarding: Some(spec.forwarding.clone()),
             boot_dir: boot,
-            console_log: spec.dir.join(crate::machine::CONSOLE_LOG),
+            console_log: spec.machine_dir.join(crate::machine::CONSOLE_LOG),
             exit_file: spec.exit_file.clone(),
             vsock_socket: spec.guest_socket.with_extension("vsock"),
             host_socket: spec.host_socket.clone(),
@@ -85,7 +85,7 @@ impl Vmm for VmspawnVmm {
             shares: spec.shares.clone(),
             net: spec.net.clone(),
         };
-        let spec_file = spec.dir.join(SPEC_FILE);
+        let spec_file = spec.machine_dir.join(SPEC_FILE);
         fs::write(&spec_file, serde_json::to_vec_pretty(&spawn_spec)?)?;
 
         match fs::remove_file(&spawn_spec.vsock_socket) {
@@ -99,18 +99,18 @@ impl Vmm for VmspawnVmm {
             }
         }
         let _ = fs::remove_file(&spec.guest_socket);
-        let _ = fs::remove_file(spec.dir.join(STATUS_FILE));
+        let _ = fs::remove_file(spec.machine_dir.join(STATUS_FILE));
         let listener = UnixListener::bind(&spec.guest_socket)
             .map_err(|e| Error::system(format!("binding {}: {e}", spec.guest_socket.display())))?;
         let mut status_file = OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
-            .open(spec.dir.join(STATUS_FILE))?;
+            .open(spec.machine_dir.join(STATUS_FILE))?;
         let mut child = spawn_helper(
             &self.vmspawn,
             &spec_file,
-            &spec.dir.join(LOG_FILE),
+            &spec.machine_dir.join(LOG_FILE),
             &listener,
             self.dev_local,
         )?;
@@ -127,9 +127,9 @@ impl Vmm for VmspawnVmm {
         if self.is_alive(handle) {
             return Ok(());
         }
-        let log = fs::read_to_string(spec.dir.join(LOG_FILE)).unwrap_or_default();
-        let console =
-            fs::read_to_string(spec.dir.join(crate::machine::CONSOLE_LOG)).unwrap_or_default();
+        let log = fs::read_to_string(spec.machine_dir.join(LOG_FILE)).unwrap_or_default();
+        let console = fs::read_to_string(spec.machine_dir.join(crate::machine::CONSOLE_LOG))
+            .unwrap_or_default();
         let error = if log.trim().is_empty() && !console.trim().is_empty() {
             let lines: Vec<_> = console.lines().collect();
             Error::unavailable(format!(
@@ -139,7 +139,7 @@ impl Vmm for VmspawnVmm {
         } else {
             explain_exit(&log)
         };
-        let status = fs::read_to_string(spec.dir.join(STATUS_FILE)).unwrap_or_default();
+        let status = fs::read_to_string(spec.machine_dir.join(STATUS_FILE)).unwrap_or_default();
         Err(Error::new(
             error.kind(),
             format!(

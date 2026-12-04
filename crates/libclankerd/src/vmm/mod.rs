@@ -24,8 +24,7 @@ pub struct BootSpec {
     /// Host forwarding configuration, used by helpers that own its listeners.
     pub forwarding: clankerd_proto::spawn::ForwardingConfig,
     pub machine_id: String,
-    /// The machine's private state directory (VMM may keep files here).
-    pub dir: PathBuf,
+    pub machine_dir: PathBuf,
     /// Unix socket path the VMM must make reachable as the guest's varlink
     /// endpoint (stands in for vsock).
     pub guest_socket: PathBuf,

@@ -26,12 +26,12 @@ impl LocalProcessVmm {
 
 impl Vmm for LocalProcessVmm {
     fn boot(&self, spec: &BootSpec) -> Result<BootHandle> {
-        let config = spec.dir.join("workload.json");
+        let config = spec.machine_dir.join("workload.json");
         fs::write(&config, serde_json::to_vec(&spec.workload)?)?;
         let console = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(spec.dir.join(crate::machine::CONSOLE_LOG))?;
+            .open(spec.machine_dir.join(crate::machine::CONSOLE_LOG))?;
 
         let _ = fs::remove_file(&spec.guest_socket);
         let listener = UnixListener::bind(&spec.guest_socket)

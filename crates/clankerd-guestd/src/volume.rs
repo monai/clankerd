@@ -18,7 +18,7 @@ use std::process::Command;
 
 use clankerd_proto::guest::GuestMount;
 
-use crate::rootdisk::{Ctx, format_device};
+use crate::rootdisk::{DiskProvisioning, format_device};
 
 const SUPERBLOCK: u64 = 1024;
 const EXT4_MAGIC: u16 = 0xEF53;
@@ -96,7 +96,7 @@ pub fn format_if_blank(tools: &Path, device: &Path) -> Result<bool, String> {
             device.display()
         ));
     }
-    let ctx = Ctx {
+    let ctx = DiskProvisioning {
         management_root: Some(tools.to_path_buf()),
         populate_mode: false,
         populated: Default::default(),

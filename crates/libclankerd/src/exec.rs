@@ -25,6 +25,8 @@ pub use clankerd_proto::guest::ExecState as ExecInfo;
 /// (`exit_code` is then 128 + signal, as in Docker).
 pub use clankerd_proto::guest::ExecStatus;
 
+pub const INHERIT_WORKING_DIR: &str = "";
+
 /// What to run (Docker's `ExecCreate` body).
 #[derive(Debug, Clone, Default)]
 pub struct ExecConfig {
@@ -32,7 +34,6 @@ pub struct ExecConfig {
     pub cmd: Vec<String>,
     /// `KEY=value`, layered over the machine's environment.
     pub env: Vec<String>,
-    /// Empty: the machine's working directory.
     pub working_dir: String,
     /// `user[:group]`, resolved against the guest's passwd and group files.
     pub user: String,
