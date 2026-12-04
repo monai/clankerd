@@ -106,7 +106,7 @@ pub fn forward(
     let mut vmnet_ready = false;
     let mut to_guest_retry = None;
     let mut from_guest_retry = None;
-    let mut outgoing = vec![0; FRAME_SIZE];
+    let mut from_guest_frames = vec![0; FRAME_SIZE];
     let mut pending = 0;
     while active.load(Ordering::Relaxed) {
         let mut descriptors = [
@@ -154,7 +154,7 @@ pub fn forward(
             }
         }
         if pending != 0 && due(from_guest_retry) {
-            match interface.write(&outgoing[..pending]) {
+            match interface.write(&from_guest_frames[..pending]) {
                 Ok(()) => {
                     pending = 0;
                     from_guest_retry = None;
@@ -169,16 +169,16 @@ pub fn forward(
         }
         if pending == 0 && descriptors[0].revents & libc::POLLIN != 0 {
             for _ in 0..BATCH_SIZE {
-                let size = match socket.recv(&mut outgoing) {
+                let size = match socket.recv(&mut from_guest_frames) {
                     Ok(size) => size,
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     Err(e) => return Err(e),
                 };
-                if !policy.permits(&outgoing[..size]) {
+                if !policy.permits(&from_guest_frames[..size]) {
                     counters.rejected += 1;
                     continue;
                 }
-                match interface.write(&outgoing[..size]) {
+                match interface.write(&from_guest_frames[..size]) {
                     Ok(()) => counters.from_guest += 1,
                     Err(e) if congestion(&e) => {
                         pending = size;
