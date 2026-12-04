@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use clankerd_proto::guest::ERROR_INVALID_PARAMETER;
 use clankerd_proto::tunnel::{
     Connect, Duplex, ERROR_CONNECT_FAILED, ERROR_LISTEN_FAILED, ERROR_NO_SUCH_LISTENER, Listen,
     Listening, METHOD_CONNECT, METHOD_HOST_CONNECT, METHOD_LISTEN, METHOD_UNLISTEN, Target,
@@ -88,11 +89,7 @@ impl Tunnels {
         mut out: UnixStream,
     ) -> std::io::Result<()> {
         let Ok(Connect { target }) = serde_json::from_value(params) else {
-            return reply(
-                &mut out,
-                Value::Null,
-                Some("org.varlink.service.InvalidParameter"),
-            );
+            return reply(&mut out, Value::Null, Some(ERROR_INVALID_PARAMETER));
         };
         match target {
             Target::Unix { path } => {
@@ -114,11 +111,7 @@ impl Tunnels {
 
     fn listen(self: &Arc<Self>, params: Value, out: &mut UnixStream) -> std::io::Result<()> {
         let Ok(Listen { bind, connect }) = serde_json::from_value::<Listen>(params) else {
-            return reply(
-                out,
-                Value::Null,
-                Some("org.varlink.service.InvalidParameter"),
-            );
+            return reply(out, Value::Null, Some(ERROR_INVALID_PARAMETER));
         };
         let Some(host_socket) = self.host.clone() else {
             return reply(
@@ -179,11 +172,7 @@ impl Tunnels {
 
     fn unlisten(&self, params: Value, out: &mut UnixStream) -> std::io::Result<()> {
         let Ok(Unlisten { id }) = serde_json::from_value(params) else {
-            return reply(
-                out,
-                Value::Null,
-                Some("org.varlink.service.InvalidParameter"),
-            );
+            return reply(out, Value::Null, Some(ERROR_INVALID_PARAMETER));
         };
         let handle = self.listeners.lock().unwrap().remove(&id);
         match handle {
