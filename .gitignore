@@ -4,3 +4,4 @@ __pycache__/
 memory/
 target/
 /__cmake_systeminformation/
+.DS_Store
