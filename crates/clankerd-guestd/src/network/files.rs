@@ -6,7 +6,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 
-/// Docker needs IPv4 forwarding to route container traffic out through eth0.
+/// Docker needs IPv4 forwarding to route machine traffic out through eth0.
 pub const FORWARDING_SYSCTLS: [(&str, &str); 3] = [
     ("net.ipv4.ip_forward", "1"),
     ("net.ipv6.conf.all.forwarding", "1"),
