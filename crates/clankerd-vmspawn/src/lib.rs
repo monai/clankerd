@@ -17,6 +17,12 @@ use clankerd_proto::spawn::{
 };
 use clankerd_proto::varlink::{self, Call, Reply};
 
+const BLOCK_ID_ROOT: &str = "root";
+
+fn volume_block_id(index: usize) -> String {
+    format!("volume{index}")
+}
+
 /// What actually runs the guest.
 pub trait Hypervisor {
     /// Runs the guest to completion. Real hypervisors never return `Ok`
@@ -53,14 +59,14 @@ impl Hypervisor for Libkrun {
         cfg.argv.extend(["--management-root".into(), "/".into()]);
         if let Some(disk) = &spec.root_disk {
             cfg.disks.push(libkrun_sys::Disk {
-                block_id: "root".into(),
+                block_id: BLOCK_ID_ROOT.into(),
                 path: disk.clone(),
                 read_only: false,
             });
         }
         for (index, disk) in spec.volume_disks.iter().enumerate() {
             cfg.disks.push(libkrun_sys::Disk {
-                block_id: format!("volume{index}"),
+                block_id: volume_block_id(index),
                 path: disk.clone(),
                 read_only: false,
             });

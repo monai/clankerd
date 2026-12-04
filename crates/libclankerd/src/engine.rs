@@ -33,10 +33,10 @@ pub struct EngineConfig {
     pub vmm: Arc<dyn Vmm>,
     /// How long `Machine::start` waits for the guest's ready event.
     pub start_timeout: Duration,
-    /// Image cache (blobs, image records, base root disks). When `None`, images
+    /// Image cache (blobs, image records, base disks). When `None`, images
     /// are not resolved: machines are created without a pinned digest or root disk.
     pub cache_dir: Option<PathBuf>,
-    /// Builds base root disks; required to create machines when `cache_dir` is set.
+    /// Builds base disks; required to create machines when `cache_dir` is set.
     pub populator: Option<Arc<dyn DiskPopulator>>,
     /// Delay before the first restart under a restart policy; it doubles with
     /// each quick failure (Docker starts at 100 ms).
@@ -209,7 +209,7 @@ impl Inner {
             .join(format!("{}.sock", crate::short_generated_id(id)))
     }
 
-    /// The cached image for `reference` per `policy`, and its cached base root disk.
+    /// The cached image for `reference` per `policy`, and its cached base disk.
     pub fn resolve_image(
         &self,
         reference: &str,
@@ -468,10 +468,10 @@ impl Engine {
     pub fn list(&self, all: bool) -> Result<Vec<MachineSummary>> {
         let mut out = Vec::new();
         for id in self.inner.store.ids()? {
-            if let Ok(info) = Machine::new(self.inner.clone(), id).summary()
-                && (all || info.state.status == crate::Status::Running)
+            if let Ok(summary) = Machine::new(self.inner.clone(), id).summary()
+                && (all || summary.state.status == crate::Status::Running)
             {
-                out.push(info);
+                out.push(summary);
             }
         }
         out.sort_by_key(|i| std::cmp::Reverse(i.created));

@@ -31,7 +31,7 @@ const CONSOLE_FILE: &str = "console.log";
 const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
 const POWER_OFF_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Builds base root disks with a VM booted by clankerd-vmspawn.
+/// Builds base disks with a VM booted by clankerd-vmspawn.
 #[derive(Debug, Clone)]
 pub struct VmspawnPopulator {
     vmspawn: PathBuf,
@@ -51,7 +51,7 @@ impl VmspawnPopulator {
     }
 
     /// Development: the helper runs guestd as a local process instead of
-    /// booting a VM, and `disk` may be a directory.
+    /// booting a VM, and `base_disk` may be a directory.
     pub fn dev_local(mut self) -> Self {
         self.dev_local = true;
         self
@@ -63,23 +63,23 @@ impl VmspawnPopulator {
 }
 
 impl DiskPopulator for VmspawnPopulator {
-    fn cached_disk_valid(&self, disk: &Path) -> Result<bool> {
+    fn cached_disk_valid(&self, base_disk: &Path) -> Result<bool> {
         if self.dev_local {
             return Ok(true);
         }
-        Ok(fs::metadata(disk)?.len() >= crate::rootdisk::ext4_capacity(disk)?)
+        Ok(fs::metadata(base_disk)?.len() >= crate::rootdisk::ext4_capacity(base_disk)?)
     }
 
-    fn populate(&self, disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()> {
+    fn populate(&self, base_disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()> {
         let work = tempfile::Builder::new().prefix("clankerd-pop").tempdir()?;
         let boot = work.path().join("boot");
         self.prepare_boot_dir(&boot)?;
 
-        let capacity = if fs::metadata(disk)?.is_file() {
-            let len = fs::metadata(disk)?.len();
+        let capacity = if fs::metadata(base_disk)?.is_file() {
+            let len = fs::metadata(base_disk)?.len();
             File::options()
                 .write(true)
-                .open(disk)?
+                .open(base_disk)?
                 .set_len(size.max(len))?;
             Some(size.max(len))
         } else {
@@ -96,7 +96,7 @@ impl DiskPopulator for VmspawnPopulator {
             host_socket: work.path().join("h.sock"),
             cpus: 2,
             memory_mib: 1024,
-            root_disk: Some(disk.to_path_buf()),
+            root_disk: Some(base_disk.to_path_buf()),
             populate: true,
             volume_disks: Vec::new(),
             shares: Vec::new(),
@@ -115,14 +115,17 @@ impl DiskPopulator for VmspawnPopulator {
         let result: Result<()> = (|| {
             wait_ready(&socket, &mut child, &log)?;
             let device = if self.dev_local {
-                disk.to_path_buf()
+                base_disk.to_path_buf()
             } else {
                 PathBuf::from(ROOT_DEVICE)
             };
             populate_over(&socket, &device, size, tar)?;
             wait_for_power_off(&mut child)?;
             if let Some(capacity) = capacity {
-                File::options().write(true).open(disk)?.set_len(capacity)?;
+                File::options()
+                    .write(true)
+                    .open(base_disk)?
+                    .set_len(capacity)?;
             }
             Ok(())
         })();

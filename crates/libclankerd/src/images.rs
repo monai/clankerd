@@ -5,7 +5,7 @@
 //!
 //! * `blobs/sha256/<hex>`: layer blobs, exactly as the registry served them.
 //! * `images/<hex>.json`: one [`ImageInfo`] per manifest digest `<hex>`.
-//! * `bases/<hex>.ext4`: the built base root disk of an image (see `rootdisk`).
+//! * `bases/<hex>.ext4`: the built base disk of an image (see `rootdisk`).
 //! * `tmp/`: scratch space (merged tars, partial downloads, partial bases).
 
 use std::collections::BTreeSet;

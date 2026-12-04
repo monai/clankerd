@@ -13,7 +13,7 @@
 //! * `state`: [`MachineState`], [`Status`], [`WaitResult`].
 //! * `image_config`: the OCI image config and Docker's merge rules over it;
 //!   `images`: the image cache (pull, list, resolve); `merge`: layers to one tar;
-//!   `rootdisk`: base root disk building and per-machine clones.
+//!   `rootdisk`: base disk building and per-machine clones.
 //! * `events`: the events stream ([`Events`], [`MachineEvent`]).
 //! * `clockwatch`: notices the host sleeping and resyncs guest clocks (private).
 //! * `store`: atomic on-disk persistence of config and state (private).

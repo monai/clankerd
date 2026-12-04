@@ -25,9 +25,9 @@ const META_FILE: &str = "volume.json";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct VolumeInfo {
     pub name: String,
-    /// Host path of the sparse raw image.
+    /// Host path of the sparse raw disk.
     pub path: PathBuf,
-    /// Bytes: the size of the image (and of the filesystem once grown).
+    /// Bytes: the size of the disk (and of the filesystem once grown).
     pub size: u64,
     pub created: SystemTime,
 }

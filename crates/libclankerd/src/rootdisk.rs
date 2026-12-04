@@ -1,4 +1,4 @@
-//! Root disks: building the cached base ext4 image of an OCI image and cloning
+//! Root disks: building the cached base disk of an OCI image and cloning
 //! it per machine.
 //!
 //! The host never formats or unpacks anything itself. A [`DiskPopulator`] boots
@@ -30,12 +30,12 @@ use crate::merge::merge_layers;
 /// Turns a blank disk file into a formatted, populated ext4 root disk.
 pub trait DiskPopulator: Send + Sync {
     /// Whether a cached disk can be reused; false rebuilds it from the image.
-    fn cached_disk_valid(&self, _disk: &Path) -> Result<bool> {
+    fn cached_disk_valid(&self, _base_disk: &Path) -> Result<bool> {
         Ok(true)
     }
-    /// `disk` is an existing (empty) file; the populator makes it `size` bytes,
+    /// `base_disk` is an existing (empty) file; the populator makes it `size` bytes,
     /// formats it and unpacks the tar read from `tar` onto it.
-    fn populate(&self, disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()>;
+    fn populate(&self, base_disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()>;
 }
 
 /// Runs guestd as a local process in `--populate` mode. Needs root (mount).
@@ -56,7 +56,7 @@ impl LocalGuestdPopulator {
 }
 
 impl DiskPopulator for LocalGuestdPopulator {
-    fn populate(&self, disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()> {
+    fn populate(&self, base_disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()> {
         if unsafe { libc::geteuid() } != 0 {
             return Err(Error::unavailable(
                 "populating a root disk locally needs root (guestd mounts the disk); \
@@ -87,7 +87,7 @@ impl DiskPopulator for LocalGuestdPopulator {
         let mut child = cmd.spawn().map_err(|e| {
             Error::unavailable(format!("cannot start {}: {e}", self.guestd.display()))
         })?;
-        let result = populate_over(&socket, disk, size, tar);
+        let result = populate_over(&socket, base_disk, size, tar);
         if result.is_err() {
             let _ = child.kill();
         }
@@ -99,7 +99,7 @@ impl DiskPopulator for LocalGuestdPopulator {
 /// Frames the tar, reads the reply, then acknowledges it on a new connection.
 pub(crate) fn populate_over(
     socket: &Path,
-    disk: &Path,
+    base_disk: &Path,
     size: u64,
     tar: &mut dyn Read,
 ) -> Result<()> {
@@ -109,7 +109,7 @@ pub(crate) fn populate_over(
         &Call {
             method: METHOD_POPULATE_DISK.into(),
             parameters: serde_json::to_value(PopulateDisk {
-                device: disk.to_string_lossy().into_owned(),
+                device: base_disk.to_string_lossy().into_owned(),
                 size: Some(size),
             })?,
             more: false,
@@ -217,7 +217,7 @@ pub(crate) fn restore_root_capacity(disk: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Reads only the geometry needed to detect a previously truncated cached ext4 image.
+/// Reads only the geometry needed to detect a previously truncated cached base disk.
 pub(crate) fn ext4_capacity(disk: &Path) -> Result<u64> {
     use std::io::{Seek, SeekFrom};
     let mut file = File::open(disk)?;
