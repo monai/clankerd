@@ -83,6 +83,6 @@ impl From<std::io::Error> for Error {
 
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {
-        Error::system(format!("corrupt machine record: {e}"))
+        Error::system(format!("data conversion failed: {e}"))
     }
 }
