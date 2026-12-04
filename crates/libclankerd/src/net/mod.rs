@@ -11,7 +11,7 @@ pub use vmnet::{NativeInterface, Network, NetworkService};
 pub(crate) struct NetSpec {
     pub machine_id: String,
     pub host_config: crate::HostConfig,
-    pub machine_state_dir: PathBuf,
+    pub machine_dir: PathBuf,
 }
 
 pub(crate) fn validate_host_config(host: &crate::HostConfig) -> Result<()> {

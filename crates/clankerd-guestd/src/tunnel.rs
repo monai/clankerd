@@ -186,7 +186,7 @@ impl Tunnels {
     }
 }
 
-/// Carries one guest connection to `target` on the host.
+/// Carries one guest connection to `connect` on the host.
 fn carry<S: Duplex>(sock: S, host_socket: &HostEndpoint, connect: &Target) {
     let host_socket = host_socket.clone();
     let connect = connect.clone();

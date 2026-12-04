@@ -186,7 +186,7 @@ impl Inner {
         NetSpec {
             machine_id: id.to_owned(),
             host_config,
-            machine_state_dir: self.store.machine_dir(id),
+            machine_dir: self.store.machine_dir(id),
         }
     }
 

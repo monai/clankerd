@@ -100,3 +100,21 @@ impl Connection {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::OperationMode;
+
+    #[test]
+    fn as_str_matches_the_serde_spelling() {
+        for mode in [
+            OperationMode::Shared,
+            OperationMode::HostOnly,
+            OperationMode::Bridged,
+        ] {
+            let wire: String =
+                serde_json::from_str(&serde_json::to_string(&mode).unwrap()).unwrap();
+            assert_eq!(wire, mode.as_str());
+        }
+    }
+}

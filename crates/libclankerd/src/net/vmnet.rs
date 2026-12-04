@@ -114,7 +114,7 @@ impl Network {
             super::bridge::validate_interface(interface, &supported)?;
         }
         self.stop(spec)?;
-        let key = spec.machine_state_dir.to_string_lossy().into_owned();
+        let key = spec.machine_dir.to_string_lossy().into_owned();
         let settings = settings(spec)?;
         Ok(NetDevice {
             key,
@@ -124,12 +124,12 @@ impl Network {
     }
 
     pub(crate) fn stop(&self, spec: &NetSpec) -> Result<()> {
-        if let Some(lease) = read_lease(&spec.machine_state_dir) {
+        if let Some(lease) = read_lease(&spec.machine_dir) {
             self.request(&Request::Stop {
                 key: lease.machine_dir,
                 generation: lease.generation,
             })?;
-            match fs::remove_file(spec.machine_state_dir.join(LEASE)) {
+            match fs::remove_file(spec.machine_dir.join(LEASE)) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
@@ -139,7 +139,7 @@ impl Network {
     }
 
     pub(crate) fn connected(&self, spec: &NetSpec) -> bool {
-        read_lease(&spec.machine_state_dir).is_some_and(|lease| {
+        read_lease(&spec.machine_dir).is_some_and(|lease| {
             self.request(&Request::Status {
                 key: lease.machine_dir,
                 generation: lease.generation,
