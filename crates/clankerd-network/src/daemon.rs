@@ -51,7 +51,7 @@ fn request(request: Request, caller: Caller) -> Result<Reply, String> {
             let policy = crate::egress::Policy::new(&settings)?;
             let (interface, prefix) = Interface::create(&settings)?;
             let wake = interface.wake();
-            let (socket, peer) = crate::packets::socket_pair().map_err(|e| e.to_string())?;
+            let (socket, guest) = crate::packets::socket_pair().map_err(|e| e.to_string())?;
             let mut random = [0u8; 16];
             std::fs::File::open("/dev/urandom")
                 .and_then(|mut f| f.read_exact(&mut random))
@@ -81,7 +81,7 @@ fn request(request: Request, caller: Caller) -> Result<Reply, String> {
             );
             return Ok(Reply {
                 response,
-                packet: Some(peer.into()),
+                packet: Some(guest.into()),
             });
         }
         Request::Stop { key, generation } => {
