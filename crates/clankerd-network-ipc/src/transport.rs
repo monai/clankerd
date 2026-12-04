@@ -1,5 +1,5 @@
 use crate::{
-    Peer, Reply, Request, Response, Server, codec, ffi,
+    Caller, Reply, Request, Response, Server, codec, ffi,
     xpc::{Object, Ref},
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -103,7 +103,7 @@ extern "C" fn request(
         .and_then(|request| {
             (server.request)(
                 request,
-                Peer {
+                Caller {
                     uid,
                     pid,
                     connection,
@@ -135,7 +135,7 @@ extern "C" fn shutdown(context: ffi::Raw) {
 mod tests {
     use super::*;
 
-    fn service(request: fn(Request, Peer) -> Result<Reply, String>) -> Server {
+    fn service(request: fn(Request, Caller) -> Result<Reply, String>) -> Server {
         Server {
             request,
             disconnected: |_| {},
@@ -167,8 +167,8 @@ mod tests {
     fn domain_errors_are_returned_to_the_client() {
         let message = Object::dictionary().unwrap();
         unsafe { write_message(message.borrow(), &Request::List {}, None) }.unwrap();
-        let server = service(|_, peer| {
-            assert_eq!((peer.uid, peer.pid, peer.connection), (501, 1234, 7));
+        let server = service(|_, caller| {
+            assert_eq!((caller.uid, caller.pid, caller.connection), (501, 1234, 7));
             Err("network is already attached".into())
         });
         let reply = dispatch(&message, &server);

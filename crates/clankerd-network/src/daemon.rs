@@ -1,5 +1,5 @@
 use crate::interface::{self, Interface};
-use clankerd_network_ipc::{Peer, Reply, Request, Response, Server};
+use clankerd_network_ipc::{Caller, Reply, Request, Response, Server};
 use std::{
     collections::BTreeMap,
     io::Read,
@@ -33,10 +33,10 @@ static INTERFACES: OnceLock<Mutex<Registry>> = OnceLock::new();
 fn registry() -> &'static Mutex<Registry> {
     INTERFACES.get_or_init(Mutex::default)
 }
-fn request(request: Request, peer: Peer) -> Result<Reply, String> {
-    let Peer {
+fn request(request: Request, caller: Caller) -> Result<Reply, String> {
+    let Caller {
         uid, connection, ..
-    } = peer;
+    } = caller;
     let mut entries = registry().lock().unwrap();
     let mut response = Response::default();
     match request {

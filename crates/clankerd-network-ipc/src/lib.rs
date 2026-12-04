@@ -43,7 +43,7 @@ mod transport;
 mod xpc;
 
 #[derive(Debug, Clone, Copy)]
-pub struct Peer {
+pub struct Caller {
     pub uid: u32,
     pub pid: i32,
     pub connection: u64,
@@ -58,7 +58,7 @@ pub struct Reply {
 /// Rust hooks; the IPC crate owns decoding, errors, ownership and C callbacks.
 /// Hooks must not panic: unwinding across the C callback boundary aborts the process.
 pub struct Server {
-    pub request: fn(Request, Peer) -> Result<Reply, String>,
+    pub request: fn(Request, Caller) -> Result<Reply, String>,
     pub disconnected: fn(u64),
     pub shutdown: fn(),
 }
