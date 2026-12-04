@@ -316,7 +316,7 @@ mod tests {
             };
             let settings = Settings {
                 interface_id: String::new(),
-                operation_mode: "host".into(),
+                operation_mode: "host-only".into(),
                 start_address: None,
                 end_address: None,
                 subnet_mask: None,

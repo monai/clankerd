@@ -160,7 +160,7 @@ fn settings(spec: &NetSpec) -> Result<Settings> {
         )),
         operation_mode: match host.network_mode {
             NetworkMode::Shared => "shared",
-            NetworkMode::HostOnly => "host",
+            NetworkMode::HostOnly => "host-only",
             NetworkMode::Bridged => "bridged",
         }
         .into(),

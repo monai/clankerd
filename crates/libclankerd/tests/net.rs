@@ -157,8 +157,8 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
 fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
     for (name, mode, expected) in [
         ("shared", libclankerd::NetworkMode::Shared, "shared"),
-        ("host", libclankerd::NetworkMode::HostOnly, "host"),
-        ("bridge", libclankerd::NetworkMode::Bridged, "bridged"),
+        ("host-only", libclankerd::NetworkMode::HostOnly, "host-only"),
+        ("bridged", libclankerd::NetworkMode::Bridged, "bridged"),
     ] {
         let rig = rig();
         let host = HostConfig {

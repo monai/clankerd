@@ -22,7 +22,7 @@ impl Policy {
         }
         Ok(Self {
             bridged: settings.operation_mode == "bridged",
-            host_only: settings.operation_mode == "host",
+            host_only: settings.operation_mode == "host-only",
             base,
             mask: u32::MAX << (32 - bits),
             prefix: settings

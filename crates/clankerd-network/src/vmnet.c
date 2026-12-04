@@ -52,10 +52,10 @@ clankerd_interface* clankerd_vmnet_create(const char* identity, const char* mode
                                           char** actual_prefix) {
   uuid_t id;
   if (uuid_parse(identity, id)) return NULL;
-  uint64_t operation = !strcmp(mode, "shared")    ? VMNET_SHARED_MODE
-                       : !strcmp(mode, "host")    ? VMNET_HOST_MODE
-                       : !strcmp(mode, "bridged") ? VMNET_BRIDGED_MODE
-                                                  : 0;
+  uint64_t operation = !strcmp(mode, "shared")       ? VMNET_SHARED_MODE
+                       : !strcmp(mode, "host-only")  ? VMNET_HOST_MODE
+                       : !strcmp(mode, "bridged")    ? VMNET_BRIDGED_MODE
+                       :                             0;
   if (!operation) return NULL;
   clankerd_interface* handle = calloc(1, sizeof(*handle));
   if (!handle) return NULL;
