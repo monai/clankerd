@@ -274,7 +274,7 @@ impl Machine {
         )?;
         let mut argv = info.config.entrypoint.clone();
         argv.extend(info.config.cmd.iter().cloned());
-        let net = match &self.inner.net {
+        let network_device = match &self.inner.net {
             Some(native) => Some(native.start(&self.inner.net_spec(&self.id)).inspect_err(
                 |err| {
                     let _ = self
@@ -303,7 +303,7 @@ impl Machine {
                 user: info.config.user.clone(),
                 clock: Some(Clock::now()),
                 mounts: plan.guest,
-                network: net.as_ref().map(|_| NetworkConfig {
+                network: network_device.as_ref().map(|_| NetworkConfig {
                     interface: "eth0".into(),
                     hostname: crate::short_generated_id(&self.id).to_owned(),
                     probe_endpoints: None,
@@ -315,7 +315,7 @@ impl Machine {
             memory: info.host_config.memory,
             volume_disks: plan.volume_disks,
             shares: plan.shares,
-            net,
+            network_device,
         };
 
         let fail = |err: Error| {

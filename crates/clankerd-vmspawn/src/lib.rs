@@ -84,14 +84,14 @@ impl Hypervisor for Libkrun {
         cfg.env = vec!["KRUN_INIT_PID1=1".into()];
 
         cfg.console_log = Some(spec.console_log.clone());
-        let _network_owner = if let Some(net) = &spec.net
+        let _network_owner = if let Some(device) = &spec.network_device
             && !spec.populate
         {
-            let interface = libclankerd::net::NativeInterface::open(net)
+            let interface = libclankerd::net::NativeInterface::open(device)
                 .map_err(|error| format!("attaching native Ethernet socket: {error}"))?;
-            cfg.nets.push(libkrun_sys::NetDevice {
+            cfg.network_devices.push(libkrun_sys::NetworkDevice {
                 socket: interface.packet,
-                mac: net.mac,
+                mac: device.mac,
             });
             Some(interface.connection)
         } else {

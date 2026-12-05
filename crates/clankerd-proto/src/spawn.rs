@@ -66,7 +66,7 @@ pub struct SpawnSpec {
     pub shares: Vec<Share>,
     /// virtio-net device backed by a unixgram socket.
     #[serde(default)]
-    pub net: Option<NetDevice>,
+    pub network_device: Option<NetworkDeviceSpec>,
     /// Forwarding owned by the helper; absent for population boots.
     #[serde(default)]
     pub forwarding: Option<ForwardingConfig>,
@@ -94,7 +94,7 @@ pub struct Share {
 /// One virtio-net device attached through the native network helper.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct NetDevice {
+pub struct NetworkDeviceSpec {
     /// Helper interface key, scoped to the XPC caller.
     pub key: String,
     pub settings: clankerd_network_ipc::Settings,

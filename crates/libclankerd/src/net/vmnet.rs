@@ -1,7 +1,7 @@
 use super::NetSpec;
 use crate::{Error, NetworkAttachmentMode, Result};
 use clankerd_network_ipc::{Connection, Request, Response, Settings};
-use clankerd_proto::spawn::NetDevice;
+use clankerd_proto::spawn::NetworkDeviceSpec;
 use std::{fs, path::Path, sync::Arc};
 
 pub trait NetworkService: Send + Sync {
@@ -47,7 +47,7 @@ pub struct NativeInterface {
     pub connection: Connection,
 }
 impl NativeInterface {
-    pub fn open(device: &NetDevice) -> std::io::Result<Self> {
+    pub fn open(device: &NetworkDeviceSpec) -> std::io::Result<Self> {
         let connection = Connection::connect()?;
         let reply = connection.request(&Request::Create {
             key: device.key.clone(),
@@ -99,7 +99,7 @@ fn read_lease(dir: &Path) -> Option<Lease> {
     serde_json::from_slice(&fs::read(dir.join(LEASE)).ok()?).ok()
 }
 impl Network {
-    pub(crate) fn start(&self, spec: &NetSpec) -> Result<NetDevice> {
+    pub(crate) fn start(&self, spec: &NetSpec) -> Result<NetworkDeviceSpec> {
         crate::config::validate_bridge_config(&spec.host_config)?;
         super::validate_host_config(&spec.host_config)?;
         let host = &spec.host_config;
@@ -118,7 +118,7 @@ impl Network {
         self.stop(spec)?;
         let key = spec.machine_dir.to_string_lossy().into_owned();
         let settings = settings(spec)?;
-        Ok(NetDevice {
+        Ok(NetworkDeviceSpec {
             key,
             settings,
             mac: machine_mac(&spec.machine_id),

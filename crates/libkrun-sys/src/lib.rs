@@ -157,7 +157,7 @@ pub struct Share {
 
 /// A virtio-net device attached to an already configured Unix datagram socket.
 #[derive(Debug)]
-pub struct NetDevice {
+pub struct NetworkDevice {
     pub socket: std::os::fd::OwnedFd,
     pub mac: [u8; 6],
 }
@@ -180,7 +180,7 @@ pub struct BootConfig {
     /// Extra virtio-fs shares (the root directory is separate).
     pub shares: Vec<Share>,
     /// virtio-net devices (`eth0`, ...); without any, libkrun uses TSI.
-    pub nets: Vec<NetDevice>,
+    pub network_devices: Vec<NetworkDevice>,
     pub cpus: u8,
     pub memory_mib: u32,
 }
@@ -196,7 +196,7 @@ impl BootConfig {
             vsock_ports: Vec::new(),
             disks: Vec::new(),
             shares: Vec::new(),
-            nets: Vec::new(),
+            network_devices: Vec::new(),
             cpus: 1,
             memory_mib: 512,
         }
@@ -291,7 +291,7 @@ pub fn boot(config: BootConfig) -> Result<std::convert::Infallible, Error> {
                 ffi::krun_add_virtiofs4(ctx, tag.as_ptr(), dir.as_ptr(), 0, s.read_only, semantics),
             )?;
         }
-        for n in config.nets {
+        for n in config.network_devices {
             use std::os::fd::{AsRawFd, IntoRawFd};
             check(
                 "krun_add_net_unixgram",

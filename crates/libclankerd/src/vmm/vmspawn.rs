@@ -82,7 +82,7 @@ impl Vmm for VmspawnVmm {
             populate: false,
             volume_disks: spec.volume_disks.clone(),
             shares: spec.shares.clone(),
-            net: spec.net.clone(),
+            network_device: spec.network_device.clone(),
         };
         let spec_file = spec.machine_dir.join(SPEC_FILE);
         fs::write(&spec_file, serde_json::to_vec_pretty(&spawn_spec)?)?;

@@ -23,20 +23,27 @@ impl Vmm for Recording {
             config["probe_endpoints"] = endpoints.clone();
             spec.workload.network = Some(serde_json::from_value(config).unwrap());
         }
-        if let Some(net) = &spec.net {
-            assert!(!self.service.entries.lock().unwrap().contains_key(&net.key));
+        if let Some(device) = &spec.network_device {
+            assert!(
+                !self
+                    .service
+                    .entries
+                    .lock()
+                    .unwrap()
+                    .contains_key(&device.key)
+            );
             use libclankerd::net::NetworkService;
             let response = self
                 .service
                 .request(&clankerd_network_ipc::Request::Create {
-                    key: net.key.clone(),
-                    settings: net.settings.clone(),
+                    key: device.key.clone(),
+                    settings: device.settings.clone(),
                 })
                 .map_err(|e| libclankerd::Error::unavailable(e.to_string()))?;
-            if response.ipv6_prefix != net.settings.ipv6_prefix {
+            if response.ipv6_prefix != device.settings.ipv6_prefix {
                 self.service
                     .request(&clankerd_network_ipc::Request::Stop {
-                        key: net.key.clone(),
+                        key: device.key.clone(),
                         generation: response.generation.unwrap(),
                     })
                     .unwrap();
@@ -45,7 +52,7 @@ impl Vmm for Recording {
             std::fs::write(
                 spec.machine_dir.join("net-lease.json"),
                 serde_json::to_vec(&serde_json::json!({
-                    "machine_dir": net.key, "generation": response.generation.unwrap()
+                    "machine_dir": device.key, "generation": response.generation.unwrap()
                 }))
                 .unwrap(),
             )
@@ -103,10 +110,10 @@ fn interfaces_follow_machine_lifetime_and_not_workload_lifetime() {
     let a = create(&rig.engine, "a", "sleep 0.2");
     let b = long_running(&rig.engine, "b");
     a.start().unwrap();
-    let first = rig.last_spec().net.unwrap();
+    let first = rig.last_spec().network_device.unwrap();
 
     b.start().unwrap();
-    let second = rig.last_spec().net.unwrap();
+    let second = rig.last_spec().network_device.unwrap();
 
     assert_ne!(first.key, second.key);
     assert_eq!(rig.service.count(), 2);
@@ -118,7 +125,7 @@ fn interfaces_follow_machine_lifetime_and_not_workload_lifetime() {
     b.kill(libc::SIGKILL).unwrap();
     assert_eq!(rig.service.count(), 0);
     b.start().unwrap();
-    let restarted = rig.last_spec().net.unwrap();
+    let restarted = rig.last_spec().network_device.unwrap();
     assert_eq!(restarted.key, second.key);
     assert_eq!(restarted.mac, second.mac);
 
@@ -266,7 +273,7 @@ fn without_networking_machines_boot_without_a_nic() {
     m.start().unwrap();
     common::finish_workload_and_stop(&m).unwrap();
     let spec = vmm.specs.lock().unwrap()[0].clone();
-    assert!(spec.net.is_none());
+    assert!(spec.network_device.is_none());
     assert!(spec.workload.network.is_none());
 }
 
@@ -276,7 +283,7 @@ fn network_identity_is_unique_and_survives_restart() {
     let first = long_running(&rig.engine, "identity-one");
     let second = long_running(&rig.engine, "identity-two");
     first.start().unwrap();
-    let initial = rig.last_spec().net.unwrap().mac;
+    let initial = rig.last_spec().network_device.unwrap().mac;
     let persisted = serde_json::to_value(first.inspect().unwrap()).unwrap();
     assert_eq!(
         persisted["host_config"]["network_attachment_mode"],
@@ -284,10 +291,10 @@ fn network_identity_is_unique_and_survives_restart() {
     );
     first.stop(Duration::from_secs(10)).unwrap();
     first.start().unwrap();
-    assert_eq!(rig.last_spec().net.unwrap().mac, initial);
+    assert_eq!(rig.last_spec().network_device.unwrap().mac, initial);
     first.stop(Duration::from_secs(10)).unwrap();
     second.start().unwrap();
-    assert_ne!(rig.last_spec().net.unwrap().mac, initial);
+    assert_ne!(rig.last_spec().network_device.unwrap().mac, initial);
     second.stop(Duration::from_secs(10)).unwrap();
 }
 
@@ -462,7 +469,7 @@ fn failed_cleanup_is_reported_and_retains_identity_until_successful_stop() {
     let rig = rig();
     let m = long_running(&rig.engine, "cleanup-failure");
     m.start().unwrap();
-    let key = rig.last_spec().net.unwrap().key;
+    let key = rig.last_spec().network_device.unwrap().key;
     let lease = std::path::Path::new(&key).join("net-lease.json");
     let saved = std::fs::read(&lease).unwrap();
     *rig.service.failure.lock().unwrap() =

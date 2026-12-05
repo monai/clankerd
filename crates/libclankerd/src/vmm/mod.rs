@@ -50,7 +50,7 @@ pub struct BootSpec {
     pub shares: Vec<Share>,
     /// The machine's native network attachment. The VM runner acquires its
     /// packet descriptor from the helper before booting libkrun.
-    pub net: Option<clankerd_proto::spawn::NetDevice>,
+    pub network_device: Option<clankerd_proto::spawn::NetworkDeviceSpec>,
 }
 
 /// A booted machine. The VMM process must outlive the library process.

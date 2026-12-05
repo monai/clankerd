@@ -100,7 +100,7 @@ impl DiskPopulator for VmspawnPopulator {
             populate: true,
             volume_disks: Vec::new(),
             shares: Vec::new(),
-            net: None,
+            network_device: None,
         };
         let spec_file = work.path().join(SPEC_FILE);
         fs::write(&spec_file, serde_json::to_vec_pretty(&spec)?)?;
