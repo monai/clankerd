@@ -57,23 +57,41 @@ fn the_guest_can_only_reach_targets_the_host_exposed() {
         .root()
         .join("run")
         .join(format!("{}.host", &m.id()[..12]));
-    let mut conn = std::os::unix::net::UnixStream::connect(host_socket).unwrap();
-    varlink::write(
-        &mut conn,
-        &Call {
-            method: METHOD_HOST_CONNECT.into(),
-            parameters: serde_json::to_value(Connect {
+    for (method, parameters, error) in [
+        (
+            "io.clankerd.Host.Unknown",
+            serde_json::json!({}),
+            varlink::ERROR_METHOD_NOT_FOUND,
+        ),
+        (
+            METHOD_HOST_CONNECT,
+            serde_json::json!({}),
+            varlink::ERROR_INVALID_PARAMETER,
+        ),
+        (
+            METHOD_HOST_CONNECT,
+            serde_json::to_value(Connect {
                 target: Target::Unix { path: secret },
             })
             .unwrap(),
-            more: false,
-            upgrade: true,
-        },
-    )
-    .unwrap();
-    let reply: Reply = varlink::read(&mut std::io::BufReader::new(conn))
-        .unwrap()
+            "io.clankerd.NotAllowed",
+        ),
+    ] {
+        let mut conn = std::os::unix::net::UnixStream::connect(&host_socket).unwrap();
+        varlink::write(
+            &mut conn,
+            &Call {
+                method: method.into(),
+                parameters,
+                more: false,
+                upgrade: true,
+            },
+        )
         .unwrap();
-    assert_eq!(reply.error.as_deref(), Some("io.clankerd.NotAllowed"));
+        let reply: Reply = varlink::read(&mut std::io::BufReader::new(conn))
+            .unwrap()
+            .unwrap();
+        assert_eq!(reply.error.as_deref(), Some(error));
+    }
     m.remove(true).unwrap();
 }

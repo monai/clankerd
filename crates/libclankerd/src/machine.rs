@@ -834,7 +834,7 @@ fn wait_ready(
     };
     loop {
         if let Ok(mut stream) = EventStream::connect(socket) {
-            match stream.next(Some(deadline)) {
+            match stream.next(Some(deadline))? {
                 Next::Event(Event::Ready) => return Ok(Ready::Stream(stream)),
                 Next::Event(Event::Exited { exit_code }) => return Ok(Ready::Exited(exit_code)),
                 Next::TimedOut => return Err(timed_out()),
@@ -860,9 +860,13 @@ fn spawn_monitor(inner: Arc<Inner>, id: String, ready: Ready, run_pid: Option<u3
             Ready::Exited(code) => Some(code),
             Ready::Stream(mut stream) => loop {
                 match stream.next(None) {
-                    Next::Event(Event::Exited { exit_code }) => break Some(exit_code),
-                    Next::Event(Event::Ready) => {}
-                    Next::Closed | Next::TimedOut => break read_exit_file(&exit_file),
+                    Ok(Next::Event(Event::Exited { exit_code })) => break Some(exit_code),
+                    Ok(Next::Event(Event::Ready)) => {}
+                    Ok(Next::Closed | Next::TimedOut) => break read_exit_file(&exit_file),
+                    Err(error) => {
+                        eprintln!("clankerd: reading machine {id} events: {error}");
+                        break read_exit_file(&exit_file);
+                    }
                 }
             },
         };
@@ -1043,7 +1047,7 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
     }
     let deadline = Instant::now() + Duration::from_secs(5);
     if let Ok(mut stream) = EventStream::connect(&inner.socket_path(id))
-        && let Next::Event(Event::Ready) = stream.next(Some(deadline))
+        && let Ok(Next::Event(Event::Ready)) = stream.next(Some(deadline))
     {
         if let Ok((record, _)) = inner.store.load(id) {
             let _ = start_tunnels(inner, id, &record.host_config, Tunnels::Reattach);

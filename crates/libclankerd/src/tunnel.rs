@@ -111,11 +111,6 @@ fn serve_guest(conn: UnixStream, allowed: Allowed) {
     let Ok(Some(call)) = varlink::read::<Call, _>(&mut input) else {
         return;
     };
-    let target = (call.method == METHOD_HOST_CONNECT)
-        .then(|| serde_json::from_value::<Connect>(call.parameters).ok())
-        .flatten()
-        .map(|c| c.target)
-        .filter(|t| allowed.lock().unwrap().contains(t));
     let fail = |out: &mut UnixStream, error: &str| {
         let _ = varlink::write(
             out,
@@ -126,9 +121,15 @@ fn serve_guest(conn: UnixStream, allowed: Allowed) {
             },
         );
     };
-    let Some(target) = target else {
-        return fail(&mut out, ERROR_NOT_ALLOWED);
+    if call.method != METHOD_HOST_CONNECT {
+        return fail(&mut out, varlink::ERROR_METHOD_NOT_FOUND);
+    }
+    let Ok(Connect { target }) = serde_json::from_value(call.parameters) else {
+        return fail(&mut out, varlink::ERROR_INVALID_PARAMETER);
     };
+    if !allowed.lock().unwrap().contains(&target) {
+        return fail(&mut out, ERROR_NOT_ALLOWED);
+    }
     let ok = Reply {
         parameters: serde_json::json!({}),
         continues: false,
@@ -139,33 +140,6 @@ fn serve_guest(conn: UnixStream, allowed: Allowed) {
             Ok(sock) if varlink::write(&mut out, &ok).is_ok() => pump(input, out, sock),
             _ => fail(&mut out, clankerd_proto::tunnel::ERROR_CONNECT_FAILED),
         },
-    }
-}
-
-/// Plain varlink call on the guest's endpoint; returns the reply parameters.
-fn guest_call(socket: &Path, method: &str, parameters: Value) -> Result<Value> {
-    let mut conn = UnixStream::connect(socket)
-        .map_err(|e| Error::unavailable(format!("guest is unreachable: {e}")))?;
-    let io = |e: std::io::Error| Error::unavailable(format!("guest call failed: {e}"));
-    varlink::write(
-        &mut conn,
-        &Call {
-            method: method.into(),
-            parameters,
-            more: false,
-            upgrade: false,
-        },
-    )
-    .map_err(io)?;
-    let reply = varlink::read::<Reply, _>(&mut BufReader::new(conn))
-        .map_err(io)?
-        .ok_or_else(|| Error::unavailable("guest closed the connection"))?;
-    match reply.error {
-        None => Ok(reply.parameters),
-        Some(e) => {
-            let detail = reply.parameters["message"].as_str().unwrap_or_default();
-            Err(Error::unavailable(format!("{e}: {detail}")))
-        }
     }
 }
 
@@ -192,10 +166,11 @@ impl Drop for GuestBinding {
             let _ = crate::forwarding::call(socket, "Remove", serde_json::json!({"id": self.id}));
             return;
         }
-        let _ = guest_call(
+        let _ = crate::guest::call(
             &self.guest_socket,
             METHOD_UNLISTEN,
-            serde_json::to_value(Unlisten { id: self.id }).unwrap(),
+            &Unlisten { id: self.id },
+            None,
         );
         revoke(&self.allowed, &self.connect);
     }
@@ -277,14 +252,14 @@ impl MachineTunnels {
             });
         }
         self.allowed.lock().unwrap().push(connect.clone());
-        let reply = guest_call(
+        let reply = crate::guest::call(
             &self.guest_socket,
             METHOD_LISTEN,
-            serde_json::to_value(Listen {
+            &Listen {
                 bind,
                 connect: connect.clone(),
-            })
-            .unwrap(),
+            },
+            None,
         );
         match reply.and_then(|v| {
             serde_json::from_value::<Listening>(v).map_err(|e| Error::system(e.to_string()))

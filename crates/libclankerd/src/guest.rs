@@ -24,7 +24,6 @@ pub(crate) struct EventStream {
 
 pub(crate) enum Next {
     Event(Event),
-    /// The guest closed the stream (or sent garbage).
     Closed,
     TimedOut,
 }
@@ -47,34 +46,25 @@ impl EventStream {
         })
     }
 
-    /// Next event, waiting until `deadline` (forever when `None`).
-    pub fn next(&mut self, deadline: Option<Instant>) -> Next {
-        let timeout = match deadline {
-            None => None,
-            Some(d) => match d.checked_duration_since(Instant::now()) {
-                Some(left) if !left.is_zero() => Some(left),
-                _ => return Next::TimedOut,
-            },
-        };
-        if self.reader.get_ref().set_read_timeout(timeout).is_err() {
-            return Next::Closed;
+    pub fn next(&mut self, deadline: Option<Instant>) -> Result<Next> {
+        let timeout = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+        if timeout == Some(std::time::Duration::ZERO) {
+            return Ok(Next::TimedOut);
         }
+        self.reader.get_ref().set_read_timeout(timeout)?;
         match varlink::read::<Reply, _>(&mut self.reader) {
-            Ok(Some(reply)) if reply.error.is_none() => {
-                match serde_json::from_value(reply.parameters) {
-                    Ok(event) => Next::Event(event),
-                    Err(_) => Next::Closed,
-                }
-            }
-            Err(e)
+            Ok(Some(reply)) => Ok(Next::Event(serde_json::from_value(reply_result(reply)?)?)),
+            Ok(None) => Ok(Next::Closed),
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => Ok(Next::Closed),
+            Err(error)
                 if matches!(
-                    e.kind(),
+                    error.kind(),
                     std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
                 ) =>
             {
-                Next::TimedOut
+                Ok(Next::TimedOut)
             }
-            _ => Next::Closed,
+            Err(error) => Err(error.into()),
         }
     }
 }
@@ -138,21 +128,36 @@ fn exchange<S: Read + Write>(
     let mut reader = BufReader::new(conn);
     let reply: Reply = varlink::read(&mut reader)?
         .ok_or_else(|| Error::unavailable("the guest closed the connection"))?;
-    match reply.error.as_deref() {
-        None => Ok((reply.parameters, reader)),
-        Some(name) => {
-            let message = reply.parameters["message"]
-                .as_str()
-                .unwrap_or(name)
-                .to_owned();
-            Err(match name {
-                ERROR_NO_SUCH_EXEC => Error::not_found(message),
-                ERROR_INVALID_PARAMETER | varlink::ERROR_INVALID_PARAMETER => {
-                    Error::invalid_parameter(message)
-                }
-                ERROR_CONFLICT => Error::conflict(message),
-                _ => Error::system(format!("{name}: {message}")),
-            })
+    Ok((reply_result(reply)?, reader))
+}
+
+pub(crate) fn reply_result(reply: Reply) -> Result<Value> {
+    use crate::ErrorKind;
+    use clankerd_proto::tunnel::{ERROR_NO_SUCH_LISTENER, ERROR_NOT_ALLOWED};
+
+    let Some(name) = reply.error else {
+        return Ok(reply.parameters);
+    };
+    let kind = match name.as_str() {
+        varlink::ERROR_METHOD_NOT_FOUND
+        | varlink::ERROR_INVALID_PARAMETER
+        | ERROR_INVALID_PARAMETER
+        | "io.clankerd.Forwarding.InvalidParameter" => ErrorKind::InvalidParameter,
+        ERROR_NO_SUCH_EXEC | ERROR_NO_SUCH_LISTENER | "io.clankerd.Forwarding.NotFound" => {
+            ErrorKind::NotFound
         }
-    }
+        ERROR_CONFLICT | ERROR_NOT_ALLOWED | "io.clankerd.Forwarding.Conflict" => {
+            ErrorKind::Conflict
+        }
+        "io.clankerd.Forwarding.Unavailable" => ErrorKind::Unavailable,
+        _ => ErrorKind::System,
+    };
+    let message = match reply.parameters["message"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+    {
+        Some(detail) => format!("{name}: {detail}"),
+        None => name,
+    };
+    Err(Error::new(kind, message))
 }

@@ -8,8 +8,6 @@ use std::{
     os::fd::{AsFd, BorrowedFd},
 };
 
-const WIRE_VERSION: u64 = 1;
-
 pub struct Connection(Object);
 unsafe impl Send for Connection {}
 impl Connection {
@@ -45,9 +43,7 @@ unsafe fn write_message<T: Serialize + ?Sized>(
     body: &T,
     packet: Option<BorrowedFd<'_>>,
 ) -> Result<(), codec::Error> {
-    let version = codec::to_object(&WIRE_VERSION)?;
     let body = codec::to_object(body)?;
-    unsafe { message.set(c"version", &version) }?;
     unsafe { message.set(c"body", &body) }?;
     if let Some(packet) = packet {
         unsafe { message.attach_fd(c"packet_fd", packet) }?;
@@ -60,16 +56,6 @@ fn read_message<T: DeserializeOwned>(message: Ref<'_>) -> io::Result<T> {
             io::ErrorKind::ConnectionAborted,
             "network daemon unavailable; install-network-helper first; restart VMs after daemon failure",
         ));
-    }
-    let version = message
-        .get(c"version")?
-        .ok_or_else(|| codec::Error("missing network IPC version".into()))?;
-    version.require(
-        &raw const ffi::_xpc_type_uint64,
-        "protocol version (uint64)",
-    )?;
-    if unsafe { ffi::xpc_uint64_get_value(version.as_raw()) } != WIRE_VERSION {
-        return Err(codec::Error("unsupported network IPC version".into()).into());
     }
     let body = message
         .get(c"body")?
@@ -99,7 +85,7 @@ extern "C" fn request(
     let message = unsafe { Ref::from_raw(message) }.expect("libXPC supplied a null request");
     let reply = unsafe { Ref::from_raw(reply) }.expect("libXPC supplied a null reply");
     let outcome = read_message::<Request>(message)
-        .map_err(|e| e.to_string())
+        .map_err(|error| format!("invalid network IPC request: {error}"))
         .and_then(|request| {
             (server.request)(
                 request,
@@ -160,7 +146,11 @@ mod tests {
         let server = service(|_, _| panic!("malformed request reached domain handler"));
         let reply = dispatch(&Object::dictionary().unwrap(), &server);
         let result: Result<Response, String> = read_message(reply.borrow()).unwrap();
-        assert!(result.unwrap_err().contains("version"));
+        assert!(
+            result
+                .unwrap_err()
+                .starts_with("invalid network IPC request:")
+        );
     }
 
     #[test]
@@ -174,18 +164,5 @@ mod tests {
         let reply = dispatch(&message, &server);
         let result: Result<Response, String> = read_message(reply.borrow()).unwrap();
         assert_eq!(result.unwrap_err(), "network is already attached");
-    }
-
-    #[test]
-    fn incompatible_versions_are_rejected_before_dispatch() {
-        let mut message = Object::dictionary().unwrap();
-        unsafe { write_message(message.borrow(), &Request::List {}, None) }.unwrap();
-        message
-            .set(c"version", codec::to_object(&(WIRE_VERSION + 1)).unwrap())
-            .unwrap();
-        let server = service(|_, _| panic!("incompatible request reached domain handler"));
-        let reply = dispatch(&message, &server);
-        let result: Result<Response, String> = read_message(reply.borrow()).unwrap();
-        assert!(result.unwrap_err().contains("unsupported"));
     }
 }

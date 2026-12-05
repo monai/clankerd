@@ -17,17 +17,13 @@ use serde_json::{Value, json};
 
 use crate::guest::{EventStream, Next};
 use crate::tunnel::{Acceptor, GuestBinding, MachineTunnels, validate_host_config};
-use crate::{Error, ErrorKind, HostConfig, Result};
-
-enum Binding {
-    Guest(GuestBinding),
-}
+use crate::{Error, HostConfig, Result};
 
 struct ForwardingState {
     tunnels: Arc<MachineTunnels>,
-    bindings: Mutex<HashMap<u64, Binding>>,
+    bindings: Mutex<HashMap<u64, GuestBinding>>,
     next_binding_id: AtomicU64,
-    init_result: Mutex<Option<std::result::Result<(), String>>>,
+    init_result: Mutex<Option<Result<()>>>,
 }
 
 /// Kept alive by clankerd-vmspawn for the entire VM lifetime.
@@ -69,20 +65,20 @@ impl ForwardingServer {
         std::thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(120);
             let result = loop {
-                if let Ok(mut stream) = EventStream::connect(&guest_socket)
-                    && matches!(
-                        stream.next(Some(Instant::now() + Duration::from_millis(250))),
-                        Next::Event(Event::Ready)
-                    )
-                {
-                    drop(stream);
-                    break initialization
-                        .tunnels
-                        .listen_configured(&host_config)
-                        .map_err(|e| e.to_string());
+                if let Ok(mut stream) = EventStream::connect(&guest_socket) {
+                    match stream.next(Some(Instant::now() + Duration::from_millis(250))) {
+                        Ok(Next::Event(Event::Ready)) => {
+                            drop(stream);
+                            break initialization.tunnels.listen_configured(&host_config);
+                        }
+                        Err(error) => break Err(error),
+                        _ => {}
+                    }
                 }
                 if Instant::now() >= deadline {
-                    break Err("guest did not become ready for forwarding".to_owned());
+                    break Err(Error::unavailable(
+                        "guest did not become ready for forwarding",
+                    ));
                 }
                 std::thread::sleep(Duration::from_millis(20));
             };
@@ -124,16 +120,28 @@ fn serve(mut connection: UnixStream, state: &ForwardingState) {
             continues: false,
             error: None,
         },
-        Err(error) => Reply {
-            parameters: json!({"message": error.message()}),
+        Err((name, message)) => Reply {
+            parameters: json!({"message": message}),
             continues: false,
-            error: Some(format!("io.clankerd.Forwarding.{:?}", error.kind())),
+            error: Some(name),
         },
     };
     let _ = varlink::write(&mut connection, &reply);
 }
 
-fn dispatch(request: Call, state: &ForwardingState) -> Result<Value> {
+fn dispatch(
+    request: Call,
+    state: &ForwardingState,
+) -> std::result::Result<Value, (String, String)> {
+    let invalid =
+        |error: serde_json::Error| (varlink::ERROR_INVALID_PARAMETER.into(), error.to_string());
+    let rejected = |error: Error| {
+        (
+            format!("io.clankerd.Forwarding.{:?}", error.kind()),
+            error.message().to_owned(),
+        )
+    };
+
     match request
         .method
         .strip_prefix("io.clankerd.Forwarding.")
@@ -142,36 +150,33 @@ fn dispatch(request: Call, state: &ForwardingState) -> Result<Value> {
         "Ready" => match &*state.init_result.lock().unwrap() {
             None => Ok(json!(false)),
             Some(Ok(())) => Ok(json!(true)),
-            Some(Err(message)) => Err(Error::unavailable(message.clone())),
+            Some(Err(error)) => Err(rejected(error.clone())),
         },
         "Listen" => {
-            let listen: Listen = serde_json::from_value(request.parameters)?;
-            let binding = match (listen.bind, listen.connect) {
-                (Target::Unix { path: guest }, Target::Unix { path: host })
-                    if guest.is_absolute() && host.is_absolute() =>
-                {
-                    state.tunnels.bind_socket(&guest, &host)?
-                }
-                _ => return Err(Error::invalid_parameter("invalid forwarding listener")),
-            };
+            let listen: Listen = serde_json::from_value(request.parameters).map_err(invalid)?;
+            let Target::Unix { path: guest } = listen.bind;
+            let Target::Unix { path: host } = listen.connect;
+            if !guest.is_absolute() || !host.is_absolute() {
+                return Err(rejected(Error::invalid_parameter(
+                    "invalid forwarding listener",
+                )));
+            }
+            let binding = state.tunnels.bind_socket(&guest, &host).map_err(rejected)?;
             let id = state.next_binding_id.fetch_add(1, Ordering::Relaxed);
-            state
-                .bindings
-                .lock()
-                .unwrap()
-                .insert(id, Binding::Guest(binding));
+            state.bindings.lock().unwrap().insert(id, binding);
             Ok(json!(id))
         }
         "Remove" => {
-            let id: u64 = serde_json::from_value(request.parameters["id"].clone())?;
+            let id: u64 =
+                serde_json::from_value(request.parameters["id"].clone()).map_err(invalid)?;
             let binding = state.bindings.lock().unwrap().remove(&id);
-            match binding {
-                Some(Binding::Guest(binding)) => drop(binding),
-                None => {}
-            }
+            drop(binding);
             Ok(json!({}))
         }
-        _ => Err(Error::invalid_parameter("unknown forwarding method")),
+        _ => Err((
+            varlink::ERROR_METHOD_NOT_FOUND.into(),
+            "unknown forwarding method".into(),
+        )),
     }
 }
 
@@ -191,20 +196,7 @@ pub(crate) fn call(socket: &Path, method: &str, parameters: Value) -> Result<Val
     )?;
     let reply: Reply = varlink::read(&mut BufReader::new(connection))?
         .ok_or_else(|| Error::unavailable("forwarding helper closed the connection"))?;
-    if let Some(error) = reply.error {
-        let kind = match error.rsplit('.').next() {
-            Some("Conflict") => ErrorKind::Conflict,
-            Some("InvalidParameter") => ErrorKind::InvalidParameter,
-            Some("NotFound") => ErrorKind::NotFound,
-            Some("System") => ErrorKind::System,
-            _ => ErrorKind::Unavailable,
-        };
-        return Err(Error::new(
-            kind,
-            reply.parameters["message"].as_str().unwrap_or_default(),
-        ));
-    }
-    Ok(reply.parameters)
+    crate::guest::reply_result(reply)
 }
 
 pub(crate) fn wait_ready(socket: &Path) -> Result<()> {

@@ -168,7 +168,7 @@ fn wait_ready(socket: &Path, child: &mut Child, log: &Path) -> Result<()> {
             && matches!(
                 stream.next(Some(
                     deadline.min(Instant::now() + Duration::from_millis(500))
-                )),
+                ))?,
                 Next::Event(clankerd_proto::guest::Event::Ready)
             )
         {

@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clankerd_proto::rootdisk::{
-    ERROR_FAILED, METHOD_FINISH_POPULATION, METHOD_POPULATE_DISK, PopulateDisk, write_tar_stream,
+    METHOD_FINISH_POPULATION, METHOD_POPULATE_DISK, PopulateDisk, write_tar_stream,
 };
 use clankerd_proto::varlink::{self, Call, Reply};
 
@@ -127,34 +127,19 @@ pub(crate) fn populate_over(
     }
     let reply: Reply = varlink::read(&mut BufReader::new(conn))?
         .ok_or_else(|| Error::unavailable("guestd closed the connection without replying"))?;
-    match reply.error.as_deref() {
-        None => {
-            stream_result?;
-            let mut acknowledgment = UnixStream::connect(socket)?;
-            varlink::write(
-                &mut acknowledgment,
-                &Call {
-                    method: METHOD_FINISH_POPULATION.into(),
-                    parameters: serde_json::json!({}),
-                    more: false,
-                    upgrade: false,
-                },
-            )?;
-            Ok(())
-        }
-        Some(name) => {
-            let message = reply.parameters["message"]
-                .as_str()
-                .unwrap_or("")
-                .to_owned();
-            let text = format!("populating the root disk: {name}: {message}");
-            Err(if name == ERROR_FAILED {
-                Error::system(text)
-            } else {
-                Error::invalid_parameter(text)
-            })
-        }
-    }
+    crate::guest::reply_result(reply)?;
+    stream_result?;
+    let mut acknowledgment = UnixStream::connect(socket)?;
+    varlink::write(
+        &mut acknowledgment,
+        &Call {
+            method: METHOD_FINISH_POPULATION.into(),
+            parameters: serde_json::json!({}),
+            more: false,
+            upgrade: false,
+        },
+    )?;
+    Ok(())
 }
 
 /// Root disk size for a merged tar of `tar_len` bytes: room for the contents,

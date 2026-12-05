@@ -467,8 +467,9 @@ fn startup_acknowledgment_failure_leaves_a_terminal_retryable_machine() {
 }
 
 #[test]
-fn forwarding_control_accepts_requests_after_connection_establishment() {
+fn forwarding_control_handles_delayed_requests_and_classifies_errors() {
     use clankerd_proto::varlink::{self, Call, Reply};
+    use serde_json::json;
     use std::io::Write;
     use std::os::unix::net::UnixStream;
     let env = Env::new();
@@ -501,6 +502,43 @@ fn forwarding_control_accepts_requests_after_connection_establishment() {
         assert_eq!(reply.error, None);
         assert_eq!(reply.parameters, serde_json::json!(true));
     }
+    for (method, parameters, error) in [
+        ("Unknown", json!({}), varlink::ERROR_METHOD_NOT_FOUND),
+        ("Listen", json!({}), varlink::ERROR_INVALID_PARAMETER),
+        (
+            "Remove",
+            json!({"id": "abc"}),
+            varlink::ERROR_INVALID_PARAMETER,
+        ),
+        (
+            "Listen",
+            json!({
+                "bind": {"kind": "unix", "path": "relative.sock"},
+                "connect": {"kind": "unix", "path": "/host.sock"}
+            }),
+            "io.clankerd.Forwarding.InvalidParameter",
+        ),
+    ] {
+        let mut connection = UnixStream::connect(socket).unwrap();
+        connection
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        varlink::write(
+            &mut connection,
+            &Call {
+                method: format!("io.clankerd.Forwarding.{method}"),
+                parameters,
+                more: false,
+                upgrade: false,
+            },
+        )
+        .unwrap();
+        let reply: Reply = varlink::read(&mut std::io::BufReader::new(connection))
+            .unwrap()
+            .unwrap();
+        assert_eq!(reply.error.as_deref(), Some(error), "{method}");
+    }
+
     machine.stop(Duration::from_secs(10)).unwrap();
 }
 
