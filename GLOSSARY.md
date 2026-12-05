@@ -30,8 +30,14 @@ The operating system and software running inside a machine.
 ### Networking
 
 **Virtual network**:
-A group of machines attached to the same virtual network subnet.
+A named network with a mode and subnet. It can exist before any machine joins.
 _Avoid_: Group or domain as the name of the network object; subnet when referring to membership.
+
+**Virtual network mode**:
+The mode of a virtual network. It is either shared or host-only.
+
+**Network attachment mode**:
+The mode of a machine's network connection. It is shared or host-only when the machine joins a virtual network, and bridged when it connects through a selected physical host interface.
 
 **Network membership**:
 The relationship between a machine and the virtual network it joins.
