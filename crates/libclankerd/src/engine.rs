@@ -341,7 +341,7 @@ impl Engine {
             None
         };
 
-        let networks = crate::networks::Networks::lock(&self.inner.store)?;
+        let networks = crate::networks::VirtualNetworkStore::lock(&self.inner.store)?;
         let new_volumes;
         {
             let _g = self.inner.lock();

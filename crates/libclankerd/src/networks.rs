@@ -8,11 +8,11 @@ use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum NetworkKind {
+pub enum VirtualNetworkMode {
     Shared,
     HostOnly,
 }
-impl std::str::FromStr for NetworkKind {
+impl std::str::FromStr for VirtualNetworkMode {
     type Err = String;
     fn from_str(text: &str) -> std::result::Result<Self, String> {
         match text {
@@ -22,7 +22,7 @@ impl std::str::FromStr for NetworkKind {
         }
     }
 }
-impl NetworkKind {
+impl VirtualNetworkMode {
     fn mode(self) -> NetworkMode {
         match self {
             Self::Shared => NetworkMode::Shared,
@@ -34,7 +34,7 @@ impl NetworkKind {
 pub struct VirtualNetwork {
     pub id: String,
     pub name: String,
-    pub mode: NetworkKind,
+    pub mode: VirtualNetworkMode,
     pub subnet: Ipv4Subnet,
     pub ipv6_prefix: Option<std::net::Ipv6Addr>,
     pub created: SystemTime,
@@ -43,12 +43,12 @@ pub struct VirtualNetwork {
 impl VirtualNetwork {
     fn validate(&self) -> Result<()> {
         match (self.mode, self.ipv6_prefix) {
-            (NetworkKind::Shared, Some(prefix))
+            (VirtualNetworkMode::Shared, Some(prefix))
                 if prefix.octets()[0] == 0xfd && u128::from(prefix) & u128::from(u64::MAX) == 0 =>
             {
                 Ok(())
             }
-            (NetworkKind::HostOnly, None) => Ok(()),
+            (VirtualNetworkMode::HostOnly, None) => Ok(()),
             _ => Err(Error::invalid_parameter(
                 "network mode requires a persisted shared ULA /64 or no host-only prefix",
             )),
@@ -66,12 +66,12 @@ impl VirtualNetwork {
     }
 }
 
-pub(crate) struct Networks<'a> {
+pub(crate) struct VirtualNetworkStore<'a> {
     store: &'a Store,
     root: PathBuf,
     _lock: LifecycleLock,
 }
-impl<'a> Networks<'a> {
+impl<'a> VirtualNetworkStore<'a> {
     pub(crate) fn lock(store: &'a Store) -> Result<Self> {
         let root = store.networks_dir();
         fs::create_dir_all(&root)?;
@@ -141,7 +141,7 @@ impl<'a> Networks<'a> {
     fn create(
         &self,
         name: &str,
-        mode: NetworkKind,
+        mode: VirtualNetworkMode,
         subnet: Option<Ipv4Subnet>,
     ) -> Result<VirtualNetwork> {
         let path = self.path(name)?;
@@ -171,7 +171,7 @@ impl<'a> Networks<'a> {
                 .ok_or_else(|| Error::unavailable("no free automatic virtual network subnet"))?,
         };
         let id = crate::generated_id::generate()?;
-        let ipv6_prefix = if mode == NetworkKind::Shared {
+        let ipv6_prefix = if mode == VirtualNetworkMode::Shared {
             let entropy = u64::from_str_radix(&id[..14], 16)
                 .map_err(|_| Error::unavailable("invalid network identity entropy"))?;
             let prefix = std::net::Ipv6Addr::from(u128::from((0xfd_u64 << 56) | entropy) << 64);
@@ -212,13 +212,13 @@ impl<'a> Networks<'a> {
             self.get(name)?
         } else {
             let kind = if host.network_mode == NetworkMode::HostOnly {
-                NetworkKind::HostOnly
+                VirtualNetworkMode::HostOnly
             } else {
-                NetworkKind::Shared
+                VirtualNetworkMode::Shared
             };
             let name = format!(
                 "{}-{}-{}",
-                if kind == NetworkKind::Shared {
+                if kind == VirtualNetworkMode::Shared {
                     "shared"
                 } else {
                     "host-only"
@@ -270,19 +270,19 @@ impl Engine {
     pub fn create_network(
         &self,
         name: &str,
-        mode: NetworkKind,
+        mode: VirtualNetworkMode,
         subnet: Option<Ipv4Subnet>,
     ) -> Result<VirtualNetwork> {
-        Networks::lock(&self.inner.store)?.create(name, mode, subnet)
+        VirtualNetworkStore::lock(&self.inner.store)?.create(name, mode, subnet)
     }
     pub fn networks(&self) -> Result<Vec<VirtualNetwork>> {
-        Networks::lock(&self.inner.store)?.list()
+        VirtualNetworkStore::lock(&self.inner.store)?.list()
     }
     pub fn inspect_network(&self, name: &str) -> Result<VirtualNetwork> {
-        Networks::lock(&self.inner.store)?.resolve(name)
+        VirtualNetworkStore::lock(&self.inner.store)?.resolve(name)
     }
     pub fn remove_network(&self, name: &str) -> Result<()> {
-        let networks = Networks::lock(&self.inner.store)?;
+        let networks = VirtualNetworkStore::lock(&self.inner.store)?;
         let network = networks.resolve(name)?;
         let name = network.name.as_str();
         for id in self.inner.store.ids()? {
@@ -305,10 +305,10 @@ mod tests {
 
     #[test]
     fn automatic_subnets_skip_reserved_ranges() {
-        for mode in [NetworkKind::Shared, NetworkKind::HostOnly] {
+        for mode in [VirtualNetworkMode::Shared, VirtualNetworkMode::HostOnly] {
             let dir = tempfile::tempdir().unwrap();
             let store = Store::open(dir.path()).unwrap();
-            let networks = Networks::lock(&store).unwrap();
+            let networks = VirtualNetworkStore::lock(&store).unwrap();
             for (name, subnet) in [
                 ("before-default", "192.168.64.0/19"),
                 ("before-default-2", "192.168.96.0/21"),
@@ -345,7 +345,7 @@ mod tests {
     fn default_membership_creates_the_documented_implicit_network() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
-        let networks = Networks::lock(&store).unwrap();
+        let networks = VirtualNetworkStore::lock(&store).unwrap();
         let mut host = HostConfig::default();
         networks.assign(&mut host).unwrap();
         assert_eq!(

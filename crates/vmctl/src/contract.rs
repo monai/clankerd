@@ -54,7 +54,7 @@ pub enum Command {
     Image(ImageCommand),
     /// Manage virtual networks.
     #[command(subcommand)]
-    Network(NetworkCommand),
+    Network(VirtualNetworkCommand),
     /// Manage named volumes.
     #[command(subcommand)]
     Volume(VolumeCommand),
@@ -137,7 +137,7 @@ pub enum MachineCommand {
 }
 
 #[derive(Subcommand)]
-pub enum NetworkCommand {
+pub enum VirtualNetworkCommand {
     /// List virtual networks.
     Ls,
     /// Create a virtual network owning its mode and subnet.
@@ -145,7 +145,7 @@ pub enum NetworkCommand {
         name: String,
         /// Virtual network mode: shared or host-only.
         #[arg(long, default_value = "shared", value_parser = mode_parser())]
-        mode: libclankerd::NetworkKind,
+        mode: libclankerd::VirtualNetworkMode,
         /// Aligned RFC1918 IPv4 CIDR; omitted: allocate an unused /24.
         #[arg(long)]
         subnet: Option<Ipv4Subnet>,
@@ -705,7 +705,7 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
         "identifiers":{"machine_create_run":"full machine identifier", "machine_existing_mutations":"supplied name or identifier", "image":"sha256 digest", "network_volume":"name"},
         "collections": {"env":"key-based library override", "mounts":"unique guest targets and named volume sources; multiple named volumes supported", "sockets":"unique guest endpoints", "update":"remove then add; omitted fields preserved; at least one change required", "removal":{"absent_target":"success", "duplicates":"idempotent", "eligibility":"existing stopped machine"}},
         "eligibility": {"update":"stopped", "reimage":"stopped", "exec":"running"},
-        "schemas": {"machine": schemars::schema_for!(results::MachineRecord), "machine_summary": schemars::schema_for!(results::MachineSummaryRecord), "image": schemars::schema_for!(results::ImageRecord), "network": schemars::schema_for!(results::NetworkRecord), "volume": schemars::schema_for!(results::VolumeRecord), "operation": schemars::schema_for!(results::Operation), "diagnostic": schemars::schema_for!(results::Diagnostic)}})
+        "schemas": {"machine": schemars::schema_for!(results::MachineRecord), "machine_summary": schemars::schema_for!(results::MachineSummaryRecord), "image": schemars::schema_for!(results::ImageRecord), "network": schemars::schema_for!(results::VirtualNetworkRecord), "volume": schemars::schema_for!(results::VolumeRecord), "operation": schemars::schema_for!(results::Operation), "diagnostic": schemars::schema_for!(results::Diagnostic)}})
 }
 
 fn binary_size(bytes: u64) -> String {
@@ -761,7 +761,7 @@ fn pull_parser() -> impl clap::builder::TypedValueParser<Value = PullPolicy> {
     clap::builder::PossibleValuesParser::new(["missing", "always", "never"])
         .map(|s| s.parse().expect("declared pull policy"))
 }
-fn mode_parser() -> impl clap::builder::TypedValueParser<Value = libclankerd::NetworkKind> {
+fn mode_parser() -> impl clap::builder::TypedValueParser<Value = libclankerd::VirtualNetworkMode> {
     use clap::builder::TypedValueParser;
     clap::builder::PossibleValuesParser::new(["shared", "host-only"])
         .map(|s| s.parse().expect("declared network kind"))
@@ -822,7 +822,7 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     if t == TypeId::of::<Ipv4Subnet>() {
         return json!({"type":"IPv4 CIDR", "constraints":"aligned RFC1918, prefix /8 through /30"});
     }
-    if t == TypeId::of::<libclankerd::NetworkKind>() {
+    if t == TypeId::of::<libclankerd::VirtualNetworkMode>() {
         return json!({"type":"network_kind"});
     }
     if t == TypeId::of::<PathBuf>() {
@@ -840,7 +840,7 @@ fn result_contract(resource: Option<&str>, action: &str) -> serde_json::Value {
     let columns: &[&str] = match resource {
         Some("machine") => results::MachineSummaryRecord::COLUMNS,
         Some("image") => results::ImageRecord::COLUMNS,
-        Some("network") => results::NetworkRecord::COLUMNS,
+        Some("network") => results::VirtualNetworkRecord::COLUMNS,
         Some("volume") => results::VolumeRecord::COLUMNS,
         _ => &[],
     };

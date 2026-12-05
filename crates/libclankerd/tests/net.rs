@@ -221,11 +221,11 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
     let rig = rig();
     let a = rig
         .engine
-        .create_network("first", libclankerd::NetworkKind::HostOnly, None)
+        .create_network("first", libclankerd::VirtualNetworkMode::HostOnly, None)
         .unwrap();
     let b = rig
         .engine
-        .create_network("second", libclankerd::NetworkKind::HostOnly, None)
+        .create_network("second", libclankerd::VirtualNetworkMode::HostOnly, None)
         .unwrap();
     let m = rig
         .engine

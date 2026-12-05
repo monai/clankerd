@@ -338,23 +338,23 @@ fn machine(engine: &Engine, command: MachineCommand, output: Output) -> Result<u
     }
 }
 
-fn network(engine: &Engine, cmd: NetworkCommand, output: Output) -> Result<u8, Error> {
+fn network(engine: &Engine, cmd: VirtualNetworkCommand, output: Output) -> Result<u8, Error> {
     match cmd {
-        NetworkCommand::Ls => {
-            let records: Vec<NetworkRecord> =
+        VirtualNetworkCommand::Ls => {
+            let records: Vec<VirtualNetworkRecord> =
                 engine.networks()?.into_iter().map(Into::into).collect();
             output.table(&records);
             Ok(0)
         }
-        NetworkCommand::Create { name, mode, subnet } => Ok(output.batch(&[name], |n| {
+        VirtualNetworkCommand::Create { name, mode, subnet } => Ok(output.batch(&[name], |n| {
             engine
                 .create_network(n, mode, subnet.clone())
                 .map(|n| n.name)
         })),
-        NetworkCommand::Inspect { names } => Ok(output.inspect(&names, |n| {
-            engine.inspect_network(n).map(NetworkRecord::from)
+        VirtualNetworkCommand::Inspect { names } => Ok(output.inspect(&names, |n| {
+            engine.inspect_network(n).map(VirtualNetworkRecord::from)
         })),
-        NetworkCommand::Rm { names } => Ok(output.batch(&names, |n| {
+        VirtualNetworkCommand::Rm { names } => Ok(output.batch(&names, |n| {
             engine.remove_network(n)?;
             Ok(n.to_owned())
         })),

@@ -172,7 +172,7 @@ pub struct SubnetRecord {
     pub prefix_len: u8,
 }
 #[derive(Serialize, JsonSchema)]
-pub struct NetworkRecord {
+pub struct VirtualNetworkRecord {
     pub id: String,
     pub name: String,
     pub mode: String,
@@ -356,14 +356,14 @@ impl From<MachineSummary> for MachineSummaryRecord {
         }
     }
 }
-impl From<VirtualNetwork> for NetworkRecord {
+impl From<VirtualNetwork> for VirtualNetworkRecord {
     fn from(n: VirtualNetwork) -> Self {
         Self {
             id: n.id,
             name: n.name,
             mode: match n.mode {
-                libclankerd::NetworkKind::Shared => "shared",
-                libclankerd::NetworkKind::HostOnly => "host-only",
+                libclankerd::VirtualNetworkMode::Shared => "shared",
+                libclankerd::VirtualNetworkMode::HostOnly => "host-only",
             }
             .into(),
             subnet: SubnetRecord {
@@ -548,7 +548,7 @@ impl TableRecord for MachineSummaryRecord {
         ]
     }
 }
-impl TableRecord for NetworkRecord {
+impl TableRecord for VirtualNetworkRecord {
     const COLUMNS: &'static [&'static str] = &["NETWORK ID", "NETWORK NAME", "MODE", "SUBNET"];
     fn cells(&self) -> Vec<String> {
         vec![

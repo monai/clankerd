@@ -80,6 +80,6 @@ pub use vmm::Vmm;
 pub use vmspawn_populator::VmspawnPopulator;
 pub use volumes::{DEFAULT_SIZE as DEFAULT_VOLUME_SIZE, VolumeInfo};
 
-pub use networks::{NetworkKind, VirtualNetwork};
+pub use networks::{VirtualNetwork, VirtualNetworkMode};
 
 mod guest_environment;
