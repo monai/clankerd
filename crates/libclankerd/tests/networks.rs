@@ -55,7 +55,7 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
         .unwrap();
     let before = machine.inspect().unwrap();
     assert_eq!(
-        before.host_config.network_mode,
+        before.host_config.network_attachment_mode,
         libclankerd::NetworkAttachmentMode::HostOnly
     );
     assert_eq!(before.host_config.subnet, network.subnet);

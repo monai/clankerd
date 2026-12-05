@@ -223,7 +223,7 @@ impl std::str::FromStr for Ipv4Subnet {
 pub struct HostConfig {
     /// Canonical virtual network membership; bridged attachments have none.
     pub virtual_network: Option<String>,
-    pub network_mode: NetworkAttachmentMode,
+    pub network_attachment_mode: NetworkAttachmentMode,
     /// Explicit physical interface for bridged networking; never follows the host default route.
     pub bridge_interface: Option<String>,
     pub subnet: Ipv4Subnet,
@@ -242,12 +242,14 @@ pub struct HostConfig {
 }
 
 pub(crate) fn validate_bridge_config(host: &HostConfig) -> crate::error::Result<()> {
-    if host.network_mode == NetworkAttachmentMode::Bridged && host.subnet != Ipv4Subnet::default() {
+    if host.network_attachment_mode == NetworkAttachmentMode::Bridged
+        && host.subnet != Ipv4Subnet::default()
+    {
         return Err(crate::error::Error::invalid_parameter(
             "IPv4 subnet selection does not apply to a bridged physical interface",
         ));
     }
-    match (&host.network_mode, &host.bridge_interface) {
+    match (&host.network_attachment_mode, &host.bridge_interface) {
         (NetworkAttachmentMode::Bridged, Some(interface))
             if !interface.is_empty()
                 && interface.len() < libc::IFNAMSIZ

@@ -316,7 +316,7 @@ mod tests {
             };
             let settings = Settings {
                 interface_id: String::new(),
-                operation_mode: NetworkAttachmentMode::HostOnly,
+                network_attachment_mode: NetworkAttachmentMode::HostOnly,
                 start_address: None,
                 end_address: None,
                 subnet_mask: None,

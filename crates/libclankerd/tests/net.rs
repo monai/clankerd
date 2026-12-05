@@ -164,14 +164,14 @@ fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
     ] {
         let rig = rig();
         let host = HostConfig {
-            network_mode: mode,
+            network_attachment_mode: mode,
             bridge_interface: (mode == NetworkAttachmentMode::Bridged).then(|| "en0".into()),
             ..Default::default()
         };
         let m = rig.engine.create(Some(name), sh("sleep 60"), host).unwrap();
         m.start().unwrap();
         let initial = rig.service.last();
-        assert_eq!(initial.operation_mode, mode);
+        assert_eq!(initial.network_attachment_mode, mode);
         if mode == NetworkAttachmentMode::Bridged {
             assert_eq!(initial.bridge_interface.as_deref(), Some("en0"));
             assert!(initial.start_address.is_none());
@@ -278,7 +278,10 @@ fn network_identity_is_unique_and_survives_restart() {
     first.start().unwrap();
     let initial = rig.last_spec().net.unwrap().mac;
     let persisted = serde_json::to_value(first.inspect().unwrap()).unwrap();
-    assert_eq!(persisted["host_config"]["network_mode"], "shared");
+    assert_eq!(
+        persisted["host_config"]["network_attachment_mode"],
+        "shared"
+    );
     first.stop(Duration::from_secs(10)).unwrap();
     first.start().unwrap();
     assert_eq!(rig.last_spec().net.unwrap().mac, initial);
@@ -372,11 +375,11 @@ fn external_observations_report_actual_family_specific_endpoint_success_and_fail
 fn bridged_network_requires_an_explicit_physical_interface() {
     let rig = rig();
     for config in [
-        serde_json::json!({"network_mode":"bridged"}),
-        serde_json::json!({"network_mode":"bridged","bridge_interface":""}),
-        serde_json::json!({"network_mode":"bridged","bridge_interface":"../en0"}),
-        serde_json::json!({"network_mode":"shared","bridge_interface":"en0"}),
-        serde_json::json!({"network_mode":"bridged","bridge_interface":"en0","subnet":{"address":"192.168.109.0","prefix_len":24}}),
+        serde_json::json!({"network_attachment_mode":"bridged"}),
+        serde_json::json!({"network_attachment_mode":"bridged","bridge_interface":""}),
+        serde_json::json!({"network_attachment_mode":"bridged","bridge_interface":"../en0"}),
+        serde_json::json!({"network_attachment_mode":"shared","bridge_interface":"en0"}),
+        serde_json::json!({"network_attachment_mode":"bridged","bridge_interface":"en0","subnet":{"address":"192.168.109.0","prefix_len":24}}),
     ] {
         let host: HostConfig = serde_json::from_value(config).unwrap();
         let error = rig
@@ -394,7 +397,7 @@ fn bridged_network_requires_an_explicit_physical_interface() {
 fn an_unsupported_physical_interface_fails_before_the_workload_is_launched() {
     let rig = rig();
     let host: HostConfig = serde_json::from_value(serde_json::json!({
-        "network_mode":"bridged", "bridge_interface":"en9"
+        "network_attachment_mode":"bridged", "bridge_interface":"en9"
     }))
     .unwrap();
     let machine = rig
@@ -441,7 +444,7 @@ fn invalid_subnet_selection_fails_before_creating_or_attaching_a_machine() {
 fn host_only_members_share_the_same_virtual_network() {
     let rig = rig();
     let host = HostConfig {
-        network_mode: libclankerd::NetworkAttachmentMode::HostOnly,
+        network_attachment_mode: libclankerd::NetworkAttachmentMode::HostOnly,
         ..Default::default()
     };
     let a = rig

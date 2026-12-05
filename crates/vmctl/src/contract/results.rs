@@ -54,7 +54,7 @@ pub struct ConfigRecord {
 #[derive(Serialize, JsonSchema)]
 pub struct HostRecord {
     pub virtual_network: Option<String>,
-    pub network_mode: String,
+    pub network_attachment_mode: String,
     pub bridge_interface: Option<String>,
     pub subnet: SubnetRecord,
     pub shared_ipv6_prefix: Option<String>,
@@ -264,7 +264,7 @@ impl From<MachineSummary> for MachineSummaryRecord {
             },
             host_config: HostRecord {
                 virtual_network: h.virtual_network,
-                network_mode: h.network_mode.as_str().into(),
+                network_attachment_mode: h.network_attachment_mode.as_str().into(),
                 bridge_interface: h.bridge_interface,
                 subnet: SubnetRecord {
                     address: h.subnet.address.to_string(),

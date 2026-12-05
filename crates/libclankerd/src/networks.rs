@@ -25,10 +25,10 @@ impl VirtualNetworkMode {
     pub const ALL: [Self; 2] = [Self::Shared, Self::HostOnly];
 
     pub const fn as_str(self) -> &'static str {
-        self.attachment_mode().as_str()
+        self.network_attachment_mode().as_str()
     }
 
-    const fn attachment_mode(self) -> NetworkAttachmentMode {
+    const fn network_attachment_mode(self) -> NetworkAttachmentMode {
         match self {
             Self::Shared => NetworkAttachmentMode::Shared,
             Self::HostOnly => NetworkAttachmentMode::HostOnly,
@@ -64,7 +64,7 @@ impl VirtualNetwork {
     /// Persist the result with [`crate::Machine::update`] before starting the machine.
     pub fn configure_member(&self, host: &mut HostConfig) {
         host.virtual_network = Some(self.name.clone());
-        host.network_mode = self.mode.attachment_mode();
+        host.network_attachment_mode = self.mode.network_attachment_mode();
         host.subnet = self.subnet.clone();
         host.shared_ipv6_prefix = self.ipv6_prefix;
         host.bridge_interface = None;
@@ -134,7 +134,8 @@ impl<'a> VirtualNetworkStore<'a> {
         for id in self.store.ids()? {
             match self.store.load(&id) {
                 Ok((record, _))
-                    if record.host_config.network_mode != NetworkAttachmentMode::Bridged =>
+                    if record.host_config.network_attachment_mode
+                        != NetworkAttachmentMode::Bridged =>
                 {
                     occupied.push(record.host_config.subnet)
                 }
@@ -207,7 +208,7 @@ impl<'a> VirtualNetworkStore<'a> {
         Ok(network)
     }
     pub(crate) fn assign(&self, host: &mut HostConfig) -> Result<()> {
-        if host.network_mode == NetworkAttachmentMode::Bridged {
+        if host.network_attachment_mode == NetworkAttachmentMode::Bridged {
             if host.virtual_network.is_some() {
                 return Err(Error::invalid_parameter(
                     "bridged attachment cannot join a virtual network",
@@ -218,7 +219,7 @@ impl<'a> VirtualNetworkStore<'a> {
         let network = if let Some(name) = &host.virtual_network {
             self.get(name)?
         } else {
-            let mode = if host.network_mode == NetworkAttachmentMode::HostOnly {
+            let mode = if host.network_attachment_mode == NetworkAttachmentMode::HostOnly {
                 VirtualNetworkMode::HostOnly
             } else {
                 VirtualNetworkMode::Shared

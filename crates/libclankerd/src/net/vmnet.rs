@@ -103,12 +103,14 @@ impl Network {
         crate::config::validate_bridge_config(&spec.host_config)?;
         super::validate_host_config(&spec.host_config)?;
         let host = &spec.host_config;
-        if host.network_mode == NetworkAttachmentMode::Shared && host.shared_ipv6_prefix.is_none() {
+        if host.network_attachment_mode == NetworkAttachmentMode::Shared
+            && host.shared_ipv6_prefix.is_none()
+        {
             return Err(Error::invalid_parameter(
                 "shared attachment requires its virtual network's persisted IPv6 prefix",
             ));
         }
-        if host.network_mode == NetworkAttachmentMode::Bridged {
+        if host.network_attachment_mode == NetworkAttachmentMode::Bridged {
             let interface = host.bridge_interface.as_deref().unwrap();
             let supported = self.request(&Request::List {})?.interfaces;
             super::bridge::validate_interface(interface, &supported)?;
@@ -150,7 +152,7 @@ impl Network {
 }
 fn settings(spec: &NetSpec) -> Result<Settings> {
     let host = &spec.host_config;
-    let bridged = host.network_mode == NetworkAttachmentMode::Bridged;
+    let bridged = host.network_attachment_mode == NetworkAttachmentMode::Bridged;
     let (start, end, mask) = host.subnet.addresses()?;
     Ok(Settings {
         interface_id: interface_identity(&format!(
@@ -158,7 +160,7 @@ fn settings(spec: &NetSpec) -> Result<Settings> {
             unsafe { libc::getuid() },
             spec.machine_id
         )),
-        operation_mode: host.network_mode,
+        network_attachment_mode: host.network_attachment_mode,
         start_address: (!bridged).then(|| start.to_string()),
         end_address: (!bridged).then(|| end.to_string()),
         subnet_mask: (!bridged).then(|| mask.to_string()),

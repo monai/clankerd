@@ -290,7 +290,7 @@ impl HostArgs {
         }
         if let Some(interface) = &self.bridge_interface {
             host.virtual_network = None;
-            host.network_mode = libclankerd::NetworkAttachmentMode::Bridged;
+            host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Bridged;
             host.bridge_interface = Some(interface.clone());
             host.subnet = Ipv4Subnet::default();
             host.shared_ipv6_prefix = None;
@@ -926,7 +926,7 @@ fn effective_default(arg: &clap::Arg, resource: Option<&str>, action: &str) -> s
                 return json!({"source":"library", "value":host.restart_policy.to_string()});
             }
             "network" => {
-                return json!({"source":"library", "value":format!("{}-{}-{}", host.network_mode.as_str(), host.subnet.address, host.subnet.prefix_len), "unless_explicit":"bridge_interface"});
+                return json!({"source":"library", "value":format!("{}-{}-{}", host.network_attachment_mode.as_str(), host.subnet.address, host.subnet.prefix_len), "unless_explicit":"bridge_interface"});
             }
             "cpus" | "memory" => return json!({"source":"backend_default"}),
             "cmd" | "entrypoint" | "user" | "workdir" | "env" | "stop_signal" => {

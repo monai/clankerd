@@ -43,7 +43,10 @@ fn network_cli_creates_assigns_inspects_and_removes_resources() {
     let output = v(&["inspect", "member"]);
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(info[0]["host_config"]["virtual_network"], "team");
-    assert_eq!(info[0]["host_config"]["network_mode"], "host-only");
+    assert_eq!(
+        info[0]["host_config"]["network_attachment_mode"],
+        "host-only"
+    );
     assert!(!v(&["network", "rm", short]).status.success());
     assert!(v(&["network", "inspect", "team"]).status.success());
     assert!(v(&["network", "ls", "--output", "json"]).status.success());
@@ -143,11 +146,11 @@ fn update_network_preserves_workload_resources_and_created_state() {
     assert_eq!(after["config"], before["config"]);
     assert_eq!(after["state"], before["state"]);
     assert_eq!(after["host_config"]["virtual_network"], "second");
-    assert_eq!(after["host_config"]["network_mode"], "host-only");
+    assert_eq!(after["host_config"]["network_attachment_mode"], "host-only");
     assert!(after["host_config"]["shared_ipv6_prefix"].is_null());
     for field in [
         "virtual_network",
-        "network_mode",
+        "network_attachment_mode",
         "bridge_interface",
         "subnet",
         "shared_ipv6_prefix",
@@ -200,7 +203,7 @@ fn update_network_requires_stopped_membership_and_persists_across_starts() {
         assert!(changed.status.success(), "{}", text(&changed.stderr));
         let assigned = inspect(dir.path(), &guestd, "member")["host_config"].clone();
         assert_eq!(assigned["virtual_network"], name);
-        assert_eq!(assigned["network_mode"], mode);
+        assert_eq!(assigned["network_attachment_mode"], mode);
         for _ in 0..2 {
             let started = v(&["start", "member"]);
             assert!(started.status.success(), "{}", text(&started.stderr));
@@ -289,7 +292,7 @@ fn update_network_clears_the_previous_physical_attachment() {
     assert!(updated.status.success(), "{}", text(&updated.stderr));
     let after = inspect(dir.path(), &guestd, "member");
     assert_eq!(after["host_config"]["virtual_network"], "target");
-    assert_eq!(after["host_config"]["network_mode"], "host-only");
+    assert_eq!(after["host_config"]["network_attachment_mode"], "host-only");
     assert!(after["host_config"]["bridge_interface"].is_null());
 }
 

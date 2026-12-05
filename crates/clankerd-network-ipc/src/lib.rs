@@ -34,7 +34,7 @@ impl std::str::FromStr for NetworkAttachmentMode {
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub interface_id: String,
-    pub operation_mode: NetworkAttachmentMode,
+    pub network_attachment_mode: NetworkAttachmentMode,
     pub start_address: Option<String>,
     pub end_address: Option<String>,
     pub subnet_mask: Option<String>,

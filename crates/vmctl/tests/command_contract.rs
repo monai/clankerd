@@ -550,7 +550,7 @@ fn stopped_attachment_switching_clears_the_previous_alternative() {
     let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(info[0]["host_config"]["virtual_network"].is_null());
     assert!(info[0]["host_config"]["shared_ipv6_prefix"].is_null());
-    assert_eq!(info[0]["host_config"]["network_mode"], "bridged");
+    assert_eq!(info[0]["host_config"]["network_attachment_mode"], "bridged");
     assert!(v(&["network", "rm", "team"]).status.success());
 }
 

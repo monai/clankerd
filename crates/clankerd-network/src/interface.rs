@@ -77,7 +77,7 @@ impl Interface {
             .collect();
         let mut prefix = std::ptr::null_mut();
         let handle = unsafe {
-            let operation = match settings.operation_mode {
+            let operation = match settings.network_attachment_mode {
                 NetworkAttachmentMode::Shared => CLANKERD_VMNET_SHARED_MODE,
                 NetworkAttachmentMode::HostOnly => CLANKERD_VMNET_HOST_MODE,
                 NetworkAttachmentMode::Bridged => CLANKERD_VMNET_BRIDGED_MODE,

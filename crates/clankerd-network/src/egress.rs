@@ -28,8 +28,8 @@ impl Policy {
             return Err("expected aligned subnet /8 through /30".into());
         }
         Ok(Self {
-            bridged: settings.operation_mode == NetworkAttachmentMode::Bridged,
-            host_only: settings.operation_mode == NetworkAttachmentMode::HostOnly,
+            bridged: settings.network_attachment_mode == NetworkAttachmentMode::Bridged,
+            host_only: settings.network_attachment_mode == NetworkAttachmentMode::HostOnly,
             base,
             mask: u32::MAX << (32 - bits),
             prefix: settings
