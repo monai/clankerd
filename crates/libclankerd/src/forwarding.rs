@@ -9,6 +9,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use clankerd_proto::forwarding::{
+    ERROR_CONFLICT, ERROR_INVALID_PARAMETER, ERROR_NOT_FOUND, ERROR_SYSTEM, ERROR_UNAVAILABLE,
+    METHOD_LISTEN, METHOD_READY, METHOD_REMOVE,
+};
 use clankerd_proto::guest::Event;
 use clankerd_proto::spawn::ForwardingConfig;
 use clankerd_proto::tunnel::{Listen, Target};
@@ -17,7 +21,7 @@ use serde_json::{Value, json};
 
 use crate::guest::{EventStream, Next};
 use crate::tunnel::{Acceptor, GuestBinding, MachineTunnels, validate_host_config};
-use crate::{Error, HostConfig, Result};
+use crate::{Error, ErrorKind, HostConfig, Result};
 
 struct ForwardingState {
     tunnels: Arc<MachineTunnels>,
@@ -136,23 +140,23 @@ fn dispatch(
     let invalid =
         |error: serde_json::Error| (varlink::ERROR_INVALID_PARAMETER.into(), error.to_string());
     let rejected = |error: Error| {
-        (
-            format!("io.clankerd.Forwarding.{:?}", error.kind()),
-            error.message().to_owned(),
-        )
+        let name = match error.kind() {
+            ErrorKind::InvalidParameter => ERROR_INVALID_PARAMETER,
+            ErrorKind::NotFound => ERROR_NOT_FOUND,
+            ErrorKind::Conflict => ERROR_CONFLICT,
+            ErrorKind::Unavailable => ERROR_UNAVAILABLE,
+            ErrorKind::System => ERROR_SYSTEM,
+        };
+        (name.into(), error.message().to_owned())
     };
 
-    match request
-        .method
-        .strip_prefix("io.clankerd.Forwarding.")
-        .unwrap_or_default()
-    {
-        "Ready" => match &*state.init_result.lock().unwrap() {
+    match request.method.as_str() {
+        METHOD_READY => match &*state.init_result.lock().unwrap() {
             None => Ok(json!(false)),
             Some(Ok(())) => Ok(json!(true)),
             Some(Err(error)) => Err(rejected(error.clone())),
         },
-        "Listen" => {
+        METHOD_LISTEN => {
             let listen: Listen = serde_json::from_value(request.parameters).map_err(invalid)?;
             let Target::Unix { path: guest } = listen.bind;
             let Target::Unix { path: host } = listen.connect;
@@ -166,7 +170,7 @@ fn dispatch(
             state.bindings.lock().unwrap().insert(id, binding);
             Ok(json!(id))
         }
-        "Remove" => {
+        METHOD_REMOVE => {
             let id: u64 =
                 serde_json::from_value(request.parameters["id"].clone()).map_err(invalid)?;
             let binding = state.bindings.lock().unwrap().remove(&id);
@@ -188,7 +192,7 @@ pub(crate) fn call(socket: &Path, method: &str, parameters: Value) -> Result<Val
     varlink::write(
         &mut connection,
         &Call {
-            method: format!("io.clankerd.Forwarding.{method}"),
+            method: method.into(),
             parameters,
             more: false,
             upgrade: false,
@@ -196,13 +200,19 @@ pub(crate) fn call(socket: &Path, method: &str, parameters: Value) -> Result<Val
     )?;
     let reply: Reply = varlink::read(&mut BufReader::new(connection))?
         .ok_or_else(|| Error::unavailable("forwarding helper closed the connection"))?;
-    crate::guest::reply_result(reply)
+    crate::error::varlink_result(reply, |name| match name {
+        ERROR_INVALID_PARAMETER => ErrorKind::InvalidParameter,
+        ERROR_NOT_FOUND => ErrorKind::NotFound,
+        ERROR_CONFLICT => ErrorKind::Conflict,
+        ERROR_UNAVAILABLE => ErrorKind::Unavailable,
+        _ => ErrorKind::System,
+    })
 }
 
 pub(crate) fn wait_ready(socket: &Path) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        if call(socket, "Ready", json!({}))?.as_bool() == Some(true) {
+        if call(socket, METHOD_READY, json!({}))?.as_bool() == Some(true) {
             return Ok(());
         }
         if Instant::now() >= deadline {

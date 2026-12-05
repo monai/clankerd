@@ -86,3 +86,28 @@ impl From<serde_json::Error> for Error {
         Error::system(format!("data conversion failed: {e}"))
     }
 }
+
+pub(crate) fn varlink_result(
+    reply: clankerd_proto::varlink::Reply,
+    service_kind: impl FnOnce(&str) -> ErrorKind,
+) -> Result<serde_json::Value> {
+    use clankerd_proto::varlink;
+
+    let Some(name) = reply.error else {
+        return Ok(reply.parameters);
+    };
+    let kind = match name.as_str() {
+        varlink::ERROR_METHOD_NOT_FOUND | varlink::ERROR_INVALID_PARAMETER => {
+            ErrorKind::InvalidParameter
+        }
+        name => service_kind(name),
+    };
+    let message = match reply.parameters["message"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+    {
+        Some(detail) => format!("{name}: {detail}"),
+        None => name,
+    };
+    Err(Error::new(kind, message))
+}

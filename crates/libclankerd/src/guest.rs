@@ -131,33 +131,13 @@ fn exchange<S: Read + Write>(
     Ok((reply_result(reply)?, reader))
 }
 
-pub(crate) fn reply_result(reply: Reply) -> Result<Value> {
+fn reply_result(reply: Reply) -> Result<Value> {
     use crate::ErrorKind;
-    use clankerd_proto::tunnel::{ERROR_NO_SUCH_LISTENER, ERROR_NOT_ALLOWED};
 
-    let Some(name) = reply.error else {
-        return Ok(reply.parameters);
-    };
-    let kind = match name.as_str() {
-        varlink::ERROR_METHOD_NOT_FOUND
-        | varlink::ERROR_INVALID_PARAMETER
-        | ERROR_INVALID_PARAMETER
-        | "io.clankerd.Forwarding.InvalidParameter" => ErrorKind::InvalidParameter,
-        ERROR_NO_SUCH_EXEC | ERROR_NO_SUCH_LISTENER | "io.clankerd.Forwarding.NotFound" => {
-            ErrorKind::NotFound
-        }
-        ERROR_CONFLICT | ERROR_NOT_ALLOWED | "io.clankerd.Forwarding.Conflict" => {
-            ErrorKind::Conflict
-        }
-        "io.clankerd.Forwarding.Unavailable" => ErrorKind::Unavailable,
+    crate::error::varlink_result(reply, |name| match name {
+        ERROR_NO_SUCH_EXEC => ErrorKind::NotFound,
+        ERROR_INVALID_PARAMETER => ErrorKind::InvalidParameter,
+        ERROR_CONFLICT => ErrorKind::Conflict,
         _ => ErrorKind::System,
-    };
-    let message = match reply.parameters["message"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-    {
-        Some(detail) => format!("{name}: {detail}"),
-        None => name,
-    };
-    Err(Error::new(kind, message))
+    })
 }

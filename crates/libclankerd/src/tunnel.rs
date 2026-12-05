@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use clankerd_proto::forwarding;
 use clankerd_proto::tunnel::{
     Connect, ERROR_NOT_ALLOWED, Listen, Listening, METHOD_HOST_CONNECT, METHOD_LISTEN,
     METHOD_UNLISTEN, Target, Unlisten, pump,
@@ -163,7 +164,11 @@ impl GuestBinding {
 impl Drop for GuestBinding {
     fn drop(&mut self) {
         if let Some(socket) = &self.remote {
-            let _ = crate::forwarding::call(socket, "Remove", serde_json::json!({"id": self.id}));
+            let _ = crate::forwarding::call(
+                socket,
+                forwarding::METHOD_REMOVE,
+                serde_json::json!({"id": self.id}),
+            );
             return;
         }
         let _ = crate::guest::call(
@@ -237,7 +242,7 @@ impl MachineTunnels {
         if let Some(socket) = &self.control_socket {
             let reply = crate::forwarding::call(
                 socket,
-                "Listen",
+                forwarding::METHOD_LISTEN,
                 serde_json::to_value(Listen {
                     bind,
                     connect: connect.clone(),

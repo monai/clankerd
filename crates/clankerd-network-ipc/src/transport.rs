@@ -4,9 +4,13 @@ use crate::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
+    ffi::CStr,
     io,
     os::fd::{AsFd, BorrowedFd},
 };
+
+const BODY_KEY: &CStr = c"body";
+const PACKET_FD_KEY: &CStr = c"packet_fd";
 
 pub struct Connection(Object);
 unsafe impl Send for Connection {}
@@ -27,7 +31,7 @@ impl Connection {
         let result: Result<Response, String> = read_message(reply.borrow())?;
         Ok(Reply {
             response: result.map_err(io::Error::other)?,
-            packet: reply.borrow().receive_fd(c"packet_fd")?,
+            packet: reply.borrow().receive_fd(PACKET_FD_KEY)?,
         })
     }
 }
@@ -44,9 +48,9 @@ unsafe fn write_message<T: Serialize + ?Sized>(
     packet: Option<BorrowedFd<'_>>,
 ) -> Result<(), codec::Error> {
     let body = codec::to_object(body)?;
-    unsafe { message.set(c"body", &body) }?;
+    unsafe { message.set(BODY_KEY, &body) }?;
     if let Some(packet) = packet {
-        unsafe { message.attach_fd(c"packet_fd", packet) }?;
+        unsafe { message.attach_fd(PACKET_FD_KEY, packet) }?;
     }
     Ok(())
 }
@@ -58,7 +62,7 @@ fn read_message<T: DeserializeOwned>(message: Ref<'_>) -> io::Result<T> {
         ));
     }
     let body = message
-        .get(c"body")?
+        .get(BODY_KEY)?
         .ok_or_else(|| codec::Error("missing network IPC body".into()))?;
     Ok(codec::from_object(body)?)
 }

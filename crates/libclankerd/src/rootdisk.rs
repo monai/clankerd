@@ -127,7 +127,10 @@ pub(crate) fn populate_over(
     }
     let reply: Reply = varlink::read(&mut BufReader::new(conn))?
         .ok_or_else(|| Error::unavailable("guestd closed the connection without replying"))?;
-    crate::guest::reply_result(reply)?;
+    crate::error::varlink_result(reply, |name| match name {
+        clankerd_proto::guest::ERROR_INVALID_PARAMETER => crate::ErrorKind::InvalidParameter,
+        _ => crate::ErrorKind::System,
+    })?;
     stream_result?;
     let mut acknowledgment = UnixStream::connect(socket)?;
     varlink::write(

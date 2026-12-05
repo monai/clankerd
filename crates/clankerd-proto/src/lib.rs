@@ -7,6 +7,7 @@
 //! * [`tunnel`]: tunnel targets and its own framing.
 //! * [`listen_fds`]: the `LISTEN_FDS` socket handoff convention.
 
+pub mod forwarding;
 pub mod frame;
 pub mod guest;
 pub mod listen_fds;
