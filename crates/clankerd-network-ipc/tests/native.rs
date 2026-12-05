@@ -15,7 +15,7 @@ fn create(owner: &Connection, key: &str, identity: &str) -> clankerd_network_ipc
                 start_address: Some("192.168.231.1".into()),
                 end_address: Some("192.168.231.254".into()),
                 subnet_mask: Some("255.255.255.0".into()),
-                nat66_prefix: None,
+                ipv6_prefix: None,
                 bridge_interface: None,
                 subnet: "192.168.231.0/24".into(),
             },

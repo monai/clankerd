@@ -56,14 +56,14 @@ impl NativeInterface {
         if !reply.response.connected
             || reply
                 .response
-                .prefix
+                .ipv6_prefix
                 .as_deref()
                 .map(str::parse::<std::net::Ipv6Addr>)
                 .transpose()
                 .map_err(std::io::Error::other)?
                 != device
                     .settings
-                    .nat66_prefix
+                    .ipv6_prefix
                     .as_deref()
                     .map(str::parse::<std::net::Ipv6Addr>)
                     .transpose()
@@ -104,7 +104,7 @@ impl Network {
         super::validate_host_config(&spec.host_config)?;
         let host = &spec.host_config;
         if host.network_attachment_mode == NetworkAttachmentMode::Shared
-            && host.shared_ipv6_prefix.is_none()
+            && host.ipv6_prefix.is_none()
         {
             return Err(Error::invalid_parameter(
                 "shared attachment requires its virtual network's persisted IPv6 prefix",
@@ -164,7 +164,7 @@ fn settings(spec: &NetSpec) -> Result<Settings> {
         start_address: (!bridged).then(|| start.to_string()),
         end_address: (!bridged).then(|| end.to_string()),
         subnet_mask: (!bridged).then(|| mask.to_string()),
-        nat66_prefix: host.shared_ipv6_prefix.map(|p| p.to_string()),
+        ipv6_prefix: host.ipv6_prefix.map(|p| p.to_string()),
         bridge_interface: host.bridge_interface.clone(),
         subnet: format!("{}/{}", host.subnet.address, host.subnet.prefix_len),
     })

@@ -66,7 +66,7 @@ impl VirtualNetwork {
         host.virtual_network = Some(self.name.clone());
         host.network_attachment_mode = self.mode.network_attachment_mode();
         host.subnet = self.subnet.clone();
-        host.shared_ipv6_prefix = self.ipv6_prefix;
+        host.ipv6_prefix = self.ipv6_prefix;
         host.bridge_interface = None;
     }
 }

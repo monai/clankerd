@@ -67,7 +67,7 @@ fn request(request: Request, caller: Caller) -> Result<Reply, String> {
                 running.store(false, Ordering::Relaxed);
             });
             response.generation = Some(generation.clone());
-            response.prefix = prefix.map(|prefix| prefix.to_string());
+            response.ipv6_prefix = prefix.map(|prefix| prefix.to_string());
             response.connected = true;
             entries.insert(
                 key,

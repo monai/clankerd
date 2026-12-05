@@ -228,7 +228,7 @@ pub struct HostConfig {
     pub bridge_interface: Option<String>,
     pub subnet: Ipv4Subnet,
     /// Authoritative native shared ULA /64, copied from virtual-network membership.
-    pub shared_ipv6_prefix: Option<std::net::Ipv6Addr>,
+    pub ipv6_prefix: Option<std::net::Ipv6Addr>,
     pub cpus: Option<u32>,
     /// Bytes.
     pub memory: Option<u64>,

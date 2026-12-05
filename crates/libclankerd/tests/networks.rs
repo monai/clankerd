@@ -204,7 +204,7 @@ fn shared_prefixes_persist_follow_membership_and_are_distinct() {
         )
         .unwrap();
     assert_eq!(
-        machine.inspect().unwrap().host_config.shared_ipv6_prefix,
+        machine.inspect().unwrap().host_config.ipv6_prefix,
         one.ipv6_prefix
     );
     machine
@@ -217,7 +217,7 @@ fn shared_prefixes_persist_follow_membership_and_are_distinct() {
         )
         .unwrap();
     assert_eq!(
-        machine.inspect().unwrap().host_config.shared_ipv6_prefix,
+        machine.inspect().unwrap().host_config.ipv6_prefix,
         two.ipv6_prefix
     );
     assert_eq!(
@@ -258,14 +258,7 @@ fn shared_resources_always_own_a_stable_prefix_and_host_only_resources_do_not() 
     let machine = engine
         .create(Some("example-default"), sh("true"), Default::default())
         .unwrap();
-    assert!(
-        machine
-            .inspect()
-            .unwrap()
-            .host_config
-            .shared_ipv6_prefix
-            .is_some()
-    );
+    assert!(machine.inspect().unwrap().host_config.ipv6_prefix.is_some());
 }
 
 #[test]

@@ -38,7 +38,7 @@ pub struct Settings {
     pub start_address: Option<String>,
     pub end_address: Option<String>,
     pub subnet_mask: Option<String>,
-    pub nat66_prefix: Option<String>,
+    pub ipv6_prefix: Option<String>,
     pub bridge_interface: Option<String>,
     pub subnet: String,
 }
@@ -56,7 +56,7 @@ pub enum Request {
 #[serde(deny_unknown_fields)]
 pub struct Response {
     pub generation: Option<String>,
-    pub prefix: Option<String>,
+    pub ipv6_prefix: Option<String>,
     pub connected: bool,
     pub interfaces: Vec<String>,
 }

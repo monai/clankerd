@@ -32,10 +32,10 @@ impl NetworkService for Service {
                 *serial += 1;
                 let generation = serial.to_string();
                 response.generation = Some(generation.clone());
-                response.prefix = if self.wrong_prefix {
+                response.ipv6_prefix = if self.wrong_prefix {
                     Some("fd42:bad::".into())
                 } else {
-                    settings.nat66_prefix.clone()
+                    settings.ipv6_prefix.clone()
                 };
                 response.connected = true;
                 self.history.lock().unwrap().push(settings.clone());

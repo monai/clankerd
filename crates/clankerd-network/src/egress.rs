@@ -33,7 +33,7 @@ impl Policy {
             base,
             mask: u32::MAX << (32 - bits),
             prefix: settings
-                .nat66_prefix
+                .ipv6_prefix
                 .as_deref()
                 .map(str::parse::<Ipv6Addr>)
                 .transpose()

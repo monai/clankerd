@@ -293,7 +293,7 @@ impl HostArgs {
             host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Bridged;
             host.bridge_interface = Some(interface.clone());
             host.subnet = Ipv4Subnet::default();
-            host.shared_ipv6_prefix = None;
+            host.ipv6_prefix = None;
         }
         if let Some(value) = self.cpus {
             host.cpus = Some(value);

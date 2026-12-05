@@ -147,13 +147,13 @@ fn update_network_preserves_workload_resources_and_created_state() {
     assert_eq!(after["state"], before["state"]);
     assert_eq!(after["host_config"]["virtual_network"], "second");
     assert_eq!(after["host_config"]["network_attachment_mode"], "host-only");
-    assert!(after["host_config"]["shared_ipv6_prefix"].is_null());
+    assert!(after["host_config"]["ipv6_prefix"].is_null());
     for field in [
         "virtual_network",
         "network_attachment_mode",
         "bridge_interface",
         "subnet",
-        "shared_ipv6_prefix",
+        "ipv6_prefix",
     ] {
         after["host_config"][field] = before["host_config"][field].clone();
     }

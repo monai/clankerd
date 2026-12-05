@@ -320,7 +320,7 @@ mod tests {
                 start_address: None,
                 end_address: None,
                 subnet_mask: None,
-                nat66_prefix: None,
+                ipv6_prefix: None,
                 bridge_interface: None,
                 subnet: "192.168.105.0/24".into(),
             };

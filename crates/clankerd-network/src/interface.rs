@@ -48,7 +48,7 @@ impl Drop for Interface {
 impl Interface {
     pub fn create(settings: &Settings) -> Result<(Self, Option<Ipv6Addr>), String> {
         let expected = settings
-            .nat66_prefix
+            .ipv6_prefix
             .as_deref()
             .map(str::parse::<Ipv6Addr>)
             .transpose()
@@ -64,7 +64,7 @@ impl Interface {
             settings.start_address.as_deref(),
             settings.end_address.as_deref(),
             settings.subnet_mask.as_deref(),
-            settings.nat66_prefix.as_deref(),
+            settings.ipv6_prefix.as_deref(),
             settings.bridge_interface.as_deref(),
         ]
         .map(|s| s.map(CString::new).transpose())

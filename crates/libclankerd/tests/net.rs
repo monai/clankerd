@@ -33,7 +33,7 @@ impl Vmm for Recording {
                     settings: net.settings.clone(),
                 })
                 .map_err(|e| libclankerd::Error::unavailable(e.to_string()))?;
-            if response.prefix != net.settings.nat66_prefix {
+            if response.ipv6_prefix != net.settings.ipv6_prefix {
                 self.service
                     .request(&clankerd_network_ipc::Request::Stop {
                         key: net.key.clone(),
@@ -179,7 +179,7 @@ fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
             assert!(initial.start_address.is_some());
         }
         assert_eq!(
-            initial.nat66_prefix.is_some(),
+            initial.ipv6_prefix.is_some(),
             mode == NetworkAttachmentMode::Shared
         );
         m.stop(Duration::from_secs(10)).unwrap();
@@ -187,7 +187,7 @@ fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
         let again = rig.service.last();
         assert_eq!(initial.interface_id, again.interface_id);
         assert_eq!(initial.subnet, again.subnet);
-        assert_eq!(initial.nat66_prefix, again.nat66_prefix);
+        assert_eq!(initial.ipv6_prefix, again.ipv6_prefix);
         m.remove(true).unwrap();
     }
 }
