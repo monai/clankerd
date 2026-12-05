@@ -87,7 +87,6 @@ pub const METHOD_POPULATE_DISK: &str = "io.clankerd.Guest.PopulateDisk";
 pub const METHOD_FINISH_POPULATION: &str = "io.clankerd.Guest.FinishPopulation";
 
 /// The request was malformed (bad path, device missing).
-pub const ERROR_INVALID_PARAMETER: &str = "io.clankerd.Guest.InvalidParameter";
 /// The operation failed; the reply parameters carry `{"message": ...}`.
 pub const ERROR_FAILED: &str = "io.clankerd.Guest.Failed";
 

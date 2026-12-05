@@ -3,9 +3,8 @@ mod common;
 use std::io::Cursor;
 use std::time::{Duration, Instant};
 
-use clankerd_proto::rootdisk::{
-    ERROR_INVALID_PARAMETER, METHOD_FINISH_POPULATION, METHOD_POPULATE_DISK, PopulateDisk,
-};
+use clankerd_proto::guest::ERROR_INVALID_PARAMETER;
+use clankerd_proto::rootdisk::{METHOD_FINISH_POPULATION, METHOD_POPULATE_DISK, PopulateDisk};
 use clankerd_proto::{frame, varlink};
 
 #[test]

@@ -71,8 +71,6 @@ pub fn acknowledge_exit(socket: &std::path::Path, ack: ExitAcknowledgment) -> st
     }
 }
 
-pub const ERROR_METHOD_NOT_FOUND: &str = "org.varlink.service.MethodNotFound";
-
 /// What guestd runs as the machine's main process.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Workload {

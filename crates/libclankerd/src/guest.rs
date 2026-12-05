@@ -147,7 +147,9 @@ fn exchange<S: Read + Write>(
                 .to_owned();
             Err(match name {
                 ERROR_NO_SUCH_EXEC => Error::not_found(message),
-                ERROR_INVALID_PARAMETER => Error::invalid_parameter(message),
+                ERROR_INVALID_PARAMETER | varlink::ERROR_INVALID_PARAMETER => {
+                    Error::invalid_parameter(message)
+                }
                 ERROR_CONFLICT => Error::conflict(message),
                 _ => Error::system(format!("{name}: {message}")),
             })

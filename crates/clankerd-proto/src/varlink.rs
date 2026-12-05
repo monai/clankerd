@@ -6,6 +6,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub const ERROR_METHOD_NOT_FOUND: &str = "org.varlink.service.MethodNotFound";
+pub const ERROR_INVALID_PARAMETER: &str = "org.varlink.service.InvalidParameter";
+
 /// A method call.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Call {

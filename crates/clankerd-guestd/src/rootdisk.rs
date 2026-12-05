@@ -15,10 +15,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use clankerd_proto::guest::ERROR_INVALID_PARAMETER;
 use clankerd_proto::rootdisk::{
-    ERROR_FAILED, ERROR_INVALID_PARAMETER, ErrorDetail, FormatExt4, METHOD_FINISH_POPULATION,
-    METHOD_FORMAT_EXT4, METHOD_POPULATE_DISK, METHOD_UNPACK_TAR, PopulateDisk, TarStreamReader,
-    UnpackSummary, UnpackTar,
+    ERROR_FAILED, ErrorDetail, FormatExt4, METHOD_FINISH_POPULATION, METHOD_FORMAT_EXT4,
+    METHOD_POPULATE_DISK, METHOD_UNPACK_TAR, PopulateDisk, TarStreamReader, UnpackSummary,
+    UnpackTar,
 };
 use clankerd_proto::varlink::{self, Call, Reply};
 use serde::de::DeserializeOwned;
@@ -98,8 +99,12 @@ pub fn try_serve_rootdisk_call(
 }
 
 fn params<T: DeserializeOwned>(call: &Call) -> Result<T, Failure> {
-    serde_json::from_value(call.parameters.clone())
-        .map_err(|e| Failure::invalid(format!("bad parameters: {e}")))
+    serde_json::from_value(call.parameters.clone()).map_err(|e| {
+        Failure(
+            varlink::ERROR_INVALID_PARAMETER,
+            format!("bad parameters: {e}"),
+        )
+    })
 }
 
 fn format_ext4(ctx: &DiskProvisioning, p: FormatExt4) -> Result<Value, Failure> {

@@ -205,7 +205,7 @@ fn unpack_into_a_missing_target_is_an_invalid_parameter() {
     );
     assert_eq!(
         reply.error.as_deref(),
-        Some(clankerd_proto::rootdisk::ERROR_INVALID_PARAMETER)
+        Some(clankerd_proto::guest::ERROR_INVALID_PARAMETER)
     );
 }
 
@@ -334,7 +334,7 @@ fn formatting_a_missing_device_is_an_invalid_parameter() {
     );
     assert_eq!(
         reply.error.as_deref(),
-        Some(clankerd_proto::rootdisk::ERROR_INVALID_PARAMETER)
+        Some(clankerd_proto::guest::ERROR_INVALID_PARAMETER)
     );
 }
 

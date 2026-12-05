@@ -49,11 +49,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use clankerd_proto::guest::{
-    ERROR_CONFLICT, ERROR_INVALID_PARAMETER, ERROR_METHOD_NOT_FOUND, Event, ExitAcknowledgment,
-    ExitObserver, METHOD_ACKNOWLEDGE_EXIT, METHOD_ATTACH, METHOD_EVENTS, METHOD_EXEC_CREATE,
-    METHOD_EXEC_INSPECT, METHOD_EXEC_KILL, METHOD_EXEC_RESIZE, METHOD_EXEC_START, METHOD_KILL,
-    METHOD_SET_CLOCK, METHOD_SHUTDOWN, METHOD_STARTUP_COMPLETE, METHOD_WORKLOAD_STATE,
-    ShutdownParams, SignalParams, Workload, WorkloadState,
+    ERROR_CONFLICT, Event, ExitAcknowledgment, ExitObserver, METHOD_ACKNOWLEDGE_EXIT,
+    METHOD_ATTACH, METHOD_EVENTS, METHOD_EXEC_CREATE, METHOD_EXEC_INSPECT, METHOD_EXEC_KILL,
+    METHOD_EXEC_RESIZE, METHOD_EXEC_START, METHOD_KILL, METHOD_SET_CLOCK, METHOD_SHUTDOWN,
+    METHOD_STARTUP_COMPLETE, METHOD_WORKLOAD_STATE, ShutdownParams, SignalParams, Workload,
+    WorkloadState,
 };
 use clankerd_proto::varlink::{self, Call, Reply};
 use serde_json::Value;
@@ -574,7 +574,10 @@ fn serve(
             let _ = reply(&mut out, result);
         }
         _ => {
-            let _ = reply(&mut out, Err((ERROR_METHOD_NOT_FOUND, String::new())));
+            let _ = reply(
+                &mut out,
+                Err((varlink::ERROR_METHOD_NOT_FOUND, String::new())),
+            );
         }
     }
 }
@@ -626,7 +629,7 @@ fn reply(out: &mut UnixStream, result: Result<Value, exec::Failure>) -> std::io:
 
 fn params<T: serde::de::DeserializeOwned>(call: &Call) -> Result<T, exec::Failure> {
     serde_json::from_value(call.parameters.clone())
-        .map_err(|e| (ERROR_INVALID_PARAMETER, e.to_string()))
+        .map_err(|e| (varlink::ERROR_INVALID_PARAMETER, e.to_string()))
 }
 
 fn exec_call(call: &Call, shared: &DaemonState) -> Result<Value, exec::Failure> {
@@ -637,9 +640,10 @@ fn exec_call(call: &Call, shared: &DaemonState) -> Result<Value, exec::Failure> 
     let execs = &shared.execs;
     match call.method.as_str() {
         METHOD_EXEC_CREATE => {
+            let spec = params(call)?;
             let state = shared.inner.lock().unwrap();
             state.require_workload()?;
-            Ok(json(&execs.create(params(call)?)?))
+            Ok(json(&execs.create(spec)?))
         }
         METHOD_EXEC_RESIZE => execs.resize(&params(call)?).map(|()| empty()),
         METHOD_EXEC_KILL => execs.kill(&params(call)?).map(|()| empty()),
@@ -655,7 +659,7 @@ fn exec_start(
     shared: &Arc<DaemonState>,
 ) {
     let handle = serde_json::from_value::<clankerd_proto::guest::ExecRef>(p)
-        .map_err(|e| (ERROR_INVALID_PARAMETER, e.to_string()))
+        .map_err(|e| (varlink::ERROR_INVALID_PARAMETER, e.to_string()))
         .and_then(|r| {
             let workload = shared.inner.lock().unwrap().require_workload()?.clone();
             Ok((shared.execs.claim(&r.id)?, workload))
@@ -677,7 +681,10 @@ fn attach(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, shared: &
     let params = match serde_json::from_value::<clankerd_proto::guest::AttachParams>(p) {
         Ok(p) => p,
         Err(e) => {
-            let _ = reply(&mut out, Err((ERROR_INVALID_PARAMETER, e.to_string())));
+            let _ = reply(
+                &mut out,
+                Err((varlink::ERROR_INVALID_PARAMETER, e.to_string())),
+            );
             return;
         }
     };
