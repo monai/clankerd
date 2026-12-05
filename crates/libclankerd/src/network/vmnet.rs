@@ -41,7 +41,7 @@ struct NetworkAttachmentLease {
     machine_dir: String,
     generation: String,
 }
-const LEASE_FILE: &str = "net-lease.json";
+const LEASE_FILE: &str = "network-attachment-lease.json";
 pub struct NetworkInterfaceHandle {
     pub packet: std::os::fd::OwnedFd,
     pub connection: Connection,
@@ -78,7 +78,7 @@ impl NetworkInterfaceHandle {
             .generation
             .filter(|g| !g.is_empty())
             .ok_or_else(|| std::io::Error::other("daemon returned no interface generation"))?;
-        let temporary = Path::new(&device.key).join("net-lease.tmp");
+        let temporary = Path::new(&device.key).join("network-attachment-lease.tmp");
         fs::write(
             &temporary,
             serde_json::to_vec(&NetworkAttachmentLease {

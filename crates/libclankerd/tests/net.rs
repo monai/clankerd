@@ -50,7 +50,7 @@ impl Vmm for Recording {
                 return Err(libclankerd::Error::unavailable("wrong prefix"));
             }
             std::fs::write(
-                spec.machine_dir.join("net-lease.json"),
+                spec.machine_dir.join("network-attachment-lease.json"),
                 serde_json::to_vec(&serde_json::json!({
                     "machine_dir": device.key, "generation": response.generation.unwrap()
                 }))
@@ -472,7 +472,7 @@ fn failed_cleanup_is_reported_and_retains_identity_until_successful_stop() {
     let m = long_running(&rig.engine, "cleanup-failure");
     m.start().unwrap();
     let key = rig.last_spec().network_device.unwrap().key;
-    let lease = std::path::Path::new(&key).join("net-lease.json");
+    let lease = std::path::Path::new(&key).join("network-attachment-lease.json");
     let saved = std::fs::read(&lease).unwrap();
     *rig.service.failure.lock().unwrap() =
         Some("required cleanup failed; restart machines manually".into());
