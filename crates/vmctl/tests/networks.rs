@@ -149,7 +149,7 @@ fn update_network_preserves_workload_resources_and_created_state() {
         "virtual_network",
         "network_mode",
         "bridge_interface",
-        "shared_network",
+        "subnet",
         "shared_ipv6_prefix",
     ] {
         after["host_config"][field] = before["host_config"][field].clone();

@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::mount::Mount;
 
+pub const DEFAULT_CPUS: u32 = 2;
+pub const DEFAULT_MEMORY: u64 = 1024 * 1024 * 1024;
+
 /// What runs: the image and how its main process is invoked.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -177,11 +180,11 @@ impl std::str::FromStr for NetworkMode {
 /// macOS 15 selects a common vmnet network by its private IPv4 subnet.
 /// IPv6 configuration remains automatic and has no global family preference.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SharedNetwork {
+pub struct Ipv4Subnet {
     pub address: std::net::Ipv4Addr,
     pub prefix_len: u8,
 }
-impl Default for SharedNetwork {
+impl Default for Ipv4Subnet {
     fn default() -> Self {
         Self {
             address: std::net::Ipv4Addr::new(192, 168, 105, 0),
@@ -189,14 +192,14 @@ impl Default for SharedNetwork {
         }
     }
 }
-impl SharedNetwork {
+impl Ipv4Subnet {
     pub(crate) fn addresses(
         &self,
     ) -> crate::Result<(std::net::Ipv4Addr, std::net::Ipv4Addr, std::net::Ipv4Addr)> {
         use std::net::Ipv4Addr;
         if !(8..=30).contains(&self.prefix_len) {
             return Err(crate::Error::invalid_parameter(
-                "shared network requires an RFC1918 IPv4 subnet with prefix /8 through /30",
+                "IPv4 subnet must be private (RFC1918) with prefix /8 through /30",
             ));
         }
         let mask = u32::MAX << (32 - self.prefix_len);
@@ -204,7 +207,7 @@ impl SharedNetwork {
         let end = Ipv4Addr::from(base | !mask);
         if base & !mask != 0 || !self.address.is_private() || !end.is_private() {
             return Err(crate::Error::invalid_parameter(
-                "shared network must be an aligned RFC1918 IPv4 subnet",
+                "IPv4 subnet must be aligned and private (RFC1918)",
             ));
         }
         Ok((
@@ -214,19 +217,19 @@ impl SharedNetwork {
         ))
     }
 }
-impl std::str::FromStr for SharedNetwork {
+impl std::str::FromStr for Ipv4Subnet {
     type Err = String;
     fn from_str(text: &str) -> Result<Self, String> {
-        let (address, prefix) = text
-            .split_once('/')
-            .ok_or_else(|| "shared network needs IPv4 CIDR, e.g. 192.168.109.0/24".to_owned())?;
+        let (address, prefix) = text.split_once('/').ok_or_else(|| {
+            "expected an IPv4 subnet in CIDR notation, e.g. 192.168.109.0/24".to_owned()
+        })?;
         let network = Self {
             address: address
                 .parse()
-                .map_err(|_| "shared network needs an IPv4 address")?,
+                .map_err(|_| "subnet needs an IPv4 address")?,
             prefix_len: prefix
                 .parse()
-                .map_err(|_| "shared network needs a numeric prefix")?,
+                .map_err(|_| "IPv4 subnet needs a numeric prefix")?,
         };
         network
             .addresses()
@@ -244,7 +247,7 @@ pub struct HostConfig {
     pub network_mode: NetworkMode,
     /// Explicit physical interface for bridged networking; never follows the host default route.
     pub bridge_interface: Option<String>,
-    pub shared_network: SharedNetwork,
+    pub subnet: Ipv4Subnet,
     /// Authoritative native shared ULA /64, copied from virtual-network membership.
     pub shared_ipv6_prefix: Option<std::net::Ipv6Addr>,
     pub cpus: Option<u32>,
@@ -260,10 +263,9 @@ pub struct HostConfig {
 }
 
 pub(crate) fn validate_bridge_config(host: &HostConfig) -> crate::error::Result<()> {
-    if host.network_mode == NetworkMode::Bridged && host.shared_network != SharedNetwork::default()
-    {
+    if host.network_mode == NetworkMode::Bridged && host.subnet != Ipv4Subnet::default() {
         return Err(crate::error::Error::invalid_parameter(
-            "shared network selection does not apply to a bridged physical interface",
+            "IPv4 subnet selection does not apply to a bridged physical interface",
         ));
     }
     match (&host.network_mode, &host.bridge_interface) {

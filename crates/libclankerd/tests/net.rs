@@ -387,7 +387,7 @@ fn bridged_network_requires_an_explicit_physical_interface() {
         serde_json::json!({"network_mode":"bridged","bridge_interface":""}),
         serde_json::json!({"network_mode":"bridged","bridge_interface":"../en0"}),
         serde_json::json!({"network_mode":"shared","bridge_interface":"en0"}),
-        serde_json::json!({"network_mode":"bridged","bridge_interface":"en0","shared_network":{"address":"192.168.109.0","prefix_len":24}}),
+        serde_json::json!({"network_mode":"bridged","bridge_interface":"en0","subnet":{"address":"192.168.109.0","prefix_len":24}}),
     ] {
         let host: HostConfig = serde_json::from_value(config).unwrap();
         let error = rig
@@ -422,7 +422,7 @@ fn an_unsupported_physical_interface_fails_before_the_workload_is_launched() {
 }
 
 #[test]
-fn invalid_shared_network_selection_fails_before_creating_or_attaching_a_machine() {
+fn invalid_subnet_selection_fails_before_creating_or_attaching_a_machine() {
     let rig = rig();
     for (address, prefix_len) in [
         ("192.168.109.3", 24),
@@ -431,7 +431,7 @@ fn invalid_shared_network_selection_fails_before_creating_or_attaching_a_machine
         ("192.168.105.0", 31),
     ] {
         let host = serde_json::from_value(
-            serde_json::json!({"shared_network":{"address":address,"prefix_len":prefix_len}}),
+            serde_json::json!({"subnet":{"address":address,"prefix_len":prefix_len}}),
         )
         .unwrap();
         let error = rig

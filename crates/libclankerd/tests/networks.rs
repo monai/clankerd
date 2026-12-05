@@ -58,7 +58,7 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
         before.host_config.network_mode,
         libclankerd::NetworkMode::HostOnly
     );
-    assert_eq!(before.host_config.shared_network, network.subnet);
+    assert_eq!(before.host_config.subnet, network.subnet);
     assert_eq!(
         engine.remove_network("team").unwrap_err().kind(),
         ErrorKind::Conflict
@@ -80,10 +80,7 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
     );
     machine.stop(std::time::Duration::from_secs(10)).unwrap();
     machine.update(&before.config, host).unwrap();
-    assert_eq!(
-        machine.inspect().unwrap().host_config.shared_network,
-        next.subnet
-    );
+    assert_eq!(machine.inspect().unwrap().host_config.subnet, next.subnet);
     engine.remove_network("team").unwrap();
     machine.remove(false).unwrap();
     engine.remove_network("next").unwrap();

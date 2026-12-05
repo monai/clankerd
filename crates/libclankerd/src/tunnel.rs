@@ -66,14 +66,14 @@ impl Drop for Acceptor {
 }
 
 /// Host endpoint the guest dials; only targets in `allowed` may be reached.
-struct HostServer {
+struct HostTunnelRelay {
     path: PathBuf,
     _acceptor: Acceptor,
 }
 
 type Allowed = Arc<Mutex<Vec<Target>>>;
 
-impl HostServer {
+impl HostTunnelRelay {
     fn start(path: PathBuf, allowed: Allowed) -> Result<Self> {
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path)
@@ -87,14 +87,14 @@ impl HostServer {
             }
             Err(_) => false,
         });
-        Ok(HostServer {
+        Ok(HostTunnelRelay {
             path,
             _acceptor: acceptor,
         })
     }
 }
 
-impl Drop for HostServer {
+impl Drop for HostTunnelRelay {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
     }
@@ -212,18 +212,18 @@ fn revoke(allowed: &Allowed, target: &Target) {
 pub(crate) struct MachineTunnels {
     guest_socket: PathBuf,
     allowed: Allowed,
-    _server: Option<HostServer>,
+    _host_relay: Option<HostTunnelRelay>,
     control_socket: Option<PathBuf>,
 }
 
 impl MachineTunnels {
     pub fn start(guest_socket: PathBuf, host_socket: PathBuf) -> Result<Arc<Self>> {
         let allowed = Allowed::default();
-        let server = HostServer::start(host_socket, allowed.clone())?;
+        let host_relay = HostTunnelRelay::start(host_socket, allowed.clone())?;
         Ok(Arc::new(MachineTunnels {
             guest_socket,
             allowed,
-            _server: Some(server),
+            _host_relay: Some(host_relay),
             control_socket: None,
         }))
     }
@@ -233,7 +233,7 @@ impl MachineTunnels {
         Ok(Arc::new(Self {
             guest_socket: PathBuf::new(),
             allowed: Allowed::default(),
-            _server: None,
+            _host_relay: None,
             control_socket: Some(socket),
         }))
     }

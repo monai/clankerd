@@ -151,7 +151,7 @@ impl Network {
 fn settings(spec: &NetSpec) -> Result<Settings> {
     let host = &spec.host_config;
     let bridged = host.network_mode == NetworkMode::Bridged;
-    let (start, end, mask) = host.shared_network.addresses()?;
+    let (start, end, mask) = host.subnet.addresses()?;
     Ok(Settings {
         interface_id: interface_identity(&format!(
             "{}:{}",
@@ -168,10 +168,7 @@ fn settings(spec: &NetSpec) -> Result<Settings> {
         subnet_mask: (!bridged).then(|| mask.to_string()),
         nat66_prefix: host.shared_ipv6_prefix.map(|p| p.to_string()),
         shared_interface: host.bridge_interface.clone(),
-        subnet: format!(
-            "{}/{}",
-            host.shared_network.address, host.shared_network.prefix_len
-        ),
+        subnet: format!("{}/{}", host.subnet.address, host.subnet.prefix_len),
     })
 }
 fn identity_bytes(id: &str) -> [u8; 32] {

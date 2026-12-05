@@ -9,16 +9,6 @@ pub enum OperationMode {
     HostOnly,
     Bridged,
 }
-impl OperationMode {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Shared => "shared",
-            Self::HostOnly => "host-only",
-            Self::Bridged => "bridged",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -106,15 +96,15 @@ mod tests {
     use super::OperationMode;
 
     #[test]
-    fn as_str_matches_the_serde_spelling() {
-        for mode in [
-            OperationMode::Shared,
-            OperationMode::HostOnly,
-            OperationMode::Bridged,
+    fn operation_modes_use_canonical_wire_names() {
+        for (mode, name) in [
+            (OperationMode::Shared, "shared"),
+            (OperationMode::HostOnly, "host-only"),
+            (OperationMode::Bridged, "bridged"),
         ] {
-            let wire: String =
-                serde_json::from_str(&serde_json::to_string(&mode).unwrap()).unwrap();
-            assert_eq!(wire, mode.as_str());
+            let wire = serde_json::to_value(mode).unwrap();
+            assert_eq!(wire, name);
+            assert_eq!(serde_json::from_value::<OperationMode>(wire).unwrap(), mode);
         }
     }
 }

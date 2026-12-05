@@ -1,6 +1,6 @@
 # Clankerd
 
-Clankerd manages machines and their connectivity. This glossary defines the language used to describe machine networking.
+Clankerd manages machines, their connectivity, and their storage.
 
 ## Language
 
@@ -68,3 +68,18 @@ The third-party binaries, libraries and supporting files required by the guest c
 
 **Workload environment**:
 The image-derived filesystem and execution context inside a **machine** where the developer runs tools and services.
+
+### Storage
+
+**Base disk**:
+The disk built from an OCI image and cached as the source for **root disks**.
+_Avoid_: Base root disk, cached root disk.
+
+**Root disk**:
+A **machine**’s boot disk, cloned from a **base disk**. It holds the **workload environment**.
+
+**Volume**:
+Named persistent storage that can be mounted in a **machine**.
+
+**Volume disk**:
+The disk that holds a **volume**’s data.

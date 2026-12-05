@@ -15,7 +15,7 @@ pub(crate) struct NetSpec {
 }
 
 pub(crate) fn validate_host_config(host: &crate::HostConfig) -> Result<()> {
-    host.shared_network.addresses()?;
+    host.subnet.addresses()?;
     if let Some(prefix) = host.shared_ipv6_prefix
         && (host.network_mode != crate::NetworkMode::Shared
             || prefix.octets()[0] != 0xfd

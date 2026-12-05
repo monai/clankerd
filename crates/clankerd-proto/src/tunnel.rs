@@ -150,7 +150,7 @@ where
     };
     let mut sock_out = sock;
 
-    let to_peer = std::thread::spawn(move || {
+    let socket_to_wire = std::thread::spawn(move || {
         let mut buf = vec![0u8; MAX_PAYLOAD];
         loop {
             match sock_in.read(&mut buf) {
@@ -191,7 +191,7 @@ where
             }
         }
     }
-    let _ = to_peer.join();
+    let _ = socket_to_wire.join();
 }
 
 #[cfg(test)]

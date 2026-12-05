@@ -1,7 +1,9 @@
 //! Authoritative CLI requests and command metadata. Parsing and help share these definitions.
 use crate::parse;
 use clap::{Args, Parser, Subcommand};
-use libclankerd::{Mount, PullPolicy, RestartPolicy, SharedNetwork, SocketBinding};
+use libclankerd::{
+    DEFAULT_CPUS, DEFAULT_MEMORY, Ipv4Subnet, Mount, PullPolicy, RestartPolicy, SocketBinding,
+};
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -146,7 +148,7 @@ pub enum NetworkCommand {
         mode: libclankerd::NetworkKind,
         /// Aligned RFC1918 IPv4 CIDR; omitted: allocate an unused /24.
         #[arg(long)]
-        subnet: Option<SharedNetwork>,
+        subnet: Option<Ipv4Subnet>,
     },
     /// Inspect virtual networks as JSON.
     Inspect {
@@ -243,11 +245,11 @@ pub struct HostArgs {
     /// Physical LAN interface; selects bridged attachment.
     #[arg(long)]
     pub bridge_interface: Option<String>,
-    /// Virtual CPU count (positive integer); create default: 2.
-    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..),
+        help = format!("Virtual CPU count (positive integer); create default: {DEFAULT_CPUS}"))]
     pub cpus: Option<u32>,
-    /// Bytes or integer K/M/G/T, optionally B/iB (powers of 1024); create default: 1G.
-    #[arg(short = 'm', long, value_parser = parse::size)]
+    #[arg(short = 'm', long, value_parser = parse::size,
+        help = format!("Bytes or integer K/M/G/T, optionally B/iB (powers of 1024); create default: {}MiB", DEFAULT_MEMORY / (1 << 20)))]
     pub memory: Option<u64>,
     /// Machine restart policy: no, always, on-failure[:N], unless-stopped. Create default: no.
     #[arg(long)]
@@ -290,7 +292,7 @@ impl HostArgs {
             host.virtual_network = None;
             host.network_mode = libclankerd::NetworkMode::Bridged;
             host.bridge_interface = Some(interface.clone());
-            host.shared_network = SharedNetwork::default();
+            host.subnet = Ipv4Subnet::default();
             host.shared_ipv6_prefix = None;
         }
         if let Some(value) = self.cpus {
@@ -817,7 +819,7 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     if t == TypeId::of::<PullPolicy>() {
         return json!({"type":"pull_policy"});
     }
-    if t == TypeId::of::<SharedNetwork>() {
+    if t == TypeId::of::<Ipv4Subnet>() {
         return json!({"type":"IPv4 CIDR", "constraints":"aligned RFC1918, prefix /8 through /30"});
     }
     if t == TypeId::of::<libclankerd::NetworkKind>() {
@@ -921,7 +923,7 @@ fn effective_default(arg: &clap::Arg, resource: Option<&str>, action: &str) -> s
                 return json!({"source":"library", "value":host.restart_policy.to_string()});
             }
             "network" => {
-                return json!({"source":"library", "value":format!("{}-{}-{}", serde_json::to_value(host.network_mode).unwrap().as_str().unwrap(), host.shared_network.address, host.shared_network.prefix_len), "unless_explicit":"bridge_interface"});
+                return json!({"source":"library", "value":format!("{}-{}-{}", serde_json::to_value(host.network_mode).unwrap().as_str().unwrap(), host.subnet.address, host.subnet.prefix_len), "unless_explicit":"bridge_interface"});
             }
             "cpus" | "memory" => return json!({"source":"backend_default"}),
             "cmd" | "entrypoint" | "user" | "workdir" | "env" | "stop_signal" => {

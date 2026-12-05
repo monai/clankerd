@@ -58,13 +58,15 @@ mod volumes;
 
 pub use clankerd_proto::guest::WorkloadState;
 pub use config::{
-    HostConfig, MachineConfig, NetworkMode, PullPolicy, RestartPolicy, SharedNetwork, SocketBinding,
+    DEFAULT_CPUS, DEFAULT_MEMORY, HostConfig, Ipv4Subnet, MachineConfig, NetworkMode, PullPolicy,
+    RestartPolicy, SocketBinding,
 };
 pub use engine::{Engine, EngineConfig, ROOT_DISK};
 pub use error::{Error, ErrorKind, Result};
 pub use events::{EventAction, Events, MachineEvent};
 pub use exec::{
-    Exec, ExecConfig, ExecInfo, ExecOutput, ExecStatus, ExecStdin, ExecStreams, INHERIT_WORKING_DIR,
+    Exec, ExecConfig, ExecOutput, ExecState, ExecStatus, ExecStdin, ExecStreams,
+    INHERIT_WORKING_DIR,
 };
 pub use image_config::ImageConfig;
 pub use images::{ImageInfo, LayerInfo, short_image_id};

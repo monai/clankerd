@@ -217,7 +217,6 @@ pub(crate) fn restore_root_capacity(disk: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Reads only the geometry needed to detect a previously truncated cached base disk.
 pub(crate) fn ext4_capacity(disk: &Path) -> Result<u64> {
     use std::io::{Seek, SeekFrom};
     let mut file = File::open(disk)?;
@@ -225,7 +224,7 @@ pub(crate) fn ext4_capacity(disk: &Path) -> Result<u64> {
     let mut superblock = [0u8; 1024];
     file.read_exact(&mut superblock)?;
     if superblock[56..58] != [0x53, 0xef] {
-        return Err(Error::system("cached root disk has no ext4 superblock"));
+        return Err(Error::system("disk has no ext4 superblock"));
     }
     let word = |offset| u32::from_le_bytes(superblock[offset..offset + 4].try_into().unwrap());
     let mut blocks = u64::from(word(4));

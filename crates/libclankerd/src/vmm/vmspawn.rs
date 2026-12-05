@@ -9,13 +9,12 @@ use std::process::{Child, Command, Stdio};
 use clankerd_proto::spawn::{BOOT_WORKLOAD, SpawnSpec};
 
 use super::{BootHandle, BootSpec, Vmm};
+use crate::config::{DEFAULT_CPUS, DEFAULT_MEMORY};
 use crate::error::{Error, Result};
 
 const SPEC_FILE: &str = "vmspawn.json";
 const LOG_FILE: &str = "vmspawn.log";
 const STATUS_FILE: &str = "vmspawn-exit";
-const DEFAULT_CPUS: u32 = 2;
-const DEFAULT_MEMORY: u64 = 1024 * 1024 * 1024;
 
 /// Boots a machine through one `clankerd-vmspawn` helper process.
 ///

@@ -56,7 +56,7 @@ pub struct HostRecord {
     pub virtual_network: Option<String>,
     pub network_mode: String,
     pub bridge_interface: Option<String>,
-    pub shared_network: SubnetRecord,
+    pub subnet: SubnetRecord,
     pub shared_ipv6_prefix: Option<String>,
     pub cpus: Option<u32>,
     pub memory: Option<u64>,
@@ -271,9 +271,9 @@ impl From<MachineSummary> for MachineSummaryRecord {
                 }
                 .into(),
                 bridge_interface: h.bridge_interface,
-                shared_network: SubnetRecord {
-                    address: h.shared_network.address.to_string(),
-                    prefix_len: h.shared_network.prefix_len,
+                subnet: SubnetRecord {
+                    address: h.subnet.address.to_string(),
+                    prefix_len: h.subnet.prefix_len,
                 },
                 shared_ipv6_prefix: h.shared_ipv6_prefix.map(|p| p.to_string()),
                 cpus: h.cpus,

@@ -41,7 +41,7 @@ pub struct BootSpec {
     pub root_disk: Option<PathBuf>,
     pub cpus: Option<u32>,
     pub memory: Option<u64>,
-    /// The machine's volume images (sparse raw ext4), in mount order after
+    /// The machine's volume disks (sparse raw ext4), in mount order after
     /// the optional root disk. guestd formats, grows and mounts them per
     /// `workload.mounts`; the local stand-in ignores it.
     pub volume_disks: Vec<PathBuf>,

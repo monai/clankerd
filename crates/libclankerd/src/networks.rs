@@ -1,6 +1,6 @@
 //! Persistent virtual networks; one process-shared lock protects membership and allocation.
 use crate::store::{LifecycleLock, Store};
-use crate::{Engine, Error, HostConfig, NetworkMode, Result, SharedNetwork};
+use crate::{Engine, Error, HostConfig, Ipv4Subnet, NetworkMode, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,7 +35,7 @@ pub struct VirtualNetwork {
     pub id: String,
     pub name: String,
     pub mode: NetworkKind,
-    pub subnet: SharedNetwork,
+    pub subnet: Ipv4Subnet,
     pub ipv6_prefix: Option<std::net::Ipv6Addr>,
     pub created: SystemTime,
 }
@@ -60,7 +60,7 @@ impl VirtualNetwork {
     pub fn configure_member(&self, host: &mut HostConfig) {
         host.virtual_network = Some(self.name.clone());
         host.network_mode = self.mode.mode();
-        host.shared_network = self.subnet.clone();
+        host.subnet = self.subnet.clone();
         host.shared_ipv6_prefix = self.ipv6_prefix;
         host.bridge_interface = None;
     }
@@ -120,7 +120,7 @@ impl<'a> Networks<'a> {
         networks.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(networks)
     }
-    fn occupied(&self) -> Result<Vec<SharedNetwork>> {
+    fn occupied(&self) -> Result<Vec<Ipv4Subnet>> {
         let mut occupied: Vec<_> = self
             .list()?
             .into_iter()
@@ -129,7 +129,7 @@ impl<'a> Networks<'a> {
         for id in self.store.ids()? {
             match self.store.load(&id) {
                 Ok((record, _)) if record.host_config.network_mode != NetworkMode::Bridged => {
-                    occupied.push(record.host_config.shared_network)
+                    occupied.push(record.host_config.subnet)
                 }
                 Ok(_) => {}
                 Err(error) if error.kind() == crate::ErrorKind::NotFound => {}
@@ -142,7 +142,7 @@ impl<'a> Networks<'a> {
         &self,
         name: &str,
         mode: NetworkKind,
-        subnet: Option<SharedNetwork>,
+        subnet: Option<Ipv4Subnet>,
     ) -> Result<VirtualNetwork> {
         let path = self.path(name)?;
         if path.exists() {
@@ -163,7 +163,7 @@ impl<'a> Networks<'a> {
             }
             None => (64..=254)
                 .filter(|third| !matches!(third, 105 | 128))
-                .map(|third| SharedNetwork {
+                .map(|third| Ipv4Subnet {
                     address: std::net::Ipv4Addr::new(192, 168, third, 0),
                     prefix_len: 24,
                 })
@@ -223,12 +223,12 @@ impl<'a> Networks<'a> {
                 } else {
                     "host-only"
                 },
-                host.shared_network.address,
-                host.shared_network.prefix_len
+                host.subnet.address,
+                host.subnet.prefix_len
             );
             match self.get(&name) {
                 Ok(network) => {
-                    if network.mode != kind || network.subnet != host.shared_network {
+                    if network.mode != kind || network.subnet != host.subnet {
                         return Err(Error::conflict(
                             "implicit virtual network name conflicts with requested mode or subnet",
                         ));
@@ -236,7 +236,7 @@ impl<'a> Networks<'a> {
                     network
                 }
                 Err(error) if error.kind() == crate::ErrorKind::NotFound => {
-                    self.create(&name, kind, Some(host.shared_network.clone()))?
+                    self.create(&name, kind, Some(host.subnet.clone()))?
                 }
                 Err(error) => return Err(error),
             }
@@ -261,7 +261,7 @@ fn read_resource(root: &Path, name: &str) -> Result<VirtualNetwork> {
     }
 }
 
-fn overlaps(a: &SharedNetwork, b: &SharedNetwork) -> bool {
+fn overlaps(a: &Ipv4Subnet, b: &Ipv4Subnet) -> bool {
     let prefix = a.prefix_len.min(b.prefix_len);
     let mask = u32::MAX << (32 - prefix);
     u32::from(a.address) & mask == u32::from(b.address) & mask
@@ -271,7 +271,7 @@ impl Engine {
         &self,
         name: &str,
         mode: NetworkKind,
-        subnet: Option<SharedNetwork>,
+        subnet: Option<Ipv4Subnet>,
     ) -> Result<VirtualNetwork> {
         Networks::lock(&self.inner.store)?.create(name, mode, subnet)
     }
@@ -320,7 +320,7 @@ mod tests {
             }
             assert_eq!(
                 networks.create("after-default", mode, None).unwrap().subnet,
-                "192.168.106.0/24".parse::<SharedNetwork>().unwrap()
+                "192.168.106.0/24".parse::<Ipv4Subnet>().unwrap()
             );
             for third in 107..128 {
                 networks
@@ -336,7 +336,7 @@ mod tests {
                     .create("after-reserved", mode, None)
                     .unwrap()
                     .subnet,
-                "192.168.129.0/24".parse::<SharedNetwork>().unwrap()
+                "192.168.129.0/24".parse::<Ipv4Subnet>().unwrap()
             );
         }
     }
@@ -354,7 +354,7 @@ mod tests {
         );
         assert_eq!(
             networks.get("shared-192.168.105.0-24").unwrap().subnet,
-            "192.168.105.0/24".parse::<SharedNetwork>().unwrap()
+            "192.168.105.0/24".parse::<Ipv4Subnet>().unwrap()
         );
     }
 }

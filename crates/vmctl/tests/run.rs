@@ -245,7 +245,7 @@ fn virtual_network_creation_owns_subnet_validation() {
     let output = v(&["inspect", "member"]);
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
-        info[0]["host_config"]["shared_network"],
+        info[0]["host_config"]["subnet"],
         serde_json::json!({"address":"192.168.109.0","prefix_len":24})
     );
     assert_eq!(

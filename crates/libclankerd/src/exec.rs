@@ -20,7 +20,7 @@ use crate::error::{Error, Result};
 use crate::guest;
 
 /// Snapshot returned by [`Exec::inspect`].
-pub use clankerd_proto::guest::ExecState as ExecInfo;
+pub use clankerd_proto::guest::ExecState;
 /// Exit status of an exec; `signal` is set when the process died from one
 /// (`exit_code` is then 128 + signal, as in Docker).
 pub use clankerd_proto::guest::ExecStatus;
@@ -114,7 +114,7 @@ impl Exec {
         guest::call(&self.socket, METHOD_EXEC_KILL, &p, None).map(drop)
     }
 
-    pub fn inspect(&self) -> Result<ExecInfo> {
+    pub fn inspect(&self) -> Result<ExecState> {
         let v = guest::call(
             &self.socket,
             METHOD_EXEC_INSPECT,

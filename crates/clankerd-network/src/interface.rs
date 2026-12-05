@@ -1,5 +1,5 @@
 //! Own the native interface, its callbacks, and the socket that wakes packet I/O.
-use clankerd_network_ipc::Settings;
+use clankerd_network_ipc::{OperationMode, Settings};
 use std::{
     ffi::{CStr, CString, c_char, c_void},
     io,
@@ -9,9 +9,12 @@ use std::{
 };
 
 unsafe extern "C" {
+    static CLANKERD_VMNET_SHARED_MODE: u64;
+    static CLANKERD_VMNET_HOST_MODE: u64;
+    static CLANKERD_VMNET_BRIDGED_MODE: u64;
     fn clankerd_vmnet_create(
         identity: *const c_char,
-        mode: *const c_char,
+        operation: u64,
         start: *const c_char,
         end: *const c_char,
         mask: *const c_char,
@@ -58,7 +61,6 @@ impl Interface {
         let wake = Arc::new(wake);
         let strings = [
             Some(settings.interface_id.as_str()),
-            Some(settings.operation_mode.as_str()),
             settings.start_address.as_deref(),
             settings.end_address.as_deref(),
             settings.subnet_mask.as_deref(),
@@ -74,8 +76,14 @@ impl Interface {
             .map(|s| s.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()))
             .collect();
         let mut prefix = std::ptr::null_mut();
-        let handle =
-            unsafe { clankerd_vmnet_create(p[0], p[1], p[2], p[3], p[4], p[5], p[6], &mut prefix) };
+        let handle = unsafe {
+            let operation = match settings.operation_mode {
+                OperationMode::Shared => CLANKERD_VMNET_SHARED_MODE,
+                OperationMode::HostOnly => CLANKERD_VMNET_HOST_MODE,
+                OperationMode::Bridged => CLANKERD_VMNET_BRIDGED_MODE,
+            };
+            clankerd_vmnet_create(p[0], operation, p[1], p[2], p[3], p[4], p[5], &mut prefix)
+        };
         if handle.is_null() {
             return Err("vmnet interface creation failed".into());
         }

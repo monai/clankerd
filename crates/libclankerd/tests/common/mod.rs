@@ -85,7 +85,7 @@ pub fn create(engine: &Engine, name: &str, script: &str) -> Machine {
 }
 
 /// Stands in for the population boot: stores the merged tar it is handed in the
-/// "base_disk" file, and counts its runs.
+/// base disk, and counts its runs.
 #[derive(Default)]
 pub struct TarCapture {
     pub runs: std::sync::atomic::AtomicUsize,

@@ -154,7 +154,7 @@ impl VolumeStore {
         Ok(())
     }
 
-    /// Makes the image at least `target_size` bytes (never shrinks) and
+    /// Makes the volume disk at least `target_size` bytes (never shrinks) and
     /// returns its size. The guest grows the filesystem into the new space at
     /// boot.
     pub fn grow_to(&self, name: &str, target_size: Option<u64>) -> Result<u64> {
