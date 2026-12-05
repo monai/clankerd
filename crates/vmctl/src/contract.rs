@@ -144,7 +144,7 @@ pub enum VirtualNetworkCommand {
     Create {
         name: String,
         /// Virtual network mode: shared or host-only.
-        #[arg(long, default_value = "shared", value_parser = mode_parser())]
+        #[arg(long, default_value = libclankerd::VirtualNetworkMode::Shared.as_str(), value_parser = virtual_network_mode_parser())]
         mode: libclankerd::VirtualNetworkMode,
         /// Aligned RFC1918 IPv4 CIDR; omitted: allocate an unused /24.
         #[arg(long)]
@@ -290,7 +290,7 @@ impl HostArgs {
         }
         if let Some(interface) = &self.bridge_interface {
             host.virtual_network = None;
-            host.network_mode = libclankerd::NetworkMode::Bridged;
+            host.network_mode = libclankerd::NetworkAttachmentMode::Bridged;
             host.bridge_interface = Some(interface.clone());
             host.subnet = Ipv4Subnet::default();
             host.shared_ipv6_prefix = None;
@@ -761,10 +761,13 @@ fn pull_parser() -> impl clap::builder::TypedValueParser<Value = PullPolicy> {
     clap::builder::PossibleValuesParser::new(["missing", "always", "never"])
         .map(|s| s.parse().expect("declared pull policy"))
 }
-fn mode_parser() -> impl clap::builder::TypedValueParser<Value = libclankerd::VirtualNetworkMode> {
+fn virtual_network_mode_parser()
+-> impl clap::builder::TypedValueParser<Value = libclankerd::VirtualNetworkMode> {
     use clap::builder::TypedValueParser;
-    clap::builder::PossibleValuesParser::new(["shared", "host-only"])
-        .map(|s| s.parse().expect("declared network kind"))
+    clap::builder::PossibleValuesParser::new(
+        libclankerd::VirtualNetworkMode::ALL.map(libclankerd::VirtualNetworkMode::as_str),
+    )
+    .map(|s| s.parse().expect("declared virtual network mode"))
 }
 
 #[derive(serde::Serialize)]
@@ -923,7 +926,7 @@ fn effective_default(arg: &clap::Arg, resource: Option<&str>, action: &str) -> s
                 return json!({"source":"library", "value":host.restart_policy.to_string()});
             }
             "network" => {
-                return json!({"source":"library", "value":format!("{}-{}-{}", serde_json::to_value(host.network_mode).unwrap().as_str().unwrap(), host.subnet.address, host.subnet.prefix_len), "unless_explicit":"bridge_interface"});
+                return json!({"source":"library", "value":format!("{}-{}-{}", host.network_mode.as_str(), host.subnet.address, host.subnet.prefix_len), "unless_explicit":"bridge_interface"});
             }
             "cpus" | "memory" => return json!({"source":"backend_default"}),
             "cmd" | "entrypoint" | "user" | "workdir" | "env" | "stop_signal" => {

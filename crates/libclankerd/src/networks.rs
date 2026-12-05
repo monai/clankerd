@@ -1,6 +1,6 @@
 //! Persistent virtual networks; one process-shared lock protects membership and allocation.
 use crate::store::{LifecycleLock, Store};
-use crate::{Engine, Error, HostConfig, Ipv4Subnet, NetworkMode, Result};
+use crate::{Engine, Error, HostConfig, Ipv4Subnet, NetworkAttachmentMode, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,18 +15,23 @@ pub enum VirtualNetworkMode {
 impl std::str::FromStr for VirtualNetworkMode {
     type Err = String;
     fn from_str(text: &str) -> std::result::Result<Self, String> {
-        match text {
-            "shared" => Ok(Self::Shared),
-            "host-only" => Ok(Self::HostOnly),
-            _ => Err("virtual network mode must be shared or host-only".into()),
-        }
+        Self::ALL
+            .into_iter()
+            .find(|mode| mode.as_str() == text)
+            .ok_or_else(|| "virtual network mode must be shared or host-only".into())
     }
 }
 impl VirtualNetworkMode {
-    fn mode(self) -> NetworkMode {
+    pub const ALL: [Self; 2] = [Self::Shared, Self::HostOnly];
+
+    pub const fn as_str(self) -> &'static str {
+        self.attachment_mode().as_str()
+    }
+
+    const fn attachment_mode(self) -> NetworkAttachmentMode {
         match self {
-            Self::Shared => NetworkMode::Shared,
-            Self::HostOnly => NetworkMode::HostOnly,
+            Self::Shared => NetworkAttachmentMode::Shared,
+            Self::HostOnly => NetworkAttachmentMode::HostOnly,
         }
     }
 }
@@ -59,7 +64,7 @@ impl VirtualNetwork {
     /// Persist the result with [`crate::Machine::update`] before starting the machine.
     pub fn configure_member(&self, host: &mut HostConfig) {
         host.virtual_network = Some(self.name.clone());
-        host.network_mode = self.mode.mode();
+        host.network_mode = self.mode.attachment_mode();
         host.subnet = self.subnet.clone();
         host.shared_ipv6_prefix = self.ipv6_prefix;
         host.bridge_interface = None;
@@ -128,7 +133,9 @@ impl<'a> VirtualNetworkStore<'a> {
             .collect();
         for id in self.store.ids()? {
             match self.store.load(&id) {
-                Ok((record, _)) if record.host_config.network_mode != NetworkMode::Bridged => {
+                Ok((record, _))
+                    if record.host_config.network_mode != NetworkAttachmentMode::Bridged =>
+                {
                     occupied.push(record.host_config.subnet)
                 }
                 Ok(_) => {}
@@ -200,7 +207,7 @@ impl<'a> VirtualNetworkStore<'a> {
         Ok(network)
     }
     pub(crate) fn assign(&self, host: &mut HostConfig) -> Result<()> {
-        if host.network_mode == NetworkMode::Bridged {
+        if host.network_mode == NetworkAttachmentMode::Bridged {
             if host.virtual_network.is_some() {
                 return Err(Error::invalid_parameter(
                     "bridged attachment cannot join a virtual network",
@@ -211,24 +218,20 @@ impl<'a> VirtualNetworkStore<'a> {
         let network = if let Some(name) = &host.virtual_network {
             self.get(name)?
         } else {
-            let kind = if host.network_mode == NetworkMode::HostOnly {
+            let mode = if host.network_mode == NetworkAttachmentMode::HostOnly {
                 VirtualNetworkMode::HostOnly
             } else {
                 VirtualNetworkMode::Shared
             };
             let name = format!(
                 "{}-{}-{}",
-                if kind == VirtualNetworkMode::Shared {
-                    "shared"
-                } else {
-                    "host-only"
-                },
+                mode.as_str(),
                 host.subnet.address,
                 host.subnet.prefix_len
             );
             match self.get(&name) {
                 Ok(network) => {
-                    if network.mode != kind || network.subnet != host.subnet {
+                    if network.mode != mode || network.subnet != host.subnet {
                         return Err(Error::conflict(
                             "implicit virtual network name conflicts with requested mode or subnet",
                         ));
@@ -236,7 +239,7 @@ impl<'a> VirtualNetworkStore<'a> {
                     network
                 }
                 Err(error) if error.kind() == crate::ErrorKind::NotFound => {
-                    self.create(&name, kind, Some(host.subnet.clone()))?
+                    self.create(&name, mode, Some(host.subnet.clone()))?
                 }
                 Err(error) => return Err(error),
             }

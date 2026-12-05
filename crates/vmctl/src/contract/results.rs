@@ -264,12 +264,7 @@ impl From<MachineSummary> for MachineSummaryRecord {
             },
             host_config: HostRecord {
                 virtual_network: h.virtual_network,
-                network_mode: match h.network_mode {
-                    libclankerd::NetworkMode::Shared => "shared",
-                    libclankerd::NetworkMode::HostOnly => "host-only",
-                    libclankerd::NetworkMode::Bridged => "bridged",
-                }
-                .into(),
+                network_mode: h.network_mode.as_str().into(),
                 bridge_interface: h.bridge_interface,
                 subnet: SubnetRecord {
                     address: h.subnet.address.to_string(),
@@ -361,11 +356,7 @@ impl From<VirtualNetwork> for VirtualNetworkRecord {
         Self {
             id: n.id,
             name: n.name,
-            mode: match n.mode {
-                libclankerd::VirtualNetworkMode::Shared => "shared",
-                libclankerd::VirtualNetworkMode::HostOnly => "host-only",
-            }
-            .into(),
+            mode: n.mode.as_str().into(),
             subnet: SubnetRecord {
                 address: n.subnet.address.to_string(),
                 prefix_len: n.subnet.prefix_len,

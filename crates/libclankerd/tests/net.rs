@@ -155,35 +155,24 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
 }
 #[test]
 fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
-    for (name, mode, expected) in [
-        (
-            "shared",
-            libclankerd::NetworkMode::Shared,
-            clankerd_network_ipc::OperationMode::Shared,
-        ),
-        (
-            "host-only",
-            libclankerd::NetworkMode::HostOnly,
-            clankerd_network_ipc::OperationMode::HostOnly,
-        ),
-        (
-            "bridged",
-            libclankerd::NetworkMode::Bridged,
-            clankerd_network_ipc::OperationMode::Bridged,
-        ),
+    use libclankerd::NetworkAttachmentMode;
+
+    for (name, mode) in [
+        ("shared", NetworkAttachmentMode::Shared),
+        ("host-only", NetworkAttachmentMode::HostOnly),
+        ("bridged", NetworkAttachmentMode::Bridged),
     ] {
         let rig = rig();
         let host = HostConfig {
             network_mode: mode,
-            bridge_interface: (expected == clankerd_network_ipc::OperationMode::Bridged)
-                .then(|| "en0".into()),
+            bridge_interface: (mode == NetworkAttachmentMode::Bridged).then(|| "en0".into()),
             ..Default::default()
         };
         let m = rig.engine.create(Some(name), sh("sleep 60"), host).unwrap();
         m.start().unwrap();
         let initial = rig.service.last();
-        assert_eq!(initial.operation_mode, expected);
-        if expected == clankerd_network_ipc::OperationMode::Bridged {
+        assert_eq!(initial.operation_mode, mode);
+        if mode == NetworkAttachmentMode::Bridged {
             assert_eq!(initial.bridge_interface.as_deref(), Some("en0"));
             assert!(initial.start_address.is_none());
         } else {
@@ -191,7 +180,7 @@ fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
         }
         assert_eq!(
             initial.nat66_prefix.is_some(),
-            expected == clankerd_network_ipc::OperationMode::Shared
+            mode == NetworkAttachmentMode::Shared
         );
         m.stop(Duration::from_secs(10)).unwrap();
         m.start().unwrap();
@@ -452,7 +441,7 @@ fn invalid_subnet_selection_fails_before_creating_or_attaching_a_machine() {
 fn host_only_members_share_the_same_virtual_network() {
     let rig = rig();
     let host = HostConfig {
-        network_mode: libclankerd::NetworkMode::HostOnly,
+        network_mode: libclankerd::NetworkAttachmentMode::HostOnly,
         ..Default::default()
     };
     let a = rig

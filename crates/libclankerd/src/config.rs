@@ -1,5 +1,6 @@
 //! Machine configuration, split like Docker's `Config` / `HostConfig`.
 
+use crate::NetworkAttachmentMode;
 pub use clankerd_proto::tunnel::SocketBinding;
 
 use serde::{Deserialize, Serialize};
@@ -155,28 +156,6 @@ impl std::fmt::Display for PullPolicy {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum NetworkMode {
-    #[default]
-    Shared,
-    HostOnly,
-    Bridged,
-}
-
-impl std::str::FromStr for NetworkMode {
-    type Err = String;
-
-    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
-        match value {
-            "shared" => Ok(Self::Shared),
-            "bridged" => Ok(Self::Bridged),
-            "host-only" => Ok(Self::HostOnly),
-            _ => Err("network mode must be shared, host-only or bridged".into()),
-        }
-    }
-}
-
 /// macOS 15 selects a common vmnet network by its private IPv4 subnet.
 /// IPv6 configuration remains automatic and has no global family preference.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -244,7 +223,7 @@ impl std::str::FromStr for Ipv4Subnet {
 pub struct HostConfig {
     /// Canonical virtual network membership; bridged attachments have none.
     pub virtual_network: Option<String>,
-    pub network_mode: NetworkMode,
+    pub network_mode: NetworkAttachmentMode,
     /// Explicit physical interface for bridged networking; never follows the host default route.
     pub bridge_interface: Option<String>,
     pub subnet: Ipv4Subnet,
@@ -263,13 +242,13 @@ pub struct HostConfig {
 }
 
 pub(crate) fn validate_bridge_config(host: &HostConfig) -> crate::error::Result<()> {
-    if host.network_mode == NetworkMode::Bridged && host.subnet != Ipv4Subnet::default() {
+    if host.network_mode == NetworkAttachmentMode::Bridged && host.subnet != Ipv4Subnet::default() {
         return Err(crate::error::Error::invalid_parameter(
             "IPv4 subnet selection does not apply to a bridged physical interface",
         ));
     }
     match (&host.network_mode, &host.bridge_interface) {
-        (NetworkMode::Bridged, Some(interface))
+        (NetworkAttachmentMode::Bridged, Some(interface))
             if !interface.is_empty()
                 && interface.len() < libc::IFNAMSIZ
                 && interface
@@ -278,7 +257,7 @@ pub(crate) fn validate_bridge_config(host: &HostConfig) -> crate::error::Result<
         {
             Ok(())
         }
-        (NetworkMode::Bridged, _) => Err(crate::error::Error::invalid_parameter(
+        (NetworkAttachmentMode::Bridged, _) => Err(crate::error::Error::invalid_parameter(
             "bridged networking requires an explicit physical bridge interface name",
         )),
         (_, Some(_)) => Err(crate::error::Error::invalid_parameter(

@@ -1,5 +1,5 @@
 //! Validate selected IPv4/IPv6 source bounds before a guest frame reaches vmnet.
-use clankerd_network_ipc::{OperationMode, Settings};
+use clankerd_network_ipc::{NetworkAttachmentMode, Settings};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 const NEXT_HEADER_ICMPV6: u8 = 58;
@@ -28,8 +28,8 @@ impl Policy {
             return Err("expected aligned subnet /8 through /30".into());
         }
         Ok(Self {
-            bridged: settings.operation_mode == OperationMode::Bridged,
-            host_only: settings.operation_mode == OperationMode::HostOnly,
+            bridged: settings.operation_mode == NetworkAttachmentMode::Bridged,
+            host_only: settings.operation_mode == NetworkAttachmentMode::HostOnly,
             base,
             mask: u32::MAX << (32 - bits),
             prefix: settings

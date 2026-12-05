@@ -56,7 +56,7 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
     let before = machine.inspect().unwrap();
     assert_eq!(
         before.host_config.network_mode,
-        libclankerd::NetworkMode::HostOnly
+        libclankerd::NetworkAttachmentMode::HostOnly
     );
     assert_eq!(before.host_config.subnet, network.subnet);
     assert_eq!(
@@ -240,12 +240,12 @@ fn shared_resources_always_own_a_stable_prefix_and_host_only_resources_do_not() 
         libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
     )))
     .unwrap();
-    for (name, kind) in [
+    for (name, mode) in [
         ("example-shared", VirtualNetworkMode::Shared),
         ("example-host", VirtualNetworkMode::HostOnly),
     ] {
-        let network = engine.create_network(name, kind, None).unwrap();
-        match kind {
+        let network = engine.create_network(name, mode, None).unwrap();
+        match mode {
             VirtualNetworkMode::Shared => {
                 let prefix = network.ipv6_prefix.unwrap();
                 assert_eq!(prefix.octets()[0], 0xfd);
@@ -270,7 +270,7 @@ fn shared_resources_always_own_a_stable_prefix_and_host_only_resources_do_not() 
 
 #[test]
 fn persisted_networks_reject_prefixes_inconsistent_with_their_mode() {
-    for (kind, prefix) in [
+    for (mode, prefix) in [
         (VirtualNetworkMode::Shared, serde_json::Value::Null),
         (VirtualNetworkMode::Shared, serde_json::json!("2001:db8::")),
         (VirtualNetworkMode::Shared, serde_json::json!("fd00::1")),
@@ -281,7 +281,7 @@ fn persisted_networks_reject_prefixes_inconsistent_with_their_mode() {
             libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
         )))
         .unwrap();
-        engine.create_network("example", kind, None).unwrap();
+        engine.create_network("example", mode, None).unwrap();
         let path = env.root().join("state/networks/example.json");
         let mut record: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();

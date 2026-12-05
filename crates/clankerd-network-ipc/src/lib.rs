@@ -2,18 +2,39 @@
 use std::io;
 use std::os::fd::OwnedFd;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum OperationMode {
+pub enum NetworkAttachmentMode {
+    #[default]
     Shared,
     HostOnly,
     Bridged,
 }
+impl NetworkAttachmentMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Shared => "shared",
+            Self::HostOnly => "host-only",
+            Self::Bridged => "bridged",
+        }
+    }
+}
+
+impl std::str::FromStr for NetworkAttachmentMode {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let value = serde::de::value::StrDeserializer::<serde::de::value::Error>::new(value);
+        serde::Deserialize::deserialize(value)
+            .map_err(|_| "network attachment mode must be shared, host-only or bridged".into())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub interface_id: String,
-    pub operation_mode: OperationMode,
+    pub operation_mode: NetworkAttachmentMode,
     pub start_address: Option<String>,
     pub end_address: Option<String>,
     pub subnet_mask: Option<String>,
@@ -93,18 +114,23 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
-    use super::OperationMode;
+    use super::NetworkAttachmentMode;
 
     #[test]
-    fn operation_modes_use_canonical_wire_names() {
+    fn network_attachment_modes_use_canonical_wire_names() {
         for (mode, name) in [
-            (OperationMode::Shared, "shared"),
-            (OperationMode::HostOnly, "host-only"),
-            (OperationMode::Bridged, "bridged"),
+            (NetworkAttachmentMode::Shared, "shared"),
+            (NetworkAttachmentMode::HostOnly, "host-only"),
+            (NetworkAttachmentMode::Bridged, "bridged"),
         ] {
+            assert_eq!(mode.as_str(), name);
+            assert_eq!(name.parse::<NetworkAttachmentMode>().unwrap(), mode);
             let wire = serde_json::to_value(mode).unwrap();
             assert_eq!(wire, name);
-            assert_eq!(serde_json::from_value::<OperationMode>(wire).unwrap(), mode);
+            assert_eq!(
+                serde_json::from_value::<NetworkAttachmentMode>(wire).unwrap(),
+                mode
+            );
         }
     }
 }

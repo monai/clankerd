@@ -1,5 +1,5 @@
 //! Own the native interface, its callbacks, and the socket that wakes packet I/O.
-use clankerd_network_ipc::{OperationMode, Settings};
+use clankerd_network_ipc::{NetworkAttachmentMode, Settings};
 use std::{
     ffi::{CStr, CString, c_char, c_void},
     io,
@@ -78,9 +78,9 @@ impl Interface {
         let mut prefix = std::ptr::null_mut();
         let handle = unsafe {
             let operation = match settings.operation_mode {
-                OperationMode::Shared => CLANKERD_VMNET_SHARED_MODE,
-                OperationMode::HostOnly => CLANKERD_VMNET_HOST_MODE,
-                OperationMode::Bridged => CLANKERD_VMNET_BRIDGED_MODE,
+                NetworkAttachmentMode::Shared => CLANKERD_VMNET_SHARED_MODE,
+                NetworkAttachmentMode::HostOnly => CLANKERD_VMNET_HOST_MODE,
+                NetworkAttachmentMode::Bridged => CLANKERD_VMNET_BRIDGED_MODE,
             };
             clankerd_vmnet_create(p[0], operation, p[1], p[2], p[3], p[4], p[5], &mut prefix)
         };
