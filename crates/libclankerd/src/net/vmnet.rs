@@ -167,7 +167,7 @@ fn settings(spec: &NetSpec) -> Result<Settings> {
         end_address: (!bridged).then(|| end.to_string()),
         subnet_mask: (!bridged).then(|| mask.to_string()),
         nat66_prefix: host.shared_ipv6_prefix.map(|p| p.to_string()),
-        shared_interface: host.bridge_interface.clone(),
+        bridge_interface: host.bridge_interface.clone(),
         subnet: format!("{}/{}", host.subnet.address, host.subnet.prefix_len),
     })
 }

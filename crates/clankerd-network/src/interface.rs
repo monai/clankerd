@@ -65,7 +65,7 @@ impl Interface {
             settings.end_address.as_deref(),
             settings.subnet_mask.as_deref(),
             settings.nat66_prefix.as_deref(),
-            settings.shared_interface.as_deref(),
+            settings.bridge_interface.as_deref(),
         ]
         .map(|s| s.map(CString::new).transpose())
         .into_iter()

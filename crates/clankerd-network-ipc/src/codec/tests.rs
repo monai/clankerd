@@ -22,7 +22,7 @@ fn protocol_models_round_trip_through_native_objects() {
         end_address: Some("192.168.231.254".into()),
         subnet_mask: Some("255.255.255.0".into()),
         nat66_prefix: None,
-        shared_interface: None,
+        bridge_interface: None,
         subnet: "192.168.231.0/24".into(),
     };
     for request in [

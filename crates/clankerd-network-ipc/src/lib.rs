@@ -18,7 +18,7 @@ pub struct Settings {
     pub end_address: Option<String>,
     pub subnet_mask: Option<String>,
     pub nat66_prefix: Option<String>,
-    pub shared_interface: Option<String>,
+    pub bridge_interface: Option<String>,
     pub subnet: String,
 }
 

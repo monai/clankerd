@@ -184,7 +184,7 @@ fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
         let initial = rig.service.last();
         assert_eq!(initial.operation_mode, expected);
         if expected == clankerd_network_ipc::OperationMode::Bridged {
-            assert_eq!(initial.shared_interface.as_deref(), Some("en0"));
+            assert_eq!(initial.bridge_interface.as_deref(), Some("en0"));
             assert!(initial.start_address.is_none());
         } else {
             assert!(initial.start_address.is_some());

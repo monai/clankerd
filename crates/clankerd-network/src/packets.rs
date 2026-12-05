@@ -321,7 +321,7 @@ mod tests {
                 end_address: None,
                 subnet_mask: None,
                 nat66_prefix: None,
-                shared_interface: None,
+                bridge_interface: None,
                 subnet: "192.168.105.0/24".into(),
             };
             let policy = Policy::new(&settings).unwrap();
