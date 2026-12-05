@@ -14,7 +14,7 @@ use crate::events::{EventBus, Events};
 use crate::image_config::ImageConfig;
 use crate::images::{ImageInfo, ImageStore};
 use crate::machine::{Machine, MachineSummary};
-use crate::net::{NetSpec, Network};
+use crate::network::{NetworkAttachmentManager, NetworkAttachmentSpec};
 use crate::rootdisk::{DiskPopulator, clone_file, ensure_base};
 use crate::state::MachineState;
 use crate::store::{MachineRecord, Store};
@@ -46,7 +46,7 @@ pub struct EngineConfig {
     pub insecure_registries: Vec<String>,
     /// Gives machines a native virtio NIC through the system helper. Without one,
     /// machines boot with no NIC.
-    pub net: Option<Arc<Network>>,
+    pub network_attachment_manager: Option<Arc<NetworkAttachmentManager>>,
 }
 
 impl EngineConfig {
@@ -61,7 +61,7 @@ impl EngineConfig {
             cache_dir: None,
             populator: None,
             insecure_registries: Vec::new(),
-            net: None,
+            network_attachment_manager: None,
         }
     }
 
@@ -110,7 +110,7 @@ pub(crate) struct Inner {
     pub start_timeout: Duration,
     pub images: Option<ImageStore>,
     pub populator: Option<Arc<dyn DiskPopulator>>,
-    pub net: Option<Arc<Network>>,
+    pub network_attachment_manager: Option<Arc<NetworkAttachmentManager>>,
     /// Serialises state read-modify-write; holds ids whose start is in flight.
     pub guarded: Mutex<HashSet<String>>,
     /// Signalled on every state change.
@@ -177,13 +177,13 @@ impl Inner {
         drop(removed);
     }
 
-    pub fn net_spec(&self, id: &str) -> NetSpec {
+    pub fn network_attachment_spec(&self, id: &str) -> NetworkAttachmentSpec {
         let host_config = self
             .store
             .load(id)
             .map(|(record, _)| record.host_config)
             .unwrap_or_default();
-        NetSpec {
+        NetworkAttachmentSpec {
             machine_id: id.to_owned(),
             host_config,
             machine_dir: self.store.machine_dir(id),
@@ -191,9 +191,9 @@ impl Inner {
     }
 
     /// Releases the machine’s native network attachment.
-    pub fn stop_net(&self, id: &str) -> Result<()> {
-        if let Some(net) = &self.net {
-            net.stop(&self.net_spec(id))?;
+    pub fn stop_network_attachment(&self, id: &str) -> Result<()> {
+        if let Some(manager) = &self.network_attachment_manager {
+            manager.stop(&self.network_attachment_spec(id))?;
         }
         Ok(())
     }
@@ -280,7 +280,7 @@ impl Engine {
                 None => None,
             },
             populator: config.populator,
-            net: config.net,
+            network_attachment_manager: config.network_attachment_manager,
             guarded: Mutex::default(),
             changed: Condvar::new(),
             forced: Mutex::default(),
@@ -312,7 +312,7 @@ impl Engine {
         validate_stop_signal(&config.stop_signal)?;
         validate_host_config(&host_config)?;
         crate::config::validate_bridge_config(&host_config)?;
-        crate::net::validate_host_config(&host_config)?;
+        crate::network::validate_host_config(&host_config)?;
         crate::mount::validate(&host_config.mounts)?;
         if let Some(name) = name {
             validate_name(name)?;

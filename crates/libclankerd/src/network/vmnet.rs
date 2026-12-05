@@ -1,14 +1,14 @@
-use super::NetSpec;
+use super::NetworkAttachmentSpec;
 use crate::{Error, NetworkAttachmentMode, Result};
-use clankerd_network_ipc::{Connection, Request, Response, Settings};
+use clankerd_network_ipc::{Connection, NetworkInterfaceSettings, Request, Response};
 use clankerd_proto::spawn::NetworkDeviceSpec;
 use std::{fs, path::Path, sync::Arc};
 
-pub trait NetworkService: Send + Sync {
+pub trait NetworkHelperTransport: Send + Sync {
     fn request(&self, request: &Request) -> std::io::Result<Response>;
 }
-struct SystemService;
-impl NetworkService for SystemService {
+struct SystemNetworkHelperTransport;
+impl NetworkHelperTransport for SystemNetworkHelperTransport {
     fn request(&self, request: &Request) -> std::io::Result<Response> {
         Connection::connect()?
             .request(request)
@@ -16,37 +16,37 @@ impl NetworkService for SystemService {
     }
 }
 /// Controls native interfaces owned by the system network helper.
-pub struct Network {
-    service: Arc<dyn NetworkService>,
+pub struct NetworkAttachmentManager {
+    transport: Arc<dyn NetworkHelperTransport>,
 }
-impl Default for Network {
+impl Default for NetworkAttachmentManager {
     fn default() -> Self {
         Self {
-            service: Arc::new(SystemService),
+            transport: Arc::new(SystemNetworkHelperTransport),
         }
     }
 }
-impl Network {
-    pub fn with_service(service: Arc<dyn NetworkService>) -> Self {
-        Self { service }
+impl NetworkAttachmentManager {
+    pub fn with_transport(transport: Arc<dyn NetworkHelperTransport>) -> Self {
+        Self { transport }
     }
     fn request(&self, request: &Request) -> Result<Response> {
-        self.service
+        self.transport
             .request(request)
             .map_err(|e| Error::unavailable(e.to_string()))
     }
 }
 #[derive(serde::Serialize, serde::Deserialize)]
-struct Lease {
+struct NetworkAttachmentLease {
     machine_dir: String,
     generation: String,
 }
-const LEASE: &str = "net-lease.json";
-pub struct NativeInterface {
+const LEASE_FILE: &str = "net-lease.json";
+pub struct NetworkInterfaceHandle {
     pub packet: std::os::fd::OwnedFd,
     pub connection: Connection,
 }
-impl NativeInterface {
+impl NetworkInterfaceHandle {
     pub fn open(device: &NetworkDeviceSpec) -> std::io::Result<Self> {
         let connection = Connection::connect()?;
         let reply = connection.request(&Request::Create {
@@ -81,12 +81,12 @@ impl NativeInterface {
         let temporary = Path::new(&device.key).join("net-lease.tmp");
         fs::write(
             &temporary,
-            serde_json::to_vec(&Lease {
+            serde_json::to_vec(&NetworkAttachmentLease {
                 machine_dir: device.key.clone(),
                 generation,
             })?,
         )?;
-        fs::rename(temporary, Path::new(&device.key).join(LEASE))?;
+        fs::rename(temporary, Path::new(&device.key).join(LEASE_FILE))?;
         Ok(Self {
             packet: reply
                 .packet
@@ -95,11 +95,11 @@ impl NativeInterface {
         })
     }
 }
-fn read_lease(dir: &Path) -> Option<Lease> {
-    serde_json::from_slice(&fs::read(dir.join(LEASE)).ok()?).ok()
+fn read_lease(dir: &Path) -> Option<NetworkAttachmentLease> {
+    serde_json::from_slice(&fs::read(dir.join(LEASE_FILE)).ok()?).ok()
 }
-impl Network {
-    pub(crate) fn start(&self, spec: &NetSpec) -> Result<NetworkDeviceSpec> {
+impl NetworkAttachmentManager {
+    pub(crate) fn prepare_device(&self, spec: &NetworkAttachmentSpec) -> Result<NetworkDeviceSpec> {
         crate::config::validate_bridge_config(&spec.host_config)?;
         super::validate_host_config(&spec.host_config)?;
         let host = &spec.host_config;
@@ -117,7 +117,7 @@ impl Network {
         }
         self.stop(spec)?;
         let key = spec.machine_dir.to_string_lossy().into_owned();
-        let settings = settings(spec)?;
+        let settings = interface_settings(spec)?;
         Ok(NetworkDeviceSpec {
             key,
             settings,
@@ -125,13 +125,13 @@ impl Network {
         })
     }
 
-    pub(crate) fn stop(&self, spec: &NetSpec) -> Result<()> {
+    pub(crate) fn stop(&self, spec: &NetworkAttachmentSpec) -> Result<()> {
         if let Some(lease) = read_lease(&spec.machine_dir) {
             self.request(&Request::Stop {
                 key: lease.machine_dir,
                 generation: lease.generation,
             })?;
-            match fs::remove_file(spec.machine_dir.join(LEASE)) {
+            match fs::remove_file(spec.machine_dir.join(LEASE_FILE)) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
@@ -140,7 +140,7 @@ impl Network {
         Ok(())
     }
 
-    pub(crate) fn connected(&self, spec: &NetSpec) -> bool {
+    pub(crate) fn connected(&self, spec: &NetworkAttachmentSpec) -> bool {
         read_lease(&spec.machine_dir).is_some_and(|lease| {
             self.request(&Request::Status {
                 key: lease.machine_dir,
@@ -150,11 +150,11 @@ impl Network {
         })
     }
 }
-fn settings(spec: &NetSpec) -> Result<Settings> {
+fn interface_settings(spec: &NetworkAttachmentSpec) -> Result<NetworkInterfaceSettings> {
     let host = &spec.host_config;
     let bridged = host.network_attachment_mode == NetworkAttachmentMode::Bridged;
     let (start, end, mask) = host.subnet.addresses()?;
-    Ok(Settings {
+    Ok(NetworkInterfaceSettings {
         interface_id: interface_identity(&format!(
             "{}:{}",
             unsafe { libc::getuid() },

@@ -143,7 +143,7 @@ impl Machine {
     pub(crate) fn summary(&self) -> Result<MachineSummary> {
         let (record, state) = self.inner.store.load(&self.id)?;
         let mut network: Option<clankerd_proto::guest::NetworkStatus> =
-            if state.status == Status::Running && self.inner.net.is_some() {
+            if state.status == Status::Running && self.inner.network_attachment_manager.is_some() {
                 guest::call(
                     &self.inner.socket_path(&self.id),
                     clankerd_proto::guest::METHOD_NETWORK_STATUS,
@@ -155,8 +155,9 @@ impl Machine {
             } else {
                 None
             };
-        if let (Some(network), Some(native)) = (&mut network, &self.inner.net)
-            && !native.connected(&self.inner.net_spec(&self.id))
+        if let (Some(network), Some(manager)) =
+            (&mut network, &self.inner.network_attachment_manager)
+            && !manager.connected(&self.inner.network_attachment_spec(&self.id))
         {
             for family in [&mut network.ipv4, &mut network.ipv6] {
                 family.local_available = false;
@@ -274,14 +275,16 @@ impl Machine {
         )?;
         let mut argv = info.config.entrypoint.clone();
         argv.extend(info.config.cmd.iter().cloned());
-        let network_device = match &self.inner.net {
-            Some(native) => Some(native.start(&self.inner.net_spec(&self.id)).inspect_err(
-                |err| {
-                    let _ = self
-                        .inner
-                        .update_state(&self.id, |s| s.error = err.message().to_owned());
-                },
-            )?),
+        let network_device = match &self.inner.network_attachment_manager {
+            Some(manager) => Some(
+                manager
+                    .prepare_device(&self.inner.network_attachment_spec(&self.id))
+                    .inspect_err(|err| {
+                        let _ = self
+                            .inner
+                            .update_state(&self.id, |s| s.error = err.message().to_owned());
+                    })?,
+            ),
             None => None,
         };
         let spec = BootSpec {
@@ -325,7 +328,7 @@ impl Machine {
             err
         };
         let handle = self.inner.vmm.boot(&spec).map_err(|err| {
-            let _ = self.inner.stop_net(&self.id);
+            let _ = self.inner.stop_network_attachment(&self.id);
             fail(err)
         })?;
         let alive = || self.inner.vmm.check_alive(&spec, &handle);
@@ -333,7 +336,7 @@ impl Machine {
             Ok(r) => r,
             Err(err) => {
                 kill_group(handle.pid);
-                let _ = self.inner.stop_net(&self.id);
+                let _ = self.inner.stop_network_attachment(&self.id);
                 let _ = fs::remove_file(&socket);
                 return Err(fail(err));
             }
@@ -343,7 +346,7 @@ impl Machine {
             && let Err(err) = start_tunnels(&self.inner, &self.id, &info.host_config, Tunnels::Open)
         {
             kill_group(handle.pid);
-            let _ = self.inner.stop_net(&self.id);
+            let _ = self.inner.stop_network_attachment(&self.id);
             self.inner.drop_tunnels(&self.id);
             let _ = fs::remove_file(&socket);
             return Err(fail(err));
@@ -368,7 +371,7 @@ impl Machine {
         ) && read_exit_file(&exit_file).is_none()
         {
             kill_group(handle.pid);
-            let _ = self.inner.stop_net(&self.id);
+            let _ = self.inner.stop_network_attachment(&self.id);
             self.inner.drop_tunnels(&self.id);
             let _ = fs::remove_file(&socket);
             self.inner.update_state(&self.id, |s| {
@@ -394,7 +397,7 @@ impl Machine {
     pub fn update(&self, config: &MachineConfig, mut host_config: HostConfig) -> Result<()> {
         crate::tunnel::validate_host_config(&host_config)?;
         crate::config::validate_bridge_config(&host_config)?;
-        crate::net::validate_host_config(&host_config)?;
+        crate::network::validate_host_config(&host_config)?;
         crate::mount::validate(&host_config.mounts)?;
         let networks = crate::networks::VirtualNetworkStore::lock(&self.inner.store)?;
         let _lifecycle = self.inner.store.lock_lifecycle(&self.id)?;
@@ -662,7 +665,7 @@ impl Machine {
                 })?;
                 return Ok(());
             }
-            _ => return self.inner.stop_net(&self.id),
+            _ => return self.inner.stop_network_attachment(&self.id),
         }
         if let Some(pid) = state.pid {
             fs::write(
@@ -686,11 +689,13 @@ impl Machine {
             Some(deadline),
         );
         if asked.is_ok() && self.wait_until(Some(deadline), WaitFor::RunEnd)?.is_some() {
-            return self.inner.stop_net(&self.id);
+            return self.inner.stop_network_attachment(&self.id);
         }
 
         match self.kill(libc::SIGKILL) {
-            Err(e) if e.kind() == ErrorKind::Conflict => self.inner.stop_net(&self.id),
+            Err(e) if e.kind() == ErrorKind::Conflict => {
+                self.inner.stop_network_attachment(&self.id)
+            }
             other => other,
         }
     }
@@ -734,7 +739,7 @@ impl Machine {
             WaitFor::RunEnd,
         )?;
         self.inner.forced().remove(&self.id);
-        self.inner.stop_net(&self.id)
+        self.inner.stop_network_attachment(&self.id)
     }
 
     /// Everything the machine printed on its console (kernel, guestd and
@@ -797,7 +802,7 @@ impl Machine {
                 wait_for_helper_exit(pid);
             }
         }
-        self.inner.stop_net(&self.id)?;
+        self.inner.stop_network_attachment(&self.id)?;
         self.inner.drop_tunnels(&self.id);
         self.inner.store.remove(&self.id)?;
         self.inner
@@ -904,10 +909,10 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
 
     inner.drop_tunnels(id);
     let network_lost = inner
-        .net
+        .network_attachment_manager
         .as_ref()
-        .is_some_and(|net| !net.connected(&inner.net_spec(id)));
-    let network_error = inner.stop_net(id).err();
+        .is_some_and(|manager| !manager.connected(&inner.network_attachment_spec(id)));
+    let network_error = inner.stop_network_attachment(id).err();
     let _ = fs::remove_file(inner.socket_path(id));
     let requested = |name: &str| {
         fs::read_to_string(inner.store.machine_dir(id).join(name))

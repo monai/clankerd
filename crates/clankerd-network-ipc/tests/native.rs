@@ -1,5 +1,5 @@
 #![cfg(target_os = "macos")]
-use clankerd_network_ipc::{Connection, NetworkAttachmentMode, Request, Settings};
+use clankerd_network_ipc::{Connection, NetworkAttachmentMode, NetworkInterfaceSettings, Request};
 use std::{
     os::unix::net::UnixDatagram,
     time::{Duration, Instant},
@@ -9,7 +9,7 @@ fn create(owner: &Connection, key: &str, identity: &str) -> clankerd_network_ipc
     owner
         .request(&Request::Create {
             key: key.into(),
-            settings: Settings {
+            settings: NetworkInterfaceSettings {
                 interface_id: identity.into(),
                 network_attachment_mode: NetworkAttachmentMode::HostOnly,
                 start_address: Some("192.168.231.1".into()),

@@ -1,5 +1,5 @@
 use super::{from_object, to_object};
-use crate::{NetworkAttachmentMode, Request, Response, Settings, ffi, xpc::Object};
+use crate::{NetworkAttachmentMode, NetworkInterfaceSettings, Request, Response, ffi, xpc::Object};
 use std::{
     fmt::Debug,
     os::{
@@ -15,7 +15,7 @@ fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + De
 
 #[test]
 fn protocol_models_round_trip_through_native_objects() {
-    let settings = Settings {
+    let settings = NetworkInterfaceSettings {
         interface_id: "interface-1".into(),
         network_attachment_mode: NetworkAttachmentMode::HostOnly,
         start_address: Some("192.168.231.1".into()),

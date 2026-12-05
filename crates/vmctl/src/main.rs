@@ -14,7 +14,7 @@ mod parse;
 
 use contract::results::*;
 use contract::*;
-use libclankerd::net::Network;
+use libclankerd::network::NetworkAttachmentManager;
 use libclankerd::vmm::{LocalProcessVmm, VmspawnVmm};
 use libclankerd::{
     Engine, EngineConfig, Error, ErrorKind, HostConfig, LocalGuestdPopulator, Machine,
@@ -84,7 +84,7 @@ fn engine(cli: &Cli) -> Result<Engine, Error> {
         cfg.vmm = Arc::new(vmm);
         cfg.populator = Some(Arc::new(populator));
         if !dev_local && !cli.boot_dir_root {
-            cfg.net = Some(Arc::new(Network::default()));
+            cfg.network_attachment_manager = Some(Arc::new(NetworkAttachmentManager::default()));
         }
     }
     Engine::new(cfg)

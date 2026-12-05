@@ -5,10 +5,10 @@ mod vmnet;
 use crate::Result;
 use std::path::PathBuf;
 
-pub use vmnet::{NativeInterface, Network, NetworkService};
+pub use vmnet::{NetworkAttachmentManager, NetworkHelperTransport, NetworkInterfaceHandle};
 
 /// Inputs for one native interface.
-pub(crate) struct NetSpec {
+pub(crate) struct NetworkAttachmentSpec {
     pub machine_id: String,
     pub host_config: crate::HostConfig,
     pub machine_dir: PathBuf,

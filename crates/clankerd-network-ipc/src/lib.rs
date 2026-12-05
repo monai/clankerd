@@ -32,7 +32,7 @@ impl std::str::FromStr for NetworkAttachmentMode {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Settings {
+pub struct NetworkInterfaceSettings {
     pub interface_id: String,
     pub network_attachment_mode: NetworkAttachmentMode,
     pub start_address: Option<String>,
@@ -46,9 +46,18 @@ pub struct Settings {
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    Create { key: String, settings: Settings },
-    Stop { key: String, generation: String },
-    Status { key: String, generation: String },
+    Create {
+        key: String,
+        settings: NetworkInterfaceSettings,
+    },
+    Stop {
+        key: String,
+        generation: String,
+    },
+    Status {
+        key: String,
+        generation: String,
+    },
     List {},
 }
 

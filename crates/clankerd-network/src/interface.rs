@@ -1,5 +1,5 @@
 //! Own the native interface, its callbacks, and the socket that wakes packet I/O.
-use clankerd_network_ipc::{NetworkAttachmentMode, Settings};
+use clankerd_network_ipc::{NetworkAttachmentMode, NetworkInterfaceSettings};
 use std::{
     ffi::{CStr, CString, c_char, c_void},
     io,
@@ -46,7 +46,7 @@ impl Drop for Interface {
     }
 }
 impl Interface {
-    pub fn create(settings: &Settings) -> Result<(Self, Option<Ipv6Addr>), String> {
+    pub fn create(settings: &NetworkInterfaceSettings) -> Result<(Self, Option<Ipv6Addr>), String> {
         let expected = settings
             .ipv6_prefix
             .as_deref()

@@ -12,14 +12,14 @@ use std::{
     time::Duration,
 };
 
-struct RunningNetwork {
+struct InterfaceSession {
     generation: String,
     active: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
     wake: Arc<UnixDatagram>,
     connection: u64,
 }
-impl Drop for RunningNetwork {
+impl Drop for InterfaceSession {
     fn drop(&mut self) {
         self.active.store(false, Ordering::Relaxed);
         let _ = self.wake.send(&[0]);
@@ -28,7 +28,7 @@ impl Drop for RunningNetwork {
         }
     }
 }
-type Registry = BTreeMap<(u32, String), RunningNetwork>;
+type Registry = BTreeMap<(u32, String), InterfaceSession>;
 static INTERFACES: OnceLock<Mutex<Registry>> = OnceLock::new();
 fn registry() -> &'static Mutex<Registry> {
     INTERFACES.get_or_init(Mutex::default)
@@ -71,7 +71,7 @@ fn request(request: Request, caller: Caller) -> Result<Reply, String> {
             response.connected = true;
             entries.insert(
                 key,
-                RunningNetwork {
+                InterfaceSession {
                     generation,
                     active,
                     worker: Some(worker),

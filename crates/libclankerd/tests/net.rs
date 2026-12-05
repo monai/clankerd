@@ -1,9 +1,9 @@
-//! Network lifecycle through typed daemon requests; guestd runs locally.
+//! NetworkAttachmentManager lifecycle through typed daemon requests; guestd runs locally.
 mod common;
 #[path = "common/network.rs"]
 mod network;
 use common::*;
-use libclankerd::net::Network;
+use libclankerd::network::NetworkAttachmentManager;
 use libclankerd::vmm::{BootHandle, BootSpec, LocalProcessVmm};
 use libclankerd::{Engine, ErrorKind, HostConfig, Status, Vmm};
 use std::sync::{Arc, Mutex};
@@ -32,7 +32,7 @@ impl Vmm for Recording {
                     .unwrap()
                     .contains_key(&device.key)
             );
-            use libclankerd::net::NetworkService;
+            use libclankerd::network::NetworkHelperTransport;
             let response = self
                 .service
                 .request(&clankerd_network_ipc::Request::Create {
@@ -86,7 +86,9 @@ fn rig_with_service(
         service: service.clone(),
     });
     let mut cfg = env.config(vmm.clone());
-    cfg.net = Some(Arc::new(Network::with_service(service.clone())));
+    cfg.network_attachment_manager = Some(Arc::new(NetworkAttachmentManager::with_transport(
+        service.clone(),
+    )));
     let engine = Engine::new(cfg).unwrap();
     Rig {
         _env: env,

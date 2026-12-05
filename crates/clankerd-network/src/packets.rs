@@ -224,7 +224,7 @@ pub fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clankerd_network_ipc::{NetworkAttachmentMode, Settings};
+    use clankerd_network_ipc::{NetworkAttachmentMode, NetworkInterfaceSettings};
     use std::{
         collections::VecDeque,
         sync::{Mutex, atomic::AtomicUsize, mpsc},
@@ -314,7 +314,7 @@ mod tests {
                 writes: writes.clone(),
                 blocked: blocked.clone(),
             };
-            let settings = Settings {
+            let settings = NetworkInterfaceSettings {
                 interface_id: String::new(),
                 network_attachment_mode: NetworkAttachmentMode::HostOnly,
                 start_address: None,

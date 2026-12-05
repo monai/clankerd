@@ -1,5 +1,5 @@
 //! Validate selected IPv4/IPv6 source bounds before a guest frame reaches vmnet.
-use clankerd_network_ipc::{NetworkAttachmentMode, Settings};
+use clankerd_network_ipc::{NetworkAttachmentMode, NetworkInterfaceSettings};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 const NEXT_HEADER_ICMPV6: u8 = 58;
@@ -17,7 +17,7 @@ pub struct Policy {
     prefix: Option<Ipv6Addr>,
 }
 impl Policy {
-    pub fn new(settings: &Settings) -> Result<Self, String> {
+    pub fn new(settings: &NetworkInterfaceSettings) -> Result<Self, String> {
         let (base, bits) = settings
             .subnet
             .split_once('/')

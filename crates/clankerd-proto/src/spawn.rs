@@ -97,7 +97,7 @@ pub struct Share {
 pub struct NetworkDeviceSpec {
     /// Helper interface key, scoped to the XPC caller.
     pub key: String,
-    pub settings: clankerd_network_ipc::Settings,
+    pub settings: clankerd_network_ipc::NetworkInterfaceSettings,
     pub mac: [u8; 6],
 }
 

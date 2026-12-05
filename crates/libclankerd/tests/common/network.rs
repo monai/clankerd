@@ -1,24 +1,24 @@
-use clankerd_network_ipc::{Request, Response, Settings};
-use libclankerd::net::NetworkService;
+use clankerd_network_ipc::{NetworkInterfaceSettings, Request, Response};
+use libclankerd::network::NetworkHelperTransport;
 use std::{collections::BTreeMap, io, sync::Mutex};
 
 #[derive(Default)]
 pub struct Service {
-    pub entries: Mutex<BTreeMap<String, (String, Settings)>>,
-    pub history: Mutex<Vec<Settings>>,
+    pub entries: Mutex<BTreeMap<String, (String, NetworkInterfaceSettings)>>,
+    pub history: Mutex<Vec<NetworkInterfaceSettings>>,
     pub failure: Mutex<Option<String>>,
     pub wrong_prefix: bool,
     pub serial: Mutex<u64>,
 }
 impl Service {
-    pub fn last(&self) -> Settings {
+    pub fn last(&self) -> NetworkInterfaceSettings {
         self.history.lock().unwrap().last().unwrap().clone()
     }
     pub fn count(&self) -> usize {
         self.entries.lock().unwrap().len()
     }
 }
-impl NetworkService for Service {
+impl NetworkHelperTransport for Service {
     fn request(&self, request: &Request) -> io::Result<Response> {
         if let Some(error) = self.failure.lock().unwrap().as_ref() {
             return Err(io::Error::other(error.clone()));

@@ -45,7 +45,7 @@ mod images;
 mod machine;
 mod merge;
 mod mount;
-pub mod net;
+pub mod network;
 mod networks;
 mod rootdisk;
 mod signal;
