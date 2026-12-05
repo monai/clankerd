@@ -2,6 +2,16 @@
 
 Clankerd manages machines, their connectivity, and their storage.
 
+## Naming convention
+
+- Use one glossary term for each domain concept across the codebase. Define new concepts here when you introduce them.
+- Keep the term's words in order. Change case and separators to match the identifier. Use abbreviations only when they are part of the glossary term.
+- Add words that distinguish what the value represents or how callers use it. Omit a qualifier from a member name when its owner supplies the same meaning.
+- Keep third-party spellings where the third party requires them. Use glossary terms elsewhere.
+- When changing a Clankerd name, update its definition and all uses together. Leave no alias for the previous name.
+
+Write *moon lantern* as `MoonLantern`, `moon_lantern`, or `moon-lantern`. Use `MoonLanternSpec` for creation inputs and `MoonLanternHandle` for access to an opened lantern. Use `MoonLanternGlowMode` for the type and `glow_mode` for the field on `MoonLantern`.
+
 ## Language
 
 ### Machines
