@@ -269,7 +269,7 @@ include(cmake/Artifact.cmake)
         policy = self.root / 'crates/clankerd-guestd/rootfs/etc/obsolete-policy'
         policy.write_text('temporary policy\n')
         self.run_build()
-        installed = self.root / 'build/artifact/linux-arm64/management/etc/obsolete-policy'
+        installed = self.root / 'build/artifact/linux-arm64/guest-management-environment/etc/obsolete-policy'
         self.assertTrue(installed.exists())
         policy.unlink()
         self.run_build()
@@ -280,7 +280,7 @@ include(cmake/Artifact.cmake)
         policy.write_text('private policy\n')
         policy.chmod(0o644)
         self.run_build()
-        installed = self.root / 'build/artifact/linux-arm64/management/etc/private-policy'
+        installed = self.root / 'build/artifact/linux-arm64/guest-management-environment/etc/private-policy'
         self.assertEqual(installed.stat().st_mode & 0o777, 0o644)
         policy.chmod(0o600)
         self.run_build()
@@ -317,10 +317,10 @@ include(cmake/Artifact.cmake)
     def test_cargo_is_consulted_and_unchanged_executables_reuse_the_artifact(self):
         self.run_build()
         artifact = self.root / 'build/artifact'
-        management = artifact / 'linux-arm64/management'
-        self.assertEqual({p.name for p in (artifact / 'linux-arm64').iterdir()}, {'management'})
-        self.assertTrue((management / 'usr/sbin/clankerd-guestd').is_file())
-        self.assertFalse(any(p.is_file() or p.is_symlink() for p in management.iterdir()))
+        guest_management_environment = artifact / 'linux-arm64/guest-management-environment'
+        self.assertEqual({p.name for p in (artifact / 'linux-arm64').iterdir()}, {'guest-management-environment'})
+        self.assertTrue((guest_management_environment / 'usr/sbin/clankerd-guestd').is_file())
+        self.assertFalse(any(p.is_file() or p.is_symlink() for p in guest_management_environment.iterdir()))
         original = self.artifact_state()
         self.run_build()
         self.assertEqual(self.artifact_state(), original)
@@ -337,9 +337,9 @@ include(cmake/Artifact.cmake)
         executable.unlink()
         self.run_build()
         self.assertTrue(executable.is_file())
-        (management / 'sbin/dhcpcd').unlink()
+        (guest_management_environment / 'sbin/dhcpcd').unlink()
         self.run_build()
-        self.assertTrue((management / 'sbin/dhcpcd').is_file())
+        self.assertTrue((guest_management_environment / 'sbin/dhcpcd').is_file())
 
     def test_static_management_inputs_rebuild_the_filesystem_without_recompiling(self):
         self.run_build()
@@ -347,7 +347,7 @@ include(cmake/Artifact.cmake)
         config = self.root / 'crates/clankerd-guestd/rootfs/etc/clankerd/dhcpcd.conf'
         config.write_text('duid ll\nnoipv4ll\n# fixture policy\n')
         self.run_build()
-        self.assertEqual((artifact / 'linux-arm64/management/etc/clankerd/dhcpcd.conf').read_text(),
+        self.assertEqual((artifact / 'linux-arm64/guest-management-environment/etc/clankerd/dhcpcd.conf').read_text(),
                          'duid ll\nnoipv4ll\n# fixture policy\n')
 
     def test_build_rejects_an_existing_output_directory(self):
@@ -381,7 +381,7 @@ include(cmake/Artifact.cmake)
         self.run_build(env=dict(self.env, HOST_PAYLOAD='new host', GUEST_PAYLOAD='new guest'))
         self.assertNotEqual(output.resolve(strict=True), previous)
         self.assertTrue((output / 'darwin-arm64/vmctl').read_bytes().endswith(b'new host'))
-        self.assertEqual((output / 'linux-arm64/management/usr/sbin/clankerd-guestd').read_bytes(),
+        self.assertEqual((output / 'linux-arm64/guest-management-environment/usr/sbin/clankerd-guestd').read_bytes(),
                          b'compiled guestnew guest')
         for name, (mtime, content) in original.items():
             path = previous / name
@@ -408,18 +408,18 @@ include(cmake/Artifact.cmake)
         policy = self.root / 'crates/clankerd-guestd/rootfs/etc/group'
         policy.chmod(0o400)
         self.run_build(env=dict(self.env, GUEST_PAYLOAD='new guest'))
-        self.assertEqual((output / 'linux-arm64/management/etc/group').stat().st_mode & 0o777, 0o400)
+        self.assertEqual((output / 'linux-arm64/guest-management-environment/etc/group').stat().st_mode & 0o777, 0o400)
         self.assertNotEqual(output.resolve(strict=True), previous)
         previous = output.resolve(strict=True)
         link = self.root / 'crates/clankerd-guestd/rootfs/etc/current-policy'
         link.symlink_to('passwd')
         self.run_build(env=dict(self.env, GUEST_PAYLOAD='new guest'))
         self.assertNotEqual(output.resolve(strict=True), previous)
-        self.assertEqual((output / 'linux-arm64/management/etc/current-policy').readlink(), Path('passwd'))
+        self.assertEqual((output / 'linux-arm64/guest-management-environment/etc/current-policy').readlink(), Path('passwd'))
         link.unlink()
         link.symlink_to('group')
         self.run_build(env=dict(self.env, GUEST_PAYLOAD='new guest'))
-        self.assertEqual((output / 'linux-arm64/management/etc/current-policy').readlink(), Path('group'))
+        self.assertEqual((output / 'linux-arm64/guest-management-environment/etc/current-policy').readlink(), Path('group'))
 
     def test_tree_equivalence_covers_payload_entries(self):
         import shutil
@@ -465,7 +465,7 @@ include(cmake/Artifact.cmake)
         link.unlink()
         link.symlink_to('group')
         self.run_build()
-        self.assertEqual((output / 'linux-arm64/management/etc/current-policy').readlink(), Path('group'))
+        self.assertEqual((output / 'linux-arm64/guest-management-environment/etc/current-policy').readlink(), Path('group'))
         self.assertNotEqual(output.resolve(strict=True), previous)
         previous = output.resolve(strict=True)
         original = self.artifact_state()
@@ -474,7 +474,7 @@ include(cmake/Artifact.cmake)
         self.assertEqual(self.artifact_state(), original)
 
         stage = next((self.root / 'build/work').glob('*/artifact'))
-        staged = stage / 'linux-arm64/management/etc/current-policy'
+        staged = stage / 'linux-arm64/guest-management-environment/etc/current-policy'
         for target in ('missing-target', 'missing-target/', './missing-target', 'missing-target\n'):
             previous = output.resolve(strict=True)
             staged.unlink()
@@ -482,7 +482,7 @@ include(cmake/Artifact.cmake)
             result = subprocess.run(['sh', str(self.root / 'cmake/scripts/publish.sh'),
                                      str(stage), str(output)], env=self.env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            installed = output / 'linux-arm64/management/etc/current-policy'
+            installed = output / 'linux-arm64/guest-management-environment/etc/current-policy'
             self.assertTrue(installed.is_symlink())
             self.assertEqual(os.readlink(installed), target)
             self.assertNotEqual(output.resolve(strict=True), previous)
@@ -514,7 +514,7 @@ include(cmake/Artifact.cmake)
         self.run_build(ok=False, env=dict(self.env, INVALID_HOST='1', GUEST_PAYLOAD='new guest'))
         staged = next((self.root / 'build/work').glob('*/artifact'))
         self.assertEqual((staged / 'darwin-arm64/vmctl').read_bytes(), b'invalid Mach-O')
-        self.assertEqual((staged / 'linux-arm64/management/usr/sbin/clankerd-guestd').read_bytes(),
+        self.assertEqual((staged / 'linux-arm64/guest-management-environment/usr/sbin/clankerd-guestd').read_bytes(),
                          b'compiled guestnew guest')
         self.assertEqual(output.resolve(strict=True), previous)
         self.assertEqual(self.artifact_state(), original)
@@ -590,7 +590,7 @@ include(cmake/Artifact.cmake)
         self.run_build(env=env)
         self.assertNotEqual(self.artifact_state(), original)
         self.assertEqual((artifact / 'darwin-arm64/vmctl').read_bytes(), host)
-        self.assertEqual((artifact / 'linux-arm64/management/usr/sbin/clankerd-guestd').read_bytes(),
+        self.assertEqual((artifact / 'linux-arm64/guest-management-environment/usr/sbin/clankerd-guestd').read_bytes(),
                          b'compiled guestchanged guest')
         package = self.source / 'base.tar.gz'
         old = hashlib.sha256(package.read_bytes()).hexdigest()

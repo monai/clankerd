@@ -69,7 +69,7 @@ impl BaseDiskPopulator for LocalGuestdPopulator {
         let fd = listener.as_raw_fd();
         let mut cmd = Command::new(&self.guestd);
         cmd.arg("--populate")
-            .arg("--management-root")
+            .arg("--guest-management-environment-root")
             .arg(&self.boot_dir)
             .env("LISTEN_FDS", "1")
             .stdin(Stdio::null());

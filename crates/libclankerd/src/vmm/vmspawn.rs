@@ -25,16 +25,19 @@ const STATUS_FILE: &str = "vmspawn-exit";
 #[derive(Debug, Clone)]
 pub struct VmspawnVmm {
     vmspawn: PathBuf,
-    guest_root: PathBuf,
+    guest_management_environment_source: PathBuf,
     dev_local: bool,
 }
 
 impl VmspawnVmm {
-    /// `vmspawn` is the host launcher; `guest_root` is the complete management filesystem.
-    pub fn new(vmspawn: impl Into<PathBuf>, guest_root: impl Into<PathBuf>) -> Self {
+    /// Uses the host launcher and the packaged guest management environment.
+    pub fn new(
+        vmspawn: impl Into<PathBuf>,
+        guest_management_environment_source: impl Into<PathBuf>,
+    ) -> Self {
         VmspawnVmm {
             vmspawn: vmspawn.into(),
-            guest_root: guest_root.into(),
+            guest_management_environment_source: guest_management_environment_source.into(),
             dev_local: false,
         }
     }
@@ -48,7 +51,10 @@ impl VmspawnVmm {
 
     fn prepare_boot_dir(&self, boot: &Path, spec: &BootSpec) -> Result<()> {
         fs::create_dir_all(boot)?;
-        crate::guest_environment::place(&self.guest_root, boot)?;
+        crate::guest_management_environment::place(
+            &self.guest_management_environment_source,
+            boot,
+        )?;
         fs::create_dir_all(boot.join("etc/clankerd"))?;
         fs::write(
             boot.join(BOOT_WORKLOAD),

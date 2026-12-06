@@ -63,7 +63,7 @@ fn engine(cli: &Cli) -> Result<Engine, Error> {
     }
     if let Some(guestd) = &cli.dev_guestd {
         cfg.vmm = Arc::new(LocalProcessVmm::new(guestd));
-        if let Some(root) = &cli.guest_root {
+        if let Some(root) = &cli.guest_management_environment_source {
             cfg.populator = Some(Arc::new(LocalGuestdPopulator::new(guestd, root)));
         }
     } else if cfg!(target_os = "macos") || cli.vmspawn.is_some() {
@@ -71,12 +71,12 @@ fn engine(cli: &Cli) -> Result<Engine, Error> {
             .vmspawn
             .clone()
             .unwrap_or_else(|| sibling("clankerd-vmspawn"));
-        let guest_root = cli
-            .guest_root
+        let guest_management_environment_source = cli
+            .guest_management_environment_source
             .clone()
-            .unwrap_or_else(|| sibling("../linux-arm64/management"));
-        let mut populator = VmspawnPopulator::new(&vmspawn, &guest_root);
-        let mut vmm = VmspawnVmm::new(vmspawn, guest_root);
+            .unwrap_or_else(|| sibling("../linux-arm64/guest-management-environment"));
+        let mut populator = VmspawnPopulator::new(&vmspawn, &guest_management_environment_source);
+        let mut vmm = VmspawnVmm::new(vmspawn, guest_management_environment_source);
         if dev_local {
             vmm = vmm.dev_local();
             populator = populator.dev_local();

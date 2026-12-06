@@ -66,8 +66,8 @@ impl Drop for Cleanup {
     }
 }
 
-/// A management filesystem for the local launcher; no alternate flat layout.
-pub fn guest_root() -> PathBuf {
+/// A guest management environment for the local launcher; no alternate flat layout.
+pub fn guest_management_environment_source() -> PathBuf {
     static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().unwrap();

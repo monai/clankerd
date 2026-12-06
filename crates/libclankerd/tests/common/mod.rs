@@ -187,8 +187,8 @@ pub fn finish_workload_and_stop(machine: &Machine) -> libclankerd::Result<libcla
     Ok(result)
 }
 
-/// Management filesystem fixture for the local VMM protocol stand-in.
-pub fn guest_root() -> PathBuf {
+/// Guest management environment fixture for the local VMM protocol stand-in.
+pub fn guest_management_environment_source() -> PathBuf {
     static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().unwrap();

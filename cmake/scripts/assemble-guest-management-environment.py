@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble one guest root from locked Alpine binary packages on any build host."""
+"""Assemble the guest management environment from locked Alpine packages."""
 import shutil
 from pathlib import Path
 import sys

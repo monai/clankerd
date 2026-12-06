@@ -37,9 +37,13 @@ pub struct Cli {
     /// Machine launcher executable.
     #[arg(long, env = "CLANKERD_VMSPAWN", value_name = "PATH")]
     pub vmspawn: Option<PathBuf>,
-    /// Complete guest management filesystem.
-    #[arg(long, env = "CLANKERD_GUEST_ROOT", value_name = "DIR")]
-    pub guest_root: Option<PathBuf>,
+    /// Directory containing the packaged guest management environment.
+    #[arg(
+        long,
+        env = "CLANKERD_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+        value_name = "DIR"
+    )]
+    pub guest_management_environment_source: Option<PathBuf>,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -562,7 +566,9 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
             };
             let group = if depth == 0 {
                 match arg.get_id().as_str() {
-                    "vmspawn" | "guest_root" => "Executable overrides (global)",
+                    "vmspawn" | "guest_management_environment_source" => {
+                        "Runtime overrides (global)"
+                    }
                     _ => "Global options",
                 }
             } else {

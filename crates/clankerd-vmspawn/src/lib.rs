@@ -56,7 +56,8 @@ impl Hypervisor for Libkrun {
             }
             argv
         };
-        cfg.argv.extend(["--management-root".into(), "/".into()]);
+        cfg.argv
+            .extend(["--guest-management-environment-root".into(), "/".into()]);
         if let Some(disk) = &spec.boot_disk {
             cfg.disks.push(libkrun_sys::Disk {
                 block_id: BLOCK_ID_ROOT.into(),
@@ -135,7 +136,7 @@ impl Hypervisor for DevLocal {
         let mut cmd = Command::new(spec.boot_dir.join(BOOT_GUESTD));
         if spec.populate {
             cmd.arg("--populate")
-                .arg("--management-root")
+                .arg("--guest-management-environment-root")
                 .arg(&spec.boot_dir);
             if unsafe { libc::geteuid() } != 0 {
                 cmd.arg("--lenient-ownership");

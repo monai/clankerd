@@ -35,17 +35,19 @@ const POWER_OFF_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone)]
 pub struct VmspawnPopulator {
     vmspawn: PathBuf,
-    guest_root: PathBuf,
+    guest_management_environment_source: PathBuf,
     dev_local: bool,
 }
 
 impl VmspawnPopulator {
-    /// `vmspawn` is the host launcher; `guest_root` is the packaged management
-    /// filesystem, e.g. `build/artifact/linux-arm64/management`.
-    pub fn new(vmspawn: impl Into<PathBuf>, guest_root: impl Into<PathBuf>) -> Self {
+    /// Uses the host launcher and the packaged guest management environment.
+    pub fn new(
+        vmspawn: impl Into<PathBuf>,
+        guest_management_environment_source: impl Into<PathBuf>,
+    ) -> Self {
         VmspawnPopulator {
             vmspawn: vmspawn.into(),
-            guest_root: guest_root.into(),
+            guest_management_environment_source: guest_management_environment_source.into(),
             dev_local: false,
         }
     }
@@ -58,7 +60,7 @@ impl VmspawnPopulator {
     }
 
     fn prepare_boot_dir(&self, boot: &Path) -> Result<()> {
-        crate::guest_environment::place(&self.guest_root, boot)
+        crate::guest_management_environment::place(&self.guest_management_environment_source, boot)
     }
 }
 

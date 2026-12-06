@@ -1,4 +1,4 @@
-//! Guest boot: guestd remains in the packaged management root.
+//! Guest boot: guestd remains in the guest management environment.
 //! The OCI disk and its configured mounts are prepared under /workload;
 //! workload_root owns the separate namespace and child-only root switch.
 

@@ -83,4 +83,4 @@ pub use volumes::{DEFAULT_SIZE as DEFAULT_VOLUME_SIZE, VolumeInfo};
 
 pub use networks::{VirtualNetwork, VirtualNetworkMode};
 
-mod guest_environment;
+mod guest_management_environment;

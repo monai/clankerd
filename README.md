@@ -155,7 +155,7 @@ flowchart TB
 1. **Create:** the library pulls and caches the image, prepares a machine root
    disk and saves the configuration.
 2. **Start:** the VM helper boots Linux. Guestd prepares mounts and networking,
-   then starts the image's `ENTRYPOINT`/`CMD`. Its management environment is
+   then starts the image's `ENTRYPOINT`/`CMD`. The guest management environment is
    separate from the workload filesystem, so images need no clankerd tools.
 3. **Use:** the CLI sends commands to guestd through a host Unix socket and
    vsock, a host-to-guest channel. `clankerd-proto` defines the shared messages
@@ -186,7 +186,7 @@ All Rust components live under `crates/`:
 | `crates/clankerd-network/` | Mac networking helper for Apple vmnet attachments |
 | `crates/libkrun-sys/` | Rust bindings and boot configuration for libkrun |
 | `cmake/` | Build graph and locked guest distribution inputs |
-| `crates/clankerd-guestd/rootfs/` | Guest management filesystem policy |
+| `crates/clankerd-guestd/rootfs/` | Guest management environment policy |
 | `tests/support/` | Shared test support files |
 | `cmake/tests/` | Build-contract tests |
 | `images/` | Docker image recipes and startup helpers for running Docker inside a machine |

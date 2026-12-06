@@ -173,13 +173,13 @@ fn with_the_libkrun_backend_run_pulls_the_image_and_needs_the_guest_boot_directo
         .env("CLANKERD_CACHE_DIR", cli.root().join("cache"))
         .env("CLANKERD_INSECURE_REGISTRIES", &reg.addr)
         .env("CLANKERD_VMSPAWN", "/no/such/clankerd-vmspawn")
-        .env("CLANKERD_GUEST_ROOT", &boot)
+        .env("CLANKERD_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE", &boot)
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
     let err = text(&out.stderr);
     assert!(
-        err.contains("management filesystem")
+        err.contains("guest management environment")
             && err.contains("mise exec -- cmake --build --preset default --target build"),
         "{err}"
     );

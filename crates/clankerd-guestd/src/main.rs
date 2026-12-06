@@ -17,7 +17,7 @@
 //!
 //! Population boot (`--populate`, no workload): serves only the root-disk
 //! methods (format, unpack tar, populate disk) with the packaged e2fsprogs from
-//! `--management-root` (required for local formatting); `--lenient-ownership` is a
+//! `--guest-management-environment-root` (required for local formatting); `--lenient-ownership` is a
 //! development flag for runs without root.
 //!
 //! As PID 1 (booted by libkrun's init.krun) guestd outlives the OCI command.
@@ -171,7 +171,7 @@ fn main() {
     let mut host_vsock_port = None;
     let mut vsock_port = None;
     let mut populate = false;
-    let mut management_root = None;
+    let mut guest_management_environment_root = None;
     let mut lenient = false;
     let mut boot_root = false;
     let mut args = std::env::args().skip(1);
@@ -185,7 +185,9 @@ fn main() {
             }
             "--vsock-port" => vsock_port = Some(port_arg(args.next(), "--vsock-port")),
             "--populate" => populate = true,
-            "--management-root" => management_root = args.next().map(PathBuf::from),
+            "--guest-management-environment-root" => {
+                guest_management_environment_root = args.next().map(PathBuf::from)
+            }
             "--lenient-ownership" => lenient = true,
             "--boot" => boot_root = true,
             other => die(&format!("unknown argument {other}")),
@@ -209,9 +211,10 @@ fn main() {
             die(&e);
         }
     }
-    let management_root = management_root.or_else(|| boot_root.then(|| PathBuf::from("/")));
+    let guest_management_environment_root =
+        guest_management_environment_root.or_else(|| boot_root.then(|| PathBuf::from("/")));
     let disk = Arc::new(rootdisk::DiskProvisioning {
-        management_root,
+        guest_management_environment_root,
         populate_mode: populate,
         populated: Default::default(),
         lenient,

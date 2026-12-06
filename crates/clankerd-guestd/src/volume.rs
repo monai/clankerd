@@ -2,7 +2,7 @@
 //! pivoted into the root disk (`--boot`).
 //!
 //! A volume is a sparse raw ext4 file the host attached as a block device. It
-//! is formatted here when blank (packaged `sbin/mke2fs` from the management filesystem, so no
+//! is formatted here when blank (packaged `sbin/mke2fs` from the guest management environment, so no
 //! ext4 tools are needed on the Mac), grown with `resize2fs` when the host's
 //! desired size exceeds the filesystem, and mounted where the configuration
 //! says. Bind mounts are virtio-fs shares mounted by tag.
@@ -97,7 +97,7 @@ pub fn format_if_blank(tools: &Path, device: &Path) -> Result<bool, String> {
         ));
     }
     let ctx = DiskProvisioning {
-        management_root: Some(tools.to_path_buf()),
+        guest_management_environment_root: Some(tools.to_path_buf()),
         populate_mode: false,
         populated: Default::default(),
         lenient: false,
@@ -125,7 +125,7 @@ pub fn grow_if_needed(tools: &Path, device: &Path, want: u64) -> Result<bool, St
     let resize2fs = tools.join("usr/sbin/resize2fs");
     if !resize2fs.exists() {
         return Err(format!(
-            "{} not found (the management filesystem must contain usr/sbin/resize2fs)",
+            "{} not found (the guest management environment must contain usr/sbin/resize2fs)",
             resize2fs.display()
         ));
     }

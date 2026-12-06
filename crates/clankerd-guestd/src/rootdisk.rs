@@ -1,6 +1,6 @@
 //! Root-disk methods: `FormatExt4`, `UnpackTar` and `PopulateDisk`.
 //!
-//! Formatting runs the packaged `sbin/mke2fs` in the management filesystem. Unpacking is [`crate::unpack`]. Populating a disk composes them:
+//! Formatting runs the packaged `sbin/mke2fs` in the guest management environment. Unpacking is [`crate::unpack`]. Populating a disk composes them:
 //! format, mount (attaching a loop device first when the "disk" is a regular
 //! file), unpack, sync, unmount.
 
@@ -29,7 +29,7 @@ use crate::unpack::unpack;
 
 pub struct DiskProvisioning {
     /// Management filesystem containing sbin/ and usr/sbin/.
-    pub management_root: Option<PathBuf>,
+    pub guest_management_environment_root: Option<PathBuf>,
     /// Populate boot: power off after the host acknowledges `PopulateDisk`.
     pub populate_mode: bool,
     pub populated: AtomicBool,
@@ -134,13 +134,13 @@ pub(crate) fn format_device(
         )));
     }
     let root = ctx
-        .management_root
+        .guest_management_environment_root
         .as_ref()
-        .ok_or_else(|| Failure::failed("no management filesystem configured"))?;
+        .ok_or_else(|| Failure::failed("no guest management environment configured"))?;
     let mke2fs = root.join("sbin/mke2fs");
     if !mke2fs.exists() {
         return Err(Failure::failed(format!(
-            "{} not found (the management filesystem must contain sbin/mke2fs)",
+            "{} not found (the guest management environment must contain sbin/mke2fs)",
             mke2fs.display()
         )));
     }
@@ -324,13 +324,17 @@ mod tests {
             .set_len(16 << 20)
             .unwrap();
         let ctx = DiskProvisioning {
-            management_root: None,
+            guest_management_environment_root: None,
             populate_mode: false,
             populated: AtomicBool::new(false),
             lenient: false,
         };
         let failure =
             format_device(&ctx, &device, None, None).expect_err("unconfigured formatter must fail");
-        assert!(failure.1.contains("no management filesystem configured"));
+        assert!(
+            failure
+                .1
+                .contains("no guest management environment configured")
+        );
     }
 }

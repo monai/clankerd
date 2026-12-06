@@ -27,7 +27,7 @@ impl NativeShare {
             });
         for binary in [
             "darwin-arm64/clankerd-vmspawn",
-            "linux-arm64/management/usr/sbin/clankerd-guestd",
+            "linux-arm64/guest-management-environment/usr/sbin/clankerd-guestd",
         ] {
             assert!(
                 out.join(binary).is_file(),

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 launcher=$(readlink -f -- "$0")
-root=$(CDPATH= cd -- "$(dirname -- "$launcher")/management" && pwd -P)
+root=$(CDPATH= cd -- "$(dirname -- "$launcher")/guest-management-environment" && pwd -P)
 name=${0##*/}
 case "$name" in
     mke2fs|e2fsck) program=$root/sbin/$name ;;

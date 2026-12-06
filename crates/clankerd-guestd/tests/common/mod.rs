@@ -66,7 +66,7 @@ impl Guestd {
         let listener = UnixListener::bind(&socket).unwrap();
         let fd = listener.as_raw_fd();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_clankerd-guestd"));
-        cmd.args(["--populate", "--management-root"])
+        cmd.args(["--populate", "--guest-management-environment-root"])
             .arg(boot_dir)
             .env("LISTEN_FDS", "1")
             .stdin(Stdio::null());
@@ -153,7 +153,7 @@ impl Guestd {
     }
 }
 
-/// Management filesystem fixture using the selected native test formatter.
+/// Guest management environment fixture using the selected native test formatter.
 pub fn boot_dir_with_mke2fs() -> tempfile::TempDir {
     let dir = tempfile::Builder::new().prefix("boot").tempdir().unwrap();
     let mke2fs = match std::env::var_os("CLANKERD_TEST_TOOLS") {

@@ -13,7 +13,7 @@ pub(crate) fn place(source: &Path, target: &Path) -> Result<()> {
             || fs::metadata(source.join(required))?.permissions().mode() & 0o111 == 0
         {
             return Err(Error::unavailable(format!(
-                "management filesystem missing {required} in {}; run mise exec -- cmake --build --preset default --target build",
+                "guest management environment missing {required} in {}; run mise exec -- cmake --build --preset default --target build",
                 source.display()
             )));
         }
