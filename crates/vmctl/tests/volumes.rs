@@ -85,7 +85,7 @@ fn a_named_volume_is_created_sparse_with_the_requested_size_and_survives_rm() {
     assert!(cli.volume_file("data").exists());
     let inspect = cli.ok(&["volume", "inspect", "data"]);
     let v: serde_json::Value = serde_json::from_str(&inspect).unwrap();
-    assert_eq!(v[0]["size"], 8 * MIB);
+    assert_eq!(v[0]["disk_size"], 8 * MIB);
 
     cli.ok(&["run", "--name", "b", "-v", "data:/storage", "img", "true"]);
     assert_eq!(

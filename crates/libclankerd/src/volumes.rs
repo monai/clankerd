@@ -18,7 +18,7 @@ pub const DEFAULT_SIZE: u64 = 16 << 30;
 /// Smallest volume mke2fs can sensibly format.
 pub const MIN_SIZE: u64 = 1 << 20;
 
-const DATA_FILE: &str = "data.ext4";
+const DISK_FILE: &str = "data.ext4";
 const META_FILE: &str = "volume.json";
 
 /// What `inspect` and `list` report about a volume.
@@ -26,9 +26,9 @@ const META_FILE: &str = "volume.json";
 pub struct VolumeInfo {
     pub name: String,
     /// Host path of the sparse raw disk.
-    pub path: PathBuf,
+    pub disk_path: PathBuf,
     /// Bytes: the size of the disk (and of the filesystem once grown).
-    pub size: u64,
+    pub disk_size: u64,
     pub created: SystemTime,
 }
 
@@ -61,8 +61,8 @@ impl VolumeStore {
         self.root.join(name)
     }
 
-    pub fn data_path(&self, name: &str) -> PathBuf {
-        self.dir(name).join(DATA_FILE)
+    pub fn disk_path(&self, name: &str) -> PathBuf {
+        self.dir(name).join(DISK_FILE)
     }
 
     pub fn exists(&self, name: &str) -> bool {
@@ -92,7 +92,7 @@ impl VolumeStore {
             Err(e) => return Err(e.into()),
         }
         let made = (|| -> Result<()> {
-            File::create(self.data_path(name))?.set_len(size)?;
+            File::create(self.disk_path(name))?.set_len(size)?;
             let meta = VolumeMeta {
                 created: SystemTime::now(),
                 size: Some(size),
@@ -116,17 +116,17 @@ impl VolumeStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(not_found()),
             Err(e) => return Err(e.into()),
         };
-        let path = self.data_path(name);
-        let actual = fs::metadata(&path)?.len();
+        let disk_path = self.disk_path(name);
+        let actual = fs::metadata(&disk_path)?.len();
         let capacity = meta.size.unwrap_or_else(|| {
-            crate::rootdisk::ext4_capacity(&path)
+            crate::rootdisk::ext4_capacity(&disk_path)
                 .unwrap_or(actual)
                 .max(actual)
         });
         Ok(VolumeInfo {
             name: name.to_owned(),
-            size: capacity.max(actual),
-            path,
+            disk_size: capacity.max(actual),
+            disk_path,
             created: meta.created,
         })
     }
@@ -159,15 +159,15 @@ impl VolumeStore {
     /// boot.
     pub fn grow_to(&self, name: &str, target_size: Option<u64>) -> Result<u64> {
         let info = self.get(name)?;
-        let capacity = info.size.max(target_size.unwrap_or(info.size));
+        let capacity = info.disk_size.max(target_size.unwrap_or(info.disk_size));
         let mut meta: VolumeMeta =
             serde_json::from_slice(&fs::read(self.dir(name).join(META_FILE))?)?;
         meta.size = Some(capacity);
         crate::store::write_atomic(&self.dir(name).join(META_FILE), &serde_json::to_vec(&meta)?)?;
-        if fs::metadata(&info.path)?.len() < capacity {
+        if fs::metadata(&info.disk_path)?.len() < capacity {
             OpenOptions::new()
                 .write(true)
-                .open(&info.path)?
+                .open(&info.disk_path)?
                 .set_len(capacity)?;
         }
         Ok(capacity)

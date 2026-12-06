@@ -82,7 +82,7 @@ fn volume_capacity_and_data_survive_discard_and_restart() {
                 .unwrap()
                 .set_len(capacity - discarded)
                 .unwrap();
-            assert_eq!(engine.volume("data").unwrap().size, capacity);
+            assert_eq!(engine.volume("data").unwrap().disk_size, capacity);
             machine.start().unwrap();
             assert_eq!(std::fs::metadata(&path).unwrap().len(), capacity);
             let mut marker = [0; 6];
@@ -113,8 +113,8 @@ fn a_new_volume_is_a_sparse_file_of_the_requested_size() {
 
     let info = engine.volume("data").unwrap();
     assert_eq!(info.name, "data");
-    assert_eq!(info.size, 64 * MIB);
-    assert_eq!(info.path, file);
+    assert_eq!(info.disk_size, 64 * MIB);
+    assert_eq!(info.disk_path, file);
     let names: Vec<_> = engine
         .volumes()
         .unwrap()
@@ -369,7 +369,7 @@ fn a_larger_size_grows_the_file_and_is_passed_to_the_guest_at_the_next_start() {
         std::fs::metadata(volume_file(&env, "data")).unwrap().len(),
         48 * MIB
     );
-    assert_eq!(engine.volume("data").unwrap().size, 48 * MIB);
+    assert_eq!(engine.volume("data").unwrap().disk_size, 48 * MIB);
     let specs = vmm.specs.lock().unwrap();
     assert!(matches!(
         specs[1].workload.mounts[0],
@@ -414,7 +414,7 @@ fn size_comes_from_driver_opts_and_accepts_suffixes() {
     engine
         .create(Some("a"), sh("true"), with_mounts(vec![mount]))
         .unwrap();
-    assert_eq!(engine.volume("data").unwrap().size, 2 * MIB);
+    assert_eq!(engine.volume("data").unwrap().disk_size, 2 * MIB);
 
     let bad = Mount::Volume {
         name: "other".into(),
@@ -642,7 +642,7 @@ fn volumes_can_be_created_and_removed_on_their_own() {
     let env = Env::new();
     let (engine, _) = recording(&env);
     let v = engine.create_volume("scratch", Some(4 * MIB)).unwrap();
-    assert_eq!(v.size, 4 * MIB);
+    assert_eq!(v.disk_size, 4 * MIB);
     assert_eq!(
         engine.create_volume("scratch", None).unwrap_err().kind(),
         ErrorKind::Conflict

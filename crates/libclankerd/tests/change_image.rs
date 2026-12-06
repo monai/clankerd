@@ -75,7 +75,7 @@ fn changing_the_image_rebuilds_the_root_disk_and_keeps_the_volume() {
         )
         .unwrap();
     assert_eq!(m.inspect().unwrap().image_id, v1);
-    let volume = engine.volume("data").unwrap().path;
+    let volume = engine.volume("data").unwrap().disk_path;
     std::fs::write(&volume, b"precious").unwrap();
     let mut events = engine.events();
 

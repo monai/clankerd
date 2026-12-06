@@ -149,7 +149,7 @@ fn detaching_storage_preserves_volume_data_and_host_contents() {
     );
     let output = v(&["volume", "inspect", "data"]);
     let info: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let path = info[0]["path"].as_str().unwrap();
+    let path = info[0]["disk_path"].as_str().unwrap();
     use std::io::{Read, Write};
     std::fs::OpenOptions::new()
         .write(true)

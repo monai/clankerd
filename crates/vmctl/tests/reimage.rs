@@ -73,7 +73,7 @@ fn reimage_rebuilds_the_root_and_retains_volume_and_explicit_configuration() {
     let id = text(&created.stdout).trim().to_owned();
     let volume = v(&["volume", "inspect", "data"]);
     let volume: serde_json::Value = serde_json::from_slice(&volume.stdout).unwrap();
-    let volume_path = volume[0]["path"].as_str().unwrap();
+    let volume_path = volume[0]["disk_path"].as_str().unwrap();
     use std::io::Write;
     std::fs::OpenOptions::new()
         .write(true)

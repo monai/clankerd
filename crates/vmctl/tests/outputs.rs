@@ -115,8 +115,8 @@ fn populated_volume_lists_preserve_numeric_sizes_and_timestamp_types() {
     let records: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(records.as_array().unwrap().len(), 1);
     assert_eq!(records[0]["name"], "example");
-    assert_eq!(records[0]["size"], 4194304);
-    assert!(records[0]["path"].is_string());
+    assert_eq!(records[0]["disk_size"], 4194304);
+    assert!(records[0]["disk_path"].is_string());
     assert!(records[0]["created"].as_u64().unwrap() > 1_000_000_000_000);
     assert!(out.stderr.is_empty());
 }

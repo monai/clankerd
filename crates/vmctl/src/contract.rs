@@ -172,7 +172,7 @@ pub enum VolumeCommand {
     Ls,
     /// Create a sparse volume ahead of time (machines also create theirs).
     Create {
-        /// Bytes or integer K/M/G/T, optionally B/iB (powers of 1024); default 16G.
+        /// Volume disk size in bytes or integer K/M/G/T, optionally B/iB (powers of 1024); default 16G.
         #[arg(long, value_parser = parse::size)]
         size: Option<u64>,
         name: String,

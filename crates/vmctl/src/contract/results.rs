@@ -183,8 +183,8 @@ pub struct VirtualNetworkRecord {
 #[derive(Serialize, JsonSchema)]
 pub struct VolumeRecord {
     pub name: String,
-    pub path: String,
-    pub size: u64,
+    pub disk_path: String,
+    pub disk_size: u64,
     pub created: EpochMillis,
 }
 #[derive(Serialize, JsonSchema)]
@@ -370,8 +370,8 @@ impl From<VolumeInfo> for VolumeRecord {
     fn from(v: VolumeInfo) -> Self {
         Self {
             name: v.name,
-            path: v.path.display().to_string(),
-            size: v.size,
+            disk_path: v.disk_path.display().to_string(),
+            disk_size: v.disk_size,
             created: timestamp(v.created),
         }
     }
@@ -553,7 +553,10 @@ impl TableRecord for VirtualNetworkRecord {
 impl TableRecord for VolumeRecord {
     const COLUMNS: &'static [&'static str] = &["VOLUME NAME", "SIZE"];
     fn cells(&self) -> Vec<String> {
-        vec![self.name.clone(), crate::contract::binary_size(self.size)]
+        vec![
+            self.name.clone(),
+            crate::contract::binary_size(self.disk_size),
+        ]
     }
 }
 impl ImageRecord {

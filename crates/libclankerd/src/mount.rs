@@ -250,7 +250,7 @@ pub(crate) fn plan(
                     }
                     n = n / 26 - 1;
                 }
-                plan.volume_disks.push(volumes.data_path(name));
+                plan.volume_disks.push(volumes.disk_path(name));
                 plan.guest.push(GuestMount::Volume {
                     device: format!("/dev/vd{suffix}"),
                     target: target.to_string_lossy().into_owned(),
