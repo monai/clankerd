@@ -78,7 +78,7 @@ impl Vmm for VmspawnVmm {
             host_socket: spec.host_socket.clone(),
             cpus: spec.cpus.unwrap_or(DEFAULT_CPUS).min(255) as u8,
             memory_mib: (spec.memory.unwrap_or(DEFAULT_MEMORY) / (1024 * 1024)).max(128) as u32,
-            root_disk: spec.root_disk.clone(),
+            boot_disk: spec.root_disk.clone(),
             populate: false,
             volume_disks: spec.volume_disks.clone(),
             shares: spec.shares.clone(),

@@ -478,7 +478,7 @@ impl Machine {
             let _ = fs::remove_file(&part);
             return Err(e.into());
         }
-        match fs::remove_file(dir.join(crate::rootdisk::ROOT_CAPACITY)) {
+        match fs::remove_file(dir.join(crate::rootdisk::ROOT_DISK_CAPACITY)) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),

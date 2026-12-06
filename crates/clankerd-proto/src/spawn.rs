@@ -49,11 +49,10 @@ pub struct SpawnSpec {
     pub host_socket: PathBuf,
     pub cpus: u8,
     pub memory_mib: u32,
-    /// Raw ext4 image attached as the guest's first block device
-    /// ([`ROOT_DEVICE`]). With `populate` it is the blank disk to fill;
-    /// otherwise guestd mounts it for the workload's private root.
+    /// Base disk during population or root disk during machine boot.
+    /// Attached as the guest's first block device ([`ROOT_DEVICE`]).
     #[serde(default)]
-    pub root_disk: Option<PathBuf>,
+    pub boot_disk: Option<PathBuf>,
     /// Population boot: guestd runs without a workload and serves only the
     /// root-disk methods, then powers off.
     #[serde(default)]

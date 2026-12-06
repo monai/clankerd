@@ -15,7 +15,7 @@ use crate::image_config::ImageConfig;
 use crate::images::{ImageInfo, ImageStore};
 use crate::machine::{Machine, MachineSummary};
 use crate::network::{NetworkAttachmentManager, NetworkAttachmentSpec};
-use crate::rootdisk::{DiskPopulator, clone_file, ensure_base};
+use crate::rootdisk::{BaseDiskPopulator, clone_file, ensure_base_disk};
 use crate::state::MachineState;
 use crate::store::{MachineRecord, Store};
 use crate::tunnel::{MachineTunnels, validate_host_config};
@@ -37,7 +37,7 @@ pub struct EngineConfig {
     /// are not resolved: machines are created without a pinned digest or root disk.
     pub cache_dir: Option<PathBuf>,
     /// Builds base disks; required to create machines when `cache_dir` is set.
-    pub populator: Option<Arc<dyn DiskPopulator>>,
+    pub populator: Option<Arc<dyn BaseDiskPopulator>>,
     /// Delay before the first restart under a restart policy; it doubles with
     /// each quick failure (Docker starts at 100 ms).
     pub restart_delay: Duration,
@@ -109,7 +109,7 @@ pub(crate) struct Inner {
     pub vmm: Arc<dyn Vmm>,
     pub start_timeout: Duration,
     pub images: Option<ImageStore>,
-    pub populator: Option<Arc<dyn DiskPopulator>>,
+    pub populator: Option<Arc<dyn BaseDiskPopulator>>,
     pub network_attachment_manager: Option<Arc<NetworkAttachmentManager>>,
     /// Serialises state read-modify-write; holds ids whose start is in flight.
     pub guarded: Mutex<HashSet<String>>,
@@ -232,9 +232,9 @@ impl Inner {
         let populator = self
             .populator
             .as_deref()
-            .ok_or_else(|| Error::unavailable("no root-disk populator configured"))?;
-        let (base, _) = ensure_base(store, populator, &image)?;
-        Ok((image, defaults, base))
+            .ok_or_else(|| Error::unavailable("no base disk populator configured"))?;
+        let (base_disk, _) = ensure_base_disk(store, populator, &image)?;
+        Ok((image, defaults, base_disk))
     }
 
     /// Finds a machine by exact name, exact id or unique id prefix.

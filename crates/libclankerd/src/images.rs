@@ -78,7 +78,7 @@ impl ImageStore {
         self.root.join("blobs/sha256").join(hex_of(digest))
     }
 
-    pub fn base_path(&self, id: &str) -> PathBuf {
+    pub fn base_disk_path(&self, id: &str) -> PathBuf {
         self.root.join("bases").join(format!("{}.ext4", hex_of(id)))
     }
 
@@ -167,7 +167,7 @@ impl ImageStore {
             .flat_map(|image| image.layers.iter().map(|layer| layer.digest.as_str()))
             .collect();
         for image in removed {
-            remove_if_present(&self.base_path(&image.id))?;
+            remove_if_present(&self.base_disk_path(&image.id))?;
             for layer in image.layers {
                 if !used_layers.contains(layer.digest.as_str()) {
                     remove_if_present(&self.blob_path(&layer.digest))?;

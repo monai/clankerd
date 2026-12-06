@@ -1,5 +1,5 @@
 //! Image cache and root-disk tests through the public `Engine` API, against an
-//! in-process registry. The only double is the `DiskPopulator` (it stands in
+//! in-process registry. The only double is the `BaseDiskPopulator` (it stands in
 //! for the population boot; the real one is exercised by seam B tests), and it
 //! stores the merged tar it is given so tests can inspect it.
 

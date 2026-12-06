@@ -1,6 +1,6 @@
 mod common;
 
-use libclankerd::{DiskPopulator, ErrorKind, VmspawnPopulator};
+use libclankerd::{BaseDiskPopulator, ErrorKind, VmspawnPopulator};
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
 

@@ -276,7 +276,7 @@ fn a_machine_with_a_root_disk_hands_it_to_the_helper() {
         .join("state/machines")
         .join(m.id())
         .join(libclankerd::ROOT_DISK);
-    assert_eq!(spec["root_disk"], disk.to_str().unwrap());
+    assert_eq!(spec["boot_disk"], disk.to_str().unwrap());
     assert_eq!(spec["populate"], false);
 }
 
@@ -365,7 +365,7 @@ fn a_machine_without_an_image_boots_from_the_boot_directory_alone() {
     let m = create(&engine, "bootdir", "exit 0");
     m.start().unwrap();
     common::finish_workload_and_stop(&m).unwrap();
-    assert!(spawn_spec(&env, m.id())["root_disk"].is_null());
+    assert!(spawn_spec(&env, m.id())["boot_disk"].is_null());
 }
 
 #[test]

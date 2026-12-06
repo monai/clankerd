@@ -1,7 +1,7 @@
 //! Root disks: building the cached base disk of an OCI image and cloning
 //! it per machine.
 //!
-//! The host never formats or unpacks anything itself. A [`DiskPopulator`] boots
+//! The host never formats or unpacks anything itself. A [`BaseDiskPopulator`] boots
 //! clankerd-guestd against a blank disk (a *population boot*), streams it the
 //! merged tar over the protocol and lets guestd format the disk with the
 //! packaged mke2fs and unpack the tar with real Linux semantics.
@@ -27,8 +27,8 @@ use crate::error::{Error, Result};
 use crate::images::{ImageInfo, ImageStore};
 use crate::merge::merge_layers;
 
-/// Turns a blank disk file into a formatted, populated ext4 root disk.
-pub trait DiskPopulator: Send + Sync {
+/// Turns a blank disk file into a formatted, populated ext4 base disk.
+pub trait BaseDiskPopulator: Send + Sync {
     /// Whether a cached disk can be reused; false rebuilds it from the image.
     fn cached_disk_valid(&self, _base_disk: &Path) -> Result<bool> {
         Ok(true)
@@ -55,7 +55,7 @@ impl LocalGuestdPopulator {
     }
 }
 
-impl DiskPopulator for LocalGuestdPopulator {
+impl BaseDiskPopulator for LocalGuestdPopulator {
     fn populate(&self, base_disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()> {
         if unsafe { libc::geteuid() } != 0 {
             return Err(Error::unavailable(
@@ -156,12 +156,12 @@ pub(crate) fn base_disk_size(tar_len: u64) -> u64 {
 
 /// Returns the cached base disk of `image`, building it first if missing.
 /// The returned flag says whether this call built it.
-pub(crate) fn ensure_base(
+pub(crate) fn ensure_base_disk(
     store: &ImageStore,
-    populator: &dyn DiskPopulator,
+    populator: &dyn BaseDiskPopulator,
     image: &ImageInfo,
 ) -> Result<(PathBuf, bool)> {
-    let base = store.base_path(&image.id);
+    let base = store.base_disk_path(&image.id);
     if base.exists() && populator.cached_disk_valid(&base)? {
         return Ok((base, false));
     }
@@ -187,12 +187,12 @@ pub(crate) fn ensure_base(
     Ok((base, true))
 }
 
-pub(crate) const ROOT_CAPACITY: &str = "root-disk-capacity";
+pub(crate) const ROOT_DISK_CAPACITY: &str = "root-disk-capacity";
 
 /// Backing-file EOF can shrink when the VMM discards a zero tail; disk capacity cannot.
 pub(crate) fn restore_root_capacity(disk: &Path, dir: &Path) -> Result<()> {
     let actual = fs::metadata(disk)?.len();
-    let record = dir.join(ROOT_CAPACITY);
+    let record = dir.join(ROOT_DISK_CAPACITY);
     let expected = match fs::read(&record) {
         Ok(bytes) => serde_json::from_slice::<u64>(&bytes)?.max(actual),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => actual,

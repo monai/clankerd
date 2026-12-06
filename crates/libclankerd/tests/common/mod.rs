@@ -91,7 +91,7 @@ pub struct TarCapture {
     pub runs: std::sync::atomic::AtomicUsize,
 }
 
-impl libclankerd::DiskPopulator for TarCapture {
+impl libclankerd::BaseDiskPopulator for TarCapture {
     fn populate(
         &self,
         base_disk: &Path,

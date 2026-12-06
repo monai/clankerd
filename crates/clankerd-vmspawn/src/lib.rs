@@ -51,13 +51,13 @@ impl Hypervisor for Libkrun {
                 "--host-vsock-port".into(),
                 HOST_VSOCK_PORT.to_string(),
             ];
-            if spec.root_disk.is_some() {
+            if spec.boot_disk.is_some() {
                 argv.push("--boot".into());
             }
             argv
         };
         cfg.argv.extend(["--management-root".into(), "/".into()]);
-        if let Some(disk) = &spec.root_disk {
+        if let Some(disk) = &spec.boot_disk {
             cfg.disks.push(libkrun_sys::Disk {
                 block_id: BLOCK_ID_ROOT.into(),
                 path: disk.clone(),

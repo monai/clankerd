@@ -1,4 +1,4 @@
-//! The VM-backed [`DiskPopulator`]: a *population boot* through the
+//! The VM-backed [`BaseDiskPopulator`]: a *population boot* through the
 //! `clankerd-vmspawn` helper.
 //!
 //! The helper boots a VM whose root is a throwaway boot directory holding
@@ -22,7 +22,7 @@ use clankerd_proto::spawn::{ROOT_DEVICE, SpawnSpec};
 
 use crate::error::{Error, Result};
 use crate::guest::{EventStream, Next};
-use crate::rootdisk::{DiskPopulator, populate_over};
+use crate::rootdisk::{BaseDiskPopulator, populate_over};
 use crate::vmm::explain_exit;
 
 const SPEC_FILE: &str = "vmspawn.json";
@@ -62,7 +62,7 @@ impl VmspawnPopulator {
     }
 }
 
-impl DiskPopulator for VmspawnPopulator {
+impl BaseDiskPopulator for VmspawnPopulator {
     fn cached_disk_valid(&self, base_disk: &Path) -> Result<bool> {
         if self.dev_local {
             return Ok(true);
@@ -96,7 +96,7 @@ impl DiskPopulator for VmspawnPopulator {
             host_socket: work.path().join("h.sock"),
             cpus: 2,
             memory_mib: 1024,
-            root_disk: Some(base_disk.to_path_buf()),
+            boot_disk: Some(base_disk.to_path_buf()),
             populate: true,
             volume_disks: Vec::new(),
             shares: Vec::new(),

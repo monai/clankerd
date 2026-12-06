@@ -15,7 +15,9 @@ use std::sync::Arc;
 use common::registry::{Registry, layer};
 use common::*;
 use libclankerd::vmm::LocalProcessVmm;
-use libclankerd::{DiskPopulator, Engine, ErrorKind, HostConfig, MachineConfig, VmspawnPopulator};
+use libclankerd::{
+    BaseDiskPopulator, Engine, ErrorKind, HostConfig, MachineConfig, VmspawnPopulator,
+};
 
 fn tar_of(files: &[(&str, &[u8], u32)]) -> Vec<u8> {
     let mut b = tar::Builder::new(Vec::new());
