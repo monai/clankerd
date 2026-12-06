@@ -1,9 +1,11 @@
-//! Independently observe a numeric TCP endpoint for each family. Probes never
-//! select an application family, gate startup, or assert universal reachability.
+//! Observe IPv6 link reachability and TCP connectivity for each address family.
 use clankerd_proto::guest::{
     ExternalConnectivity, NetworkProbeEndpoints, NetworkProbeObservation, NetworkStatus,
 };
+use std::ffi::CString;
+use std::io;
 use std::net::TcpStream;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -124,6 +126,90 @@ pub fn apply(status: &mut NetworkStatus) {
                 ExternalConnectivity::Unavailable
             };
             family.probe = Some(observation.clone());
+        }
+    }
+}
+
+/// An echo reply from another address provides IPv6 link evidence without router advertisements.
+pub fn ipv6_link_reachable(interface: &str) -> io::Result<bool> {
+    let name = CString::new(interface).map_err(io::Error::other)?;
+    unsafe {
+        let index = libc::if_nametoindex(name.as_ptr());
+        if index == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let fd = libc::socket(
+            libc::AF_INET6,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+            libc::IPPROTO_ICMPV6,
+        );
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let socket = OwnedFd::from_raw_fd(fd);
+        let timeout = libc::timeval {
+            tv_sec: 0,
+            tv_usec: 200_000,
+        };
+        if libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_RCVTIMEO,
+            &timeout as *const _ as _,
+            std::mem::size_of_val(&timeout) as _,
+        ) != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let mut destination: libc::sockaddr_in6 = std::mem::zeroed();
+        destination.sin6_family = libc::AF_INET6 as _;
+        destination.sin6_scope_id = index;
+        destination.sin6_addr.s6_addr = [0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+        let mut request = [0u8; 24];
+        request[0] = 128;
+        use std::io::Read;
+        std::fs::File::open("/dev/urandom")?.read_exact(&mut request[8..])?;
+        if libc::sendto(
+            socket.as_raw_fd(),
+            request.as_ptr() as _,
+            request.len(),
+            0,
+            &destination as *const _ as _,
+            std::mem::size_of_val(&destination) as _,
+        ) < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let mut response = [0u8; 2048];
+        let mut source: libc::sockaddr_in6 = std::mem::zeroed();
+        let mut size = std::mem::size_of_val(&source) as libc::socklen_t;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(200);
+        loop {
+            if std::time::Instant::now() >= deadline {
+                return Ok(false);
+            }
+            let count = libc::recvfrom(
+                socket.as_raw_fd(),
+                response.as_mut_ptr() as _,
+                response.len(),
+                0,
+                &mut source as *mut _ as _,
+                &mut size,
+            );
+            if count < 0 {
+                return Ok(false);
+            }
+            if count as usize == request.len()
+                && response[0] == 129
+                && response[8..24] == request[8..]
+            {
+                let local = super::snapshot::read_addresses(interface);
+                let responder =
+                    std::net::IpAddr::V6(std::net::Ipv6Addr::from(source.sin6_addr.s6_addr));
+                if !local.contains(&responder) {
+                    return Ok(true);
+                }
+            }
         }
     }
 }

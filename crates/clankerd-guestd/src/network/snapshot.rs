@@ -152,8 +152,9 @@ pub fn read(interface: &str) -> NetworkStatus {
         .is_ok_and(|value| value.trim() == "1");
     let running = super::client_running();
     let evidence4 = super::hook::evidence("dhcp");
-    let evidence6 =
-        super::hook::evidence("dhcp6") || super::hook::evidence("ra") || super::ipv6_peer_seen();
+    let evidence6 = super::hook::evidence("dhcp6")
+        || super::hook::evidence("ra")
+        || super::ipv6_link_reachable();
     let family = |v4: bool, evidence: bool| {
         let local_available = running
             && carrier
@@ -191,7 +192,7 @@ pub fn read(interface: &str) -> NetworkStatus {
     } else if !super::hook::resolver_healthy() {
         "automatic resolver update failed"
     } else if !status.ready {
-        "waiting for a usable address and received network configuration/peer packet"
+        "waiting for a usable address and network configuration or link reachability"
     } else {
         "local connectivity configured; external status reports independent endpoint observations"
     }

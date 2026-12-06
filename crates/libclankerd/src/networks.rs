@@ -271,7 +271,7 @@ fn overlaps(a: &Ipv4Subnet, b: &Ipv4Subnet) -> bool {
     u32::from(a.address) & mask == u32::from(b.address) & mask
 }
 impl Engine {
-    pub fn create_network(
+    pub fn create_virtual_network(
         &self,
         name: &str,
         mode: VirtualNetworkMode,
@@ -279,13 +279,13 @@ impl Engine {
     ) -> Result<VirtualNetwork> {
         VirtualNetworkStore::lock(&self.inner.store)?.create(name, mode, subnet)
     }
-    pub fn networks(&self) -> Result<Vec<VirtualNetwork>> {
+    pub fn virtual_networks(&self) -> Result<Vec<VirtualNetwork>> {
         VirtualNetworkStore::lock(&self.inner.store)?.list()
     }
-    pub fn inspect_network(&self, name: &str) -> Result<VirtualNetwork> {
+    pub fn inspect_virtual_network(&self, name: &str) -> Result<VirtualNetwork> {
         VirtualNetworkStore::lock(&self.inner.store)?.resolve(name)
     }
-    pub fn remove_network(&self, name: &str) -> Result<()> {
+    pub fn remove_virtual_network(&self, name: &str) -> Result<()> {
         let networks = VirtualNetworkStore::lock(&self.inner.store)?;
         let network = networks.resolve(name)?;
         let name = network.name.as_str();

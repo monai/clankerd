@@ -10,17 +10,17 @@ fn virtual_network_lifecycle_rejects_overlapping_subnets_and_persists() {
     )))
     .unwrap();
     let network = engine
-        .create_network(
+        .create_virtual_network(
             "team",
             VirtualNetworkMode::Shared,
             Some("192.168.120.0/24".parse().unwrap()),
         )
         .unwrap();
-    assert_eq!(engine.inspect_network("team").unwrap(), network);
-    assert_eq!(engine.networks().unwrap(), vec![network]);
+    assert_eq!(engine.inspect_virtual_network("team").unwrap(), network);
+    assert_eq!(engine.virtual_networks().unwrap(), vec![network]);
     assert_eq!(
         engine
-            .create_network(
+            .create_virtual_network(
                 "overlap",
                 VirtualNetworkMode::HostOnly,
                 Some("192.168.120.0/25".parse().unwrap())
@@ -29,9 +29,9 @@ fn virtual_network_lifecycle_rejects_overlapping_subnets_and_persists() {
             .kind(),
         ErrorKind::Conflict
     );
-    engine.remove_network("team").unwrap();
+    engine.remove_virtual_network("team").unwrap();
     assert_eq!(
-        engine.inspect_network("team").unwrap_err().kind(),
+        engine.inspect_virtual_network("team").unwrap_err().kind(),
         ErrorKind::NotFound
     );
 }
@@ -44,7 +44,7 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
     )))
     .unwrap();
     let network = engine
-        .create_network("team", VirtualNetworkMode::HostOnly, None)
+        .create_virtual_network("team", VirtualNetworkMode::HostOnly, None)
         .unwrap();
     let host = libclankerd::HostConfig {
         virtual_network: Some("team".into()),
@@ -60,11 +60,11 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
     );
     assert_eq!(before.host_config.subnet, network.subnet);
     assert_eq!(
-        engine.remove_network("team").unwrap_err().kind(),
+        engine.remove_virtual_network("team").unwrap_err().kind(),
         ErrorKind::Conflict
     );
     let next = engine
-        .create_network("next", VirtualNetworkMode::Shared, None)
+        .create_virtual_network("next", VirtualNetworkMode::Shared, None)
         .unwrap();
     let host = libclankerd::HostConfig {
         virtual_network: Some("next".into()),
@@ -81,9 +81,9 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
     machine.stop(std::time::Duration::from_secs(10)).unwrap();
     machine.update(&before.config, host).unwrap();
     assert_eq!(machine.inspect().unwrap().host_config.subnet, next.subnet);
-    engine.remove_network("team").unwrap();
+    engine.remove_virtual_network("team").unwrap();
     machine.remove(false).unwrap();
-    engine.remove_network("next").unwrap();
+    engine.remove_virtual_network("next").unwrap();
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn concurrent_engines_allocate_distinct_subnets_and_duplicate_names_conflict() {
         workers.push(std::thread::spawn(move || {
             let engine = Engine::new(libclankerd::EngineConfig::new(state, runtime)).unwrap();
             engine
-                .create_network(&format!("network-{i}"), VirtualNetworkMode::Shared, None)
+                .create_virtual_network(&format!("network-{i}"), VirtualNetworkMode::Shared, None)
                 .unwrap()
         }));
     }
@@ -114,10 +114,10 @@ fn concurrent_engines_allocate_distinct_subnets_and_duplicate_names_conflict() {
         8
     );
     let engine = Engine::new(libclankerd::EngineConfig::new(state, runtime)).unwrap();
-    assert_eq!(engine.networks().unwrap().len(), 8);
+    assert_eq!(engine.virtual_networks().unwrap().len(), 8);
     assert_eq!(
         engine
-            .create_network("network-0", VirtualNetworkMode::HostOnly, None)
+            .create_virtual_network("network-0", VirtualNetworkMode::HostOnly, None)
             .unwrap_err()
             .kind(),
         ErrorKind::Conflict
@@ -132,7 +132,7 @@ fn implicit_network_names_cannot_change_requested_mode_or_subnet() {
     )))
     .unwrap();
     engine
-        .create_network(
+        .create_virtual_network(
             "shared-192.168.105.0-24",
             VirtualNetworkMode::HostOnly,
             Some("192.168.120.0/24".parse().unwrap()),
@@ -182,10 +182,10 @@ fn shared_prefixes_persist_follow_membership_and_are_distinct() {
     )))
     .unwrap();
     let one = engine
-        .create_network("one", VirtualNetworkMode::Shared, None)
+        .create_virtual_network("one", VirtualNetworkMode::Shared, None)
         .unwrap();
     let two = engine
-        .create_network("two", VirtualNetworkMode::Shared, None)
+        .create_virtual_network("two", VirtualNetworkMode::Shared, None)
         .unwrap();
     assert!(one.ipv6_prefix.is_some());
     assert_ne!(one.ipv6_prefix, two.ipv6_prefix);
@@ -221,12 +221,12 @@ fn shared_prefixes_persist_follow_membership_and_are_distinct() {
         two.ipv6_prefix
     );
     assert_eq!(
-        engine.inspect_network("one").unwrap().ipv6_prefix,
+        engine.inspect_virtual_network("one").unwrap().ipv6_prefix,
         one.ipv6_prefix
     );
     assert!(
         engine
-            .create_network("host", VirtualNetworkMode::HostOnly, None)
+            .create_virtual_network("host", VirtualNetworkMode::HostOnly, None)
             .unwrap()
             .ipv6_prefix
             .is_none()
@@ -244,7 +244,7 @@ fn shared_resources_always_own_a_stable_prefix_and_host_only_resources_do_not() 
         ("example-shared", VirtualNetworkMode::Shared),
         ("example-host", VirtualNetworkMode::HostOnly),
     ] {
-        let network = engine.create_network(name, mode, None).unwrap();
+        let network = engine.create_virtual_network(name, mode, None).unwrap();
         match mode {
             VirtualNetworkMode::Shared => {
                 let prefix = network.ipv6_prefix.unwrap();
@@ -253,7 +253,7 @@ fn shared_resources_always_own_a_stable_prefix_and_host_only_resources_do_not() 
             }
             VirtualNetworkMode::HostOnly => assert_eq!(network.ipv6_prefix, None),
         }
-        assert_eq!(engine.inspect_network(name).unwrap(), network);
+        assert_eq!(engine.inspect_virtual_network(name).unwrap(), network);
     }
     let machine = engine
         .create(Some("example-default"), sh("true"), Default::default())
@@ -274,13 +274,15 @@ fn persisted_networks_reject_prefixes_inconsistent_with_their_mode() {
             libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
         )))
         .unwrap();
-        engine.create_network("example", mode, None).unwrap();
+        engine
+            .create_virtual_network("example", mode, None)
+            .unwrap();
         let path = env.root().join("state/networks/example.json");
         let mut record: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         record["ipv6_prefix"] = prefix;
         std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
-        assert!(engine.inspect_network("example").is_err());
-        assert!(engine.networks().is_err());
+        assert!(engine.inspect_virtual_network("example").is_err());
+        assert!(engine.virtual_networks().is_err());
     }
 }

@@ -61,7 +61,7 @@ pub struct MachineSummary {
     pub image_id: String,
     pub image_config: Option<ImageConfig>,
     pub state: MachineState,
-    pub network: Option<clankerd_proto::guest::NetworkStatus>,
+    pub network_status: Option<clankerd_proto::guest::NetworkStatus>,
 }
 
 /// Everything `inspect` reports: the creation-time record plus current state.
@@ -78,7 +78,7 @@ pub struct MachineInfo {
     pub image_config: Option<ImageConfig>,
     pub state: MachineState,
     pub workload: Option<clankerd_proto::guest::WorkloadState>,
-    pub network: Option<clankerd_proto::guest::NetworkStatus>,
+    pub network_status: Option<clankerd_proto::guest::NetworkStatus>,
 }
 
 /// File in the machine directory that receives the console output.
@@ -110,7 +110,7 @@ impl MachineHandle {
             image_id,
             image_config,
             state,
-            network,
+            network_status,
         } = self.summary()?;
         let workload = match state.status {
             MachineStatus::Running => self.recorded_workload().or_else(|| {
@@ -135,14 +135,14 @@ impl MachineHandle {
             image_id,
             image_config,
             state,
-            network,
+            network_status,
             workload,
         })
     }
 
     pub(crate) fn summary(&self) -> Result<MachineSummary> {
         let (record, state) = self.inner.store.load(&self.id)?;
-        let mut network: Option<clankerd_proto::guest::NetworkStatus> = if state.status
+        let mut network_status: Option<clankerd_proto::guest::NetworkStatus> = if state.status
             == MachineStatus::Running
             && self.inner.network_attachment_manager.is_some()
         {
@@ -157,17 +157,17 @@ impl MachineHandle {
         } else {
             None
         };
-        if let (Some(network), Some(manager)) =
-            (&mut network, &self.inner.network_attachment_manager)
+        if let (Some(network_status), Some(manager)) =
+            (&mut network_status, &self.inner.network_attachment_manager)
             && !manager.connected(&self.inner.network_attachment_spec(&self.id))
         {
-            for family in [&mut network.ipv4, &mut network.ipv6] {
+            for family in [&mut network_status.ipv4, &mut network_status.ipv6] {
                 family.local_available = false;
                 family.external = clankerd_proto::guest::ExternalConnectivity::Unavailable;
                 family.probe = None;
             }
-            network.ready = false;
-            network.diagnostic = "native Ethernet attachment is unavailable; restart the VM to restore networking; vsock management remains independent".into();
+            network_status.ready = false;
+            network_status.diagnostic = "native Ethernet attachment is unavailable; restart the VM to restore networking; vsock management remains independent".into();
         }
         Ok(MachineSummary {
             id: record.id,
@@ -178,7 +178,7 @@ impl MachineHandle {
             image_id: record.image_id,
             image_config: record.image_config,
             state,
-            network,
+            network_status,
         })
     }
 

@@ -154,7 +154,7 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
     rig.service.entries.lock().unwrap().clear();
     let info = m.inspect().unwrap();
     assert_eq!(info.state.status, MachineStatus::Running);
-    assert!(!info.network.unwrap().ready);
+    assert!(!info.network_status.unwrap().ready);
     assert_eq!(rig.service.history.lock().unwrap().len(), 1);
     m.stop(Duration::from_secs(10)).unwrap();
     m.start().unwrap();
@@ -219,11 +219,11 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
     let rig = rig();
     let a = rig
         .engine
-        .create_network("first", libclankerd::VirtualNetworkMode::HostOnly, None)
+        .create_virtual_network("first", libclankerd::VirtualNetworkMode::HostOnly, None)
         .unwrap();
     let b = rig
         .engine
-        .create_network("second", libclankerd::VirtualNetworkMode::HostOnly, None)
+        .create_virtual_network("second", libclankerd::VirtualNetworkMode::HostOnly, None)
         .unwrap();
     let m = rig
         .engine
@@ -306,11 +306,11 @@ fn inspection_reports_both_families_without_claiming_an_unconfigured_network_is_
     let machine = long_running(&rig.engine, "family-status");
     machine.start().unwrap();
     let info = serde_json::to_value(machine.inspect().unwrap()).unwrap();
-    assert_eq!(info["network"]["ipv4"]["local_available"], false);
-    assert_eq!(info["network"]["ipv6"]["local_available"], false);
-    assert_eq!(info["network"]["ipv4"]["external"], "unavailable");
-    assert_eq!(info["network"]["ipv6"]["external"], "unavailable");
-    assert_eq!(info["network"]["ready"], false);
+    assert_eq!(info["network_status"]["ipv4"]["local_available"], false);
+    assert_eq!(info["network_status"]["ipv6"]["local_available"], false);
+    assert_eq!(info["network_status"]["ipv4"]["external"], "unavailable");
+    assert_eq!(info["network_status"]["ipv6"]["external"], "unavailable");
+    assert_eq!(info["network_status"]["ready"], false);
     machine.stop(Duration::from_secs(10)).unwrap();
 }
 
@@ -336,33 +336,36 @@ fn external_observations_report_actual_family_specific_endpoint_success_and_fail
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let info = serde_json::to_value(machine.inspect().unwrap()).unwrap();
-            if !info["network"]["ipv4"]["probe"].is_null()
-                && !info["network"]["ipv6"]["probe"].is_null()
+            if !info["network_status"]["ipv4"]["probe"].is_null()
+                && !info["network_status"]["ipv6"]["probe"].is_null()
             {
                 for (family, destination, connected) in [
                     ("ipv4", destination4, ipv4_connected),
                     ("ipv6", destination6, !ipv4_connected),
                 ] {
                     assert_eq!(
-                        info["network"][family]["external"],
+                        info["network_status"][family]["external"],
                         if connected {
                             "available"
                         } else {
                             "unavailable"
                         }
                     );
-                    assert_eq!(info["network"][family]["probe"]["connected"], connected);
                     assert_eq!(
-                        info["network"][family]["probe"]["destination"],
+                        info["network_status"][family]["probe"]["connected"],
+                        connected
+                    );
+                    assert_eq!(
+                        info["network_status"][family]["probe"]["destination"],
                         destination.to_string()
                     );
-                    let diagnostic = info["network"][family]["probe"]["diagnostic"]
+                    let diagnostic = info["network_status"][family]["probe"]["diagnostic"]
                         .as_str()
                         .unwrap();
                     assert!(diagnostic.contains(&destination.to_string()));
                     assert!(diagnostic.contains("other destinations are unverified"));
                     assert!(
-                        info["network"][family]["probe"]["checked_at_unix_seconds"]
+                        info["network_status"][family]["probe"]["checked_at_unix_seconds"]
                             .as_u64()
                             .unwrap()
                             > 0

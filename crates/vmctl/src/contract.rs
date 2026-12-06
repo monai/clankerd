@@ -290,7 +290,7 @@ impl HostArgs {
         host: &mut libclankerd::HostConfig,
     ) -> Result<(), libclankerd::Error> {
         if let Some(name) = &self.network {
-            engine.inspect_network(name)?.configure_member(host);
+            engine.inspect_virtual_network(name)?.configure_member(host);
         }
         if let Some(interface) = &self.bridge_interface {
             host.virtual_network = None;

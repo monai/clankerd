@@ -37,7 +37,7 @@ pub struct MachineSummaryRecord {
     pub config: ConfigRecord,
     pub host_config: HostRecord,
     pub state: StateRecord,
-    pub network: Option<NetworkStatusRecord>,
+    pub network_status: Option<NetworkStatusRecord>,
 }
 #[derive(Serialize, JsonSchema)]
 pub struct ConfigRecord {
@@ -217,7 +217,7 @@ impl From<MachineInfo> for MachineRecord {
             image_config,
             state,
             workload,
-            network,
+            network_status,
         } = i;
         Self {
             summary: MachineSummary {
@@ -229,7 +229,7 @@ impl From<MachineInfo> for MachineRecord {
                 image_id,
                 image_config,
                 state,
-                network,
+                network_status,
             }
             .into(),
             workload: workload.map(|workload| match workload {
@@ -315,7 +315,7 @@ impl From<MachineSummary> for MachineSummaryRecord {
                 finished_at: s.finished_at.map(timestamp),
                 restart_count: s.restart_count,
             },
-            network: i.network.map(|n| NetworkStatusRecord {
+            network_status: i.network_status.map(|n| NetworkStatusRecord {
                 addresses: n.addresses.into_iter().map(|a| a.to_string()).collect(),
                 address_details: n
                     .address_details

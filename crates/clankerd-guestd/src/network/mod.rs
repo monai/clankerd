@@ -2,7 +2,6 @@
 pub mod files;
 pub mod hook;
 mod iface;
-mod peer;
 pub mod probe;
 mod snapshot;
 
@@ -19,7 +18,7 @@ use std::time::{Duration, Instant};
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 static CLIENT_SPAWN: Mutex<()> = Mutex::new(());
 static CLIENT_RUNNING: AtomicBool = AtomicBool::new(false);
-static IPV6_PEER: AtomicBool = AtomicBool::new(false);
+static IPV6_LINK_REACHABLE: AtomicBool = AtomicBool::new(false);
 const INITIAL_WAIT: Duration = Duration::from_secs(20);
 
 pub fn prepare() {
@@ -81,13 +80,13 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
         if state.ready {
             break;
         }
-        if !IPV6_PEER.load(Ordering::Relaxed)
+        if !IPV6_LINK_REACHABLE.load(Ordering::Relaxed)
             && state.address_details.iter().any(|address| {
                 address.address.is_ipv6() && !address.tentative && !address.dad_failed
             })
-            && peer::reachable(&config.interface).unwrap_or(false)
+            && probe::ipv6_link_reachable(&config.interface).unwrap_or(false)
         {
-            IPV6_PEER.store(true, Ordering::Relaxed);
+            IPV6_LINK_REACHABLE.store(true, Ordering::Relaxed);
             continue;
         }
         if Instant::now() >= deadline {
@@ -119,7 +118,7 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
                 libc::kill(-(child.id() as i32), libc::SIGKILL);
             }
             CLIENT_RUNNING.store(false, Ordering::Relaxed);
-            IPV6_PEER.store(false, Ordering::Relaxed);
+            IPV6_LINK_REACHABLE.store(false, Ordering::Relaxed);
             probe::invalidate();
             crate::power::release(child.id());
             if let Err(error) = hook::clear() {
@@ -159,8 +158,9 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
     });
     std::thread::spawn(move || {
         loop {
-            let reachable = client_running() && peer::reachable(&interface).unwrap_or(false);
-            IPV6_PEER.store(reachable, Ordering::Relaxed);
+            let reachable =
+                client_running() && probe::ipv6_link_reachable(&interface).unwrap_or(false);
+            IPV6_LINK_REACHABLE.store(reachable, Ordering::Relaxed);
             std::thread::sleep(Duration::from_secs(1));
         }
     });
@@ -208,6 +208,6 @@ pub fn status(interface: &str) -> NetworkStatus {
 fn client_running() -> bool {
     CLIENT_RUNNING.load(Ordering::Relaxed)
 }
-fn ipv6_peer_seen() -> bool {
-    IPV6_PEER.load(Ordering::Relaxed)
+fn ipv6_link_reachable() -> bool {
+    IPV6_LINK_REACHABLE.load(Ordering::Relaxed)
 }
