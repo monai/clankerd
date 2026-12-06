@@ -1,7 +1,7 @@
 //! Restart policy governs machine failure, not a regular command's exit.
 mod common;
 use common::*;
-use libclankerd::{HostConfig, RestartPolicy, Status};
+use libclankerd::{HostConfig, MachineStatus, RestartPolicy};
 use std::time::Duration;
 
 #[test]
@@ -55,11 +55,14 @@ fn command_exit_does_not_restart_the_machine_under_any_policy() {
         let pid = machine.inspect().unwrap().state.pid;
         assert_eq!(machine.wait_workload().unwrap().exit_code, 7);
         let state = machine.inspect().unwrap().state;
-        assert_eq!(state.status, Status::Running);
+        assert_eq!(state.status, MachineStatus::Running);
         assert_eq!(state.pid, pid);
         assert_eq!(state.restart_count, 0);
         machine.stop(Duration::from_secs(5)).unwrap();
-        assert_eq!(machine.inspect().unwrap().state.status, Status::Exited);
+        assert_eq!(
+            machine.inspect().unwrap().state.status,
+            MachineStatus::Exited
+        );
     }
 }
 
@@ -87,7 +90,7 @@ fn machine_failure_retries_to_the_limit_and_manual_stop_cancels_restart() {
         }
         wait_for("replacement machine", || {
             let state = machine.inspect().unwrap().state;
-            state.status == Status::Running
+            state.status == MachineStatus::Running
                 && state.pid != Some(old_pid)
                 && state.restart_count == expected
         });
@@ -100,7 +103,10 @@ fn machine_failure_retries_to_the_limit_and_manual_stop_cancels_restart() {
     assert_eq!(machine.inspect().unwrap().state.restart_count, 2);
     machine.start().unwrap();
     machine.stop(Duration::from_secs(5)).unwrap();
-    assert_eq!(machine.inspect().unwrap().state.status, Status::Exited);
+    assert_eq!(
+        machine.inspect().unwrap().state.status,
+        MachineStatus::Exited
+    );
 }
 
 #[test]
@@ -127,7 +133,9 @@ fn a_successful_command_cannot_mask_a_later_machine_failure() {
     }
     wait_for("replacement after idle machine failure", || {
         let state = machine.inspect().unwrap().state;
-        state.status == Status::Running && state.pid != Some(old_pid) && state.restart_count == 1
+        state.status == MachineStatus::Running
+            && state.pid != Some(old_pid)
+            && state.restart_count == 1
     });
     assert_eq!(machine.wait_workload().unwrap().exit_code, 0);
     machine.stop(Duration::from_secs(5)).unwrap();

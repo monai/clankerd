@@ -1,4 +1,4 @@
-//! Seam A: console and workload output through `Machine::logs`.
+//! Seam A: console and workload output through `MachineHandle::logs`.
 
 mod common;
 

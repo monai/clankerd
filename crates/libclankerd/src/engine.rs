@@ -13,7 +13,7 @@ use crate::events::MachineEvent;
 use crate::events::{EventBus, Events};
 use crate::image_config::ImageConfig;
 use crate::images::{ImageInfo, ImageStore};
-use crate::machine::{Machine, MachineSummary};
+use crate::machine::{MachineHandle, MachineSummary};
 use crate::network::{NetworkAttachmentManager, NetworkAttachmentSpec};
 use crate::rootdisk::{BaseDiskPopulator, clone_file, ensure_base_disk};
 use crate::state::MachineState;
@@ -31,7 +31,7 @@ pub struct EngineConfig {
     /// Short-lived sockets. Kept apart because unix socket paths are length-limited.
     pub runtime_dir: PathBuf,
     pub vmm: Arc<dyn Vmm>,
-    /// How long `Machine::start` waits for the guest's ready event.
+    /// How long `MachineHandle::start` waits for the guest's ready event.
     pub start_timeout: Duration,
     /// Image cache (blobs, image records, base disks). When `None`, images
     /// are not resolved: machines are created without a pinned digest or root disk.
@@ -102,7 +102,7 @@ impl EngineConfig {
     }
 }
 
-/// State shared by `Engine` and every `Machine` handle (and monitor threads).
+/// State shared by `Engine` and every `MachineHandle` (and monitor threads).
 pub(crate) struct Inner {
     pub store: Store,
     pub runtime_dir: PathBuf,
@@ -302,7 +302,7 @@ impl Engine {
         name: Option<&str>,
         config: MachineConfig,
         mut host_config: HostConfig,
-    ) -> Result<Machine> {
+    ) -> Result<MachineHandle> {
         if config.image.is_empty() {
             return Err(Error::invalid_parameter("image is required"));
         }
@@ -386,7 +386,7 @@ impl Engine {
             }
         }
         self.inner.emit(&id, EventAction::Created, None);
-        Ok(Machine::new(self.inner.clone(), id))
+        Ok(MachineHandle::new(self.inner.clone(), id))
     }
 
     /// Subscribes to machine events: created, started, exited and so on, in
@@ -459,17 +459,17 @@ impl Engine {
     }
 
     /// Looks a machine up by name, id or unique id prefix.
-    pub fn get(&self, key: &str) -> Result<Machine> {
+    pub fn get(&self, key: &str) -> Result<MachineHandle> {
         let record = self.inner.resolve(key)?;
-        Ok(Machine::new(self.inner.clone(), record.id))
+        Ok(MachineHandle::new(self.inner.clone(), record.id))
     }
 
     /// Lists machines, newest first; only running ones unless `all`.
     pub fn list(&self, all: bool) -> Result<Vec<MachineSummary>> {
         let mut out = Vec::new();
         for id in self.inner.store.ids()? {
-            if let Ok(summary) = Machine::new(self.inner.clone(), id).summary()
-                && (all || summary.state.status == crate::Status::Running)
+            if let Ok(summary) = MachineHandle::new(self.inner.clone(), id).summary()
+                && (all || summary.state.status == crate::MachineStatus::Running)
             {
                 out.push(summary);
             }

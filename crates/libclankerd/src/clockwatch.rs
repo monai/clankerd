@@ -8,8 +8,8 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
 use crate::engine::Inner;
-use crate::machine::Machine;
-use crate::state::Status;
+use crate::machine::MachineHandle;
+use crate::state::MachineStatus;
 
 /// How often the clocks are compared.
 const INTERVAL: Duration = Duration::from_secs(1);
@@ -81,9 +81,9 @@ fn resync_all(inner: &Arc<Inner>) {
         if inner
             .store
             .load_state(&id)
-            .is_ok_and(|s| s.status == Status::Running)
+            .is_ok_and(|s| s.status == MachineStatus::Running)
         {
-            let _ = Machine::new(inner.clone(), id).sync_clock();
+            let _ = MachineHandle::new(inner.clone(), id).sync_clock();
         }
     }
 }

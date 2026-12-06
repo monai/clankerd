@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use libclankerd::vmm::VmspawnVmm;
-use libclankerd::{ErrorKind, Status};
+use libclankerd::{ErrorKind, MachineStatus};
 
 fn dev_vmm() -> Arc<VmspawnVmm> {
     Arc::new(VmspawnVmm::new(vmspawn_path(), guest_management_environment_source()).dev_local())
@@ -34,7 +34,7 @@ fn run_returns_the_exit_code_through_the_helper() {
     let m = create(&engine, "viahelper", "echo booted; exit 5");
     m.start().unwrap();
     assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 5);
-    assert_eq!(m.inspect().unwrap().state.status, Status::Exited);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Exited);
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn the_helper_outlives_the_library_process() {
     }
     let engine = libclankerd::Engine::new(env.config(dev_vmm())).unwrap();
     let m = engine.get("survivor").unwrap();
-    assert_eq!(m.inspect().unwrap().state.status, Status::Running);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Running);
     std::fs::write(&marker, "").unwrap();
     assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 9);
 }
@@ -93,7 +93,7 @@ fn missing_installed_libkrun_fails_fast_with_loader_instructions() {
     assert_eq!(err.kind(), ErrorKind::Unavailable);
     assert!(err.message().contains("installed host library"), "{err}");
     assert!(err.message().contains("native loader"), "{err}");
-    assert_eq!(m.inspect().unwrap().state.status, Status::Created);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Created);
 }
 
 #[test]
@@ -452,7 +452,7 @@ fn startup_acknowledgment_failure_leaves_a_terminal_retryable_machine() {
         let machine = create(&engine, "retry", "exit 7");
         assert!(machine.start().is_err());
         let state = machine.inspect().unwrap().state;
-        assert_eq!(state.status, Status::Dead);
+        assert_eq!(state.status, MachineStatus::Dead);
         assert_eq!(state.pid, None);
         assert!(!state.error.is_empty());
         assert_eq!(

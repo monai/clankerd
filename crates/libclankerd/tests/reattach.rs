@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use libclankerd::{HostConfig, RestartPolicy, Status};
+use libclankerd::{HostConfig, MachineStatus, RestartPolicy};
 
 #[test]
 fn a_reattached_machine_keeps_its_restart_policy() {
@@ -33,12 +33,15 @@ fn a_reattached_machine_keeps_its_restart_policy() {
 
     let second = env.engine();
     let m = second.get("kept").unwrap();
-    assert_eq!(m.inspect().unwrap().state.status, Status::Running);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Running);
     std::fs::write(&go, "").unwrap();
 
     assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 1);
     let state = m.inspect().unwrap().state;
-    assert_eq!((state.status, state.restart_count), (Status::Exited, 0));
+    assert_eq!(
+        (state.status, state.restart_count),
+        (MachineStatus::Exited, 0)
+    );
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
 }
 
@@ -70,7 +73,7 @@ fn a_machine_left_waiting_for_a_restart_is_restarted_by_the_new_process() {
     let second = env.engine();
     let m = second.get("waiting").unwrap();
     wait_for("the restart", || {
-        m.inspect().unwrap().state.status == Status::Running
+        m.inspect().unwrap().state.status == MachineStatus::Running
     });
     assert!(log.exists());
     m.remove(true).unwrap();
@@ -106,7 +109,10 @@ fn several_machines_run_side_by_side_independently() {
         11
     );
     assert_eq!(engine.list(false).unwrap().len(), 2);
-    assert_eq!(machines[0].inspect().unwrap().state.status, Status::Running);
+    assert_eq!(
+        machines[0].inspect().unwrap().state.status,
+        MachineStatus::Running
+    );
 
     for i in [0, 2] {
         std::fs::write(env.root().join(format!("go{i}")), "").unwrap();
@@ -141,10 +147,13 @@ fn temporary_management_loss_does_not_end_a_live_machine_on_reattach() {
         .status;
     std::fs::rename(&hidden, &socket).unwrap();
     let third = env.engine();
-    if status == Status::Running {
+    if status == MachineStatus::Running {
         let recovered = third.get("management-gap").unwrap();
         recovered.stop(std::time::Duration::from_secs(2)).unwrap();
-        assert_eq!(recovered.inspect().unwrap().state.status, Status::Exited);
+        assert_eq!(
+            recovered.inspect().unwrap().state.status,
+            MachineStatus::Exited
+        );
     } else {
         let state_path = env
             .root()
@@ -164,7 +173,7 @@ fn temporary_management_loss_does_not_end_a_live_machine_on_reattach() {
     }
     assert_eq!(
         status,
-        Status::Running,
+        MachineStatus::Running,
         "management loss must not be recorded as guest death"
     );
 }
@@ -185,7 +194,7 @@ fn a_vmm_that_really_died_is_recorded_dead_on_reattach() {
     let pid = state["pid"].as_u64().unwrap() as i32;
     assert_eq!(unsafe { libc::kill(-pid, libc::SIGKILL) }, 0);
     wait_for("the actual VMM death", || {
-        machine.inspect().unwrap().state.status == Status::Dead
+        machine.inspect().unwrap().state.status == MachineStatus::Dead
     });
     std::fs::write(&state_path, persisted).unwrap();
     let second = env.engine();
@@ -197,6 +206,6 @@ fn a_vmm_that_really_died_is_recorded_dead_on_reattach() {
             .unwrap()
             .state
             .status,
-        Status::Dead
+        MachineStatus::Dead
     );
 }

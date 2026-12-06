@@ -5,7 +5,7 @@ mod network;
 use common::*;
 use libclankerd::network::NetworkAttachmentManager;
 use libclankerd::vmm::{BootHandle, BootSpec, LocalProcessVmm};
-use libclankerd::{Engine, ErrorKind, HostConfig, Status, Vmm};
+use libclankerd::{Engine, ErrorKind, HostConfig, MachineStatus, Vmm};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -102,7 +102,7 @@ impl Rig {
         self.vmm.specs.lock().unwrap().last().unwrap().clone()
     }
 }
-fn long_running(engine: &Engine, name: &str) -> libclankerd::Machine {
+fn long_running(engine: &Engine, name: &str) -> libclankerd::MachineHandle {
     create(engine, name, "while true; do sleep 0.05; done")
 }
 
@@ -120,7 +120,7 @@ fn interfaces_follow_machine_lifetime_and_not_workload_lifetime() {
     assert_ne!(first.key, second.key);
     assert_eq!(rig.service.count(), 2);
     a.wait_workload().unwrap();
-    assert_eq!(a.inspect().unwrap().state.status, Status::Running);
+    assert_eq!(a.inspect().unwrap().state.status, MachineStatus::Running);
     assert_eq!(rig.service.count(), 2);
     a.stop(Duration::from_secs(10)).unwrap();
     assert_eq!(rig.service.count(), 1);
@@ -144,7 +144,7 @@ fn daemon_failure_prevents_vm_boot_and_reports_its_error() {
     assert_eq!(error.kind(), ErrorKind::Unavailable);
     assert!(error.message().contains("daemon unavailable"));
     assert!(rig.vmm.specs.lock().unwrap().is_empty());
-    assert_eq!(m.inspect().unwrap().state.status, Status::Created);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Created);
 }
 #[test]
 fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
@@ -153,7 +153,7 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
     m.start().unwrap();
     rig.service.entries.lock().unwrap().clear();
     let info = m.inspect().unwrap();
-    assert_eq!(info.state.status, Status::Running);
+    assert_eq!(info.state.status, MachineStatus::Running);
     assert!(!info.network.unwrap().ready);
     assert_eq!(rig.service.history.lock().unwrap().len(), 1);
     m.stop(Duration::from_secs(10)).unwrap();
@@ -418,7 +418,10 @@ fn an_unsupported_physical_interface_fails_before_the_workload_is_launched() {
     assert!(error.message().contains("en9"));
     assert!(error.message().contains("unsupported"));
     assert!(rig.vmm.specs.lock().unwrap().is_empty());
-    assert_eq!(machine.inspect().unwrap().state.status, Status::Created);
+    assert_eq!(
+        machine.inspect().unwrap().state.status,
+        MachineStatus::Created
+    );
     assert_eq!(rig.service.count(), 0);
 }
 
@@ -508,7 +511,7 @@ fn recovered_helper_cannot_trigger_automatic_workload_restart() {
     }
     machine.wait().unwrap();
     let state = machine.inspect().unwrap().state;
-    assert_eq!(state.status, Status::Dead);
+    assert_eq!(state.status, MachineStatus::Dead);
     assert_eq!(state.restart_count, 0);
     assert!(state.error.contains("restart machine manually"));
     assert_eq!(rig.service.history.lock().unwrap().len(), 1);

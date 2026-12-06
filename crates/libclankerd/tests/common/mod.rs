@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use libclankerd::vmm::LocalProcessVmm;
-use libclankerd::{Engine, EngineConfig, HostConfig, Machine, MachineConfig, Vmm};
+use libclankerd::{Engine, EngineConfig, HostConfig, MachineConfig, MachineHandle, Vmm};
 
 pub use test_support::build_binary as built;
 
@@ -78,7 +78,7 @@ pub fn sh(script: &str) -> MachineConfig {
     }
 }
 
-pub fn create(engine: &Engine, name: &str, script: &str) -> Machine {
+pub fn create(engine: &Engine, name: &str, script: &str) -> MachineHandle {
     engine
         .create(Some(name), sh(script), HostConfig::default())
         .unwrap()
@@ -181,7 +181,9 @@ pub fn tool(name: &str) -> String {
 }
 
 /// Finish the command under test, then explicitly shut down its persistent machine.
-pub fn finish_workload_and_stop(machine: &Machine) -> libclankerd::Result<libclankerd::WaitResult> {
+pub fn finish_workload_and_stop(
+    machine: &MachineHandle,
+) -> libclankerd::Result<libclankerd::WaitResult> {
     let result = machine.wait_workload()?;
     machine.stop(Duration::from_secs(10))?;
     Ok(result)

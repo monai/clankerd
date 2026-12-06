@@ -1,4 +1,4 @@
-//! Unix socket bindings through the public Machine API.
+//! Unix socket bindings through the public MachineHandle API.
 
 mod common;
 
@@ -6,9 +6,9 @@ use std::io::{Read, Write};
 use std::net::Shutdown;
 
 use common::*;
-use libclankerd::Machine;
+use libclankerd::MachineHandle;
 
-fn running(env: &Env) -> Machine {
+fn running(env: &Env) -> MachineHandle {
     let engine = env.engine();
     let m = create(&engine, "t", "sleep 60");
     m.start().unwrap();

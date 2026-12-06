@@ -17,8 +17,8 @@ use contract::*;
 use libclankerd::network::NetworkAttachmentManager;
 use libclankerd::vmm::{LocalProcessVmm, VmspawnVmm};
 use libclankerd::{
-    Engine, EngineConfig, Error, ErrorKind, HostConfig, LocalGuestdPopulator, Machine,
-    MachineConfig, VmspawnPopulator,
+    Engine, EngineConfig, Error, ErrorKind, HostConfig, LocalGuestdPopulator, MachineConfig,
+    MachineHandle, VmspawnPopulator,
 };
 mod contract;
 
@@ -99,7 +99,7 @@ fn sibling(relative: &str) -> PathBuf {
         .join(relative)
 }
 
-fn create(engine: &Engine, a: CreateArgs) -> Result<libclankerd::Machine, Error> {
+fn create(engine: &Engine, a: CreateArgs) -> Result<libclankerd::MachineHandle, Error> {
     let config = MachineConfig {
         image: a.image,
         entrypoint: a.entrypoint.into_iter().collect(),
@@ -180,7 +180,7 @@ fn install_interrupt_handler() -> Result<(), Error> {
     Ok(())
 }
 
-fn run_foreground(machine: Machine, tty: bool, interactive: bool) -> Result<u8, Error> {
+fn run_foreground(machine: MachineHandle, tty: bool, interactive: bool) -> Result<u8, Error> {
     let _raw = if tty && interactive {
         exec::RawMode::enter(true).ok()
     } else {
@@ -242,7 +242,7 @@ fn run_foreground(machine: Machine, tty: bool, interactive: bool) -> Result<u8, 
     }
 }
 
-fn remove_foreground(machine: &Machine, force: bool) {
+fn remove_foreground(machine: &MachineHandle, force: bool) {
     let removal = machine.remove(force).or_else(|error| {
         if force || error.kind() == ErrorKind::NotFound {
             Err(error)

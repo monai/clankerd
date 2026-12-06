@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
 use common::*;
-use libclankerd::{Engine, ErrorKind, Exec, ExecConfig, ExecStreams, Machine};
+use libclankerd::{Engine, ErrorKind, Exec, ExecConfig, ExecStreams, MachineHandle};
 
 fn cfg(script: &str) -> ExecConfig {
     ExecConfig {
@@ -24,7 +24,7 @@ fn tty(script: &str) -> ExecConfig {
 }
 
 /// A running machine whose main process just sleeps, ready for exec.
-fn running(engine: &Engine, name: &str) -> Machine {
+fn running(engine: &Engine, name: &str) -> MachineHandle {
     let m = create(engine, name, "sleep 600");
     m.start().unwrap();
     m
@@ -57,7 +57,7 @@ fn wait_running(exec: &Exec) {
     }
 }
 
-fn started(m: &Machine, config: ExecConfig) -> (Exec, ExecStreams) {
+fn started(m: &MachineHandle, config: ExecConfig) -> (Exec, ExecStreams) {
     let exec = m.exec_create(config).unwrap();
     let streams = exec.start().unwrap();
     (exec, streams)

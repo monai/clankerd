@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use common::*;
 use libclankerd::vmm::{BootHandle, BootSpec};
-use libclankerd::{Engine, ErrorKind, HostConfig, MachineConfig, Status, Vmm};
+use libclankerd::{Engine, ErrorKind, HostConfig, MachineConfig, MachineStatus, Vmm};
 
 #[test]
 fn wait_does_not_finish_until_the_guest_process_has_exited() {
@@ -61,7 +61,7 @@ fn run_returns_exit_code_zero() {
     let m = create(&engine, "ok", "exit 0");
     m.start().unwrap();
     assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 0);
-    assert_eq!(m.inspect().unwrap().state.status, Status::Exited);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Exited);
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn run_returns_nonzero_exit_code() {
     m.start().unwrap();
     assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 3);
     let state = m.inspect().unwrap().state;
-    assert_eq!(state.status, Status::Exited);
+    assert_eq!(state.status, MachineStatus::Exited);
     assert_eq!(state.exit_code, 3);
 }
 
@@ -124,18 +124,18 @@ fn state_goes_created_running_exited() {
     let engine = env.engine();
     let marker = env.root().join("go");
     let m = create(&engine, "life", &wait_script(&marker, 2));
-    assert_eq!(m.inspect().unwrap().state.status, Status::Created);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Created);
 
     m.start().unwrap();
     let state = m.inspect().unwrap().state;
-    assert_eq!(state.status, Status::Running);
+    assert_eq!(state.status, MachineStatus::Running);
     assert!(state.started_at.is_some());
     assert_eq!(engine.list(false).unwrap().len(), 1);
 
     std::fs::write(&marker, "").unwrap();
     assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 2);
     let state = m.inspect().unwrap().state;
-    assert_eq!(state.status, Status::Exited);
+    assert_eq!(state.status, MachineStatus::Exited);
     assert!(state.finished_at.is_some());
     assert!(engine.list(false).unwrap().is_empty());
     assert_eq!(engine.list(true).unwrap().len(), 1);
@@ -180,7 +180,7 @@ fn config_and_state_survive_a_restart() {
     let engine = env.engine();
     let info = engine.get("persist").unwrap().inspect().unwrap();
     assert_eq!(info.config.cmd, vec!["exit 6".to_string()]);
-    assert_eq!(info.state.status, Status::Exited);
+    assert_eq!(info.state.status, MachineStatus::Exited);
     assert_eq!(info.state.exit_code, 6);
 }
 
@@ -195,10 +195,10 @@ fn a_running_machine_is_reattached_after_restart() {
 
     let second = env.engine();
     let m = second.get("survivor").unwrap();
-    assert_eq!(m.inspect().unwrap().state.status, Status::Running);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Running);
     std::fs::write(&marker, "").unwrap();
     assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 4);
-    assert_eq!(m.inspect().unwrap().state.status, Status::Exited);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Exited);
 }
 
 #[test]
@@ -212,7 +212,10 @@ fn command_exit_is_available_after_library_reattachment_without_stopping_the_mac
     let second = env.engine();
     let reattached = second.get("away").unwrap();
     assert_eq!(reattached.wait_workload().unwrap().exit_code, 9);
-    assert_eq!(reattached.inspect().unwrap().state.status, Status::Running);
+    assert_eq!(
+        reattached.inspect().unwrap().state.status,
+        MachineStatus::Running
+    );
     assert_eq!(reattached.inspect().unwrap().state.pid, pid);
     reattached.stop(Duration::from_secs(5)).unwrap();
     assert_eq!(reattached.wait().unwrap().exit_code, 9);
@@ -240,7 +243,7 @@ fn start_times_out_with_a_clear_error_if_guest_never_reports_ready() {
         "{err}"
     );
     let state = m.inspect().unwrap().state;
-    assert_eq!(state.status, Status::Created);
+    assert_eq!(state.status, MachineStatus::Created);
     assert!(state.error.contains("timed out"));
 }
 

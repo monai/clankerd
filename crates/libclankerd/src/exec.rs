@@ -1,6 +1,6 @@
 //! `Exec`: a command run inside a running machine (Docker's exec lifecycle).
 //!
-//! `Machine::exec_create` registers the command in the guest, `Exec::start`
+//! `MachineHandle::exec_create` registers the command in the guest, `Exec::start`
 //! upgrades a connection to a framed stream and returns [`ExecStreams`];
 //! `resize`, `kill` and `inspect` act on the session over their own connections.
 

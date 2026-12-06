@@ -1,4 +1,4 @@
-//! Seam A: `Machine::update` changes a stopped machine's resources, mounts
+//! Seam A: `MachineHandle::update` changes a stopped machine's resources, mounts
 //! and socket bindings, and refuses the rest with the list of immutable fields.
 
 mod common;

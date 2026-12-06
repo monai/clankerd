@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Status {
+pub enum MachineStatus {
     Created,
     Running,
     Restarting,
@@ -16,22 +16,22 @@ pub enum Status {
     Dead,
 }
 
-impl std::fmt::Display for Status {
+impl std::fmt::Display for MachineStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Status::Created => "created",
-            Status::Running => "running",
-            Status::Restarting => "restarting",
-            Status::Removing => "removing",
-            Status::Exited => "exited",
-            Status::Dead => "dead",
+            MachineStatus::Created => "created",
+            MachineStatus::Running => "running",
+            MachineStatus::Restarting => "restarting",
+            MachineStatus::Removing => "removing",
+            MachineStatus::Exited => "exited",
+            MachineStatus::Dead => "dead",
         })
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MachineState {
-    pub status: Status,
+    pub status: MachineStatus,
     /// Of the last run; `-1` when unknown (status `dead`).
     pub exit_code: i32,
     pub oom_killed: bool,
@@ -50,7 +50,7 @@ pub struct MachineState {
 impl MachineState {
     pub fn created() -> Self {
         MachineState {
-            status: Status::Created,
+            status: MachineStatus::Created,
             exit_code: 0,
             oom_killed: false,
             error: String::new(),
@@ -62,7 +62,7 @@ impl MachineState {
     }
 }
 
-/// Result of [`crate::Machine::wait`].
+/// Result of [`crate::MachineHandle::wait`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WaitResult {
     pub exit_code: i32,

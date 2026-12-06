@@ -7,7 +7,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
-use libclankerd::{ErrorKind, Status};
+use libclankerd::{ErrorKind, MachineStatus};
 
 #[test]
 fn stop_lets_the_workload_handle_sigterm_and_exit_cleanly() {
@@ -35,7 +35,7 @@ fn stop_lets_the_workload_handle_sigterm_and_exit_cleanly() {
 
     assert_eq!(std::fs::read_to_string(&bye).unwrap(), "flushed\n");
     let state = m.inspect().unwrap().state;
-    assert_eq!(state.status, Status::Exited);
+    assert_eq!(state.status, MachineStatus::Exited);
     assert_eq!(state.exit_code, 0);
 }
 
@@ -53,7 +53,7 @@ fn stop_reports_128_plus_sigterm_for_a_workload_that_does_not_handle_it() {
     wait_for_file(&ready);
     m.stop(Duration::from_secs(10)).unwrap();
     let state = m.inspect().unwrap().state;
-    assert_eq!(state.status, Status::Exited);
+    assert_eq!(state.status, MachineStatus::Exited);
     assert_eq!(state.exit_code, 143);
 }
 
@@ -87,7 +87,7 @@ fn stop_kills_a_workload_that_ignores_sigterm_after_the_timeout() {
     );
 
     let state = m.inspect().unwrap().state;
-    assert_eq!(state.status, Status::Exited);
+    assert_eq!(state.status, MachineStatus::Exited);
     assert_eq!(state.exit_code, 137);
     assert_ne!(unsafe { libc::kill(pid as i32, 0) }, 0);
 }
@@ -106,7 +106,7 @@ fn kill_ends_the_machine_immediately_with_137() {
     wait_for_file(&ready);
     m.kill(libc::SIGKILL).unwrap();
     assert_eq!(m.wait().unwrap().exit_code, 137);
-    assert_eq!(m.inspect().unwrap().state.status, Status::Exited);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Exited);
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn kill_with_another_signal_goes_to_the_workload_only() {
     wait_for_file(&ready);
     m.kill(libc::SIGUSR1).unwrap();
     assert_eq!(m.wait_workload().unwrap().exit_code, 5);
-    assert_eq!(m.inspect().unwrap().state.status, Status::Running);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Running);
     m.stop(Duration::from_secs(5)).unwrap();
 }
 
@@ -161,7 +161,7 @@ fn a_stopped_machine_can_be_started_again() {
     std::fs::remove_file(&ready).unwrap();
     m.start().unwrap();
     wait_for_file(&ready);
-    assert_eq!(m.inspect().unwrap().state.status, Status::Running);
+    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Running);
     m.kill(libc::SIGKILL).unwrap();
     m.wait().unwrap();
 }
@@ -288,7 +288,7 @@ fn stop_forces_termination_when_shutdown_transport_cannot_complete() {
         "stop did not force termination promptly"
     );
     let state = machine.inspect().unwrap().state;
-    assert_eq!(state.status, Status::Exited);
+    assert_eq!(state.status, MachineStatus::Exited);
     assert_eq!(state.exit_code, 137);
     assert_ne!(unsafe { libc::kill(pid as i32, 0) }, 0);
     peer.join().unwrap();

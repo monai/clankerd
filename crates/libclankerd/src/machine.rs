@@ -1,4 +1,4 @@
-//! `Machine`: a handle on one machine, plus the start/monitor lifecycle.
+//! `MachineHandle`: a handle on one machine, plus the start/monitor lifecycle.
 
 use std::fs;
 use std::path::Path;
@@ -18,7 +18,7 @@ use crate::events::EventAction;
 use crate::exec::{Exec, ExecConfig, ExecStreams};
 use crate::guest::{self, EventStream, Next};
 use crate::image_config::ImageConfig;
-use crate::state::{MachineState, Status, WaitResult};
+use crate::state::{MachineState, MachineStatus, WaitResult};
 use crate::tunnel::{GuestBinding, MachineTunnels};
 use crate::vmm::BootSpec;
 use crate::volumes::VolumeStore;
@@ -26,7 +26,7 @@ use crate::volumes::VolumeStore;
 /// Who starts a machine.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartKind {
-    /// `Machine::start`: a fresh run, the restart count begins again.
+    /// `MachineHandle::start`: a fresh run, the restart count begins again.
     Requested,
     RequestedAttached,
     /// The restart policy.
@@ -86,14 +86,14 @@ pub const CONSOLE_LOG: &str = "console.log";
 
 /// A handle on a machine. Cheap to clone; dropping it never stops the machine.
 #[derive(Clone)]
-pub struct Machine {
+pub struct MachineHandle {
     inner: Arc<Inner>,
     id: String,
 }
 
-impl Machine {
+impl MachineHandle {
     pub(crate) fn new(inner: Arc<Inner>, id: String) -> Self {
-        Machine { inner, id }
+        MachineHandle { inner, id }
     }
 
     pub fn id(&self) -> &str {
@@ -113,7 +113,7 @@ impl Machine {
             network,
         } = self.summary()?;
         let workload = match state.status {
-            Status::Running => self.recorded_workload().or_else(|| {
+            MachineStatus::Running => self.recorded_workload().or_else(|| {
                 guest::call(
                     &self.inner.socket_path(&self.id),
                     clankerd_proto::guest::METHOD_WORKLOAD_STATE,
@@ -123,7 +123,7 @@ impl Machine {
                 .ok()
                 .and_then(|value| serde_json::from_value(value).ok())
             }),
-            Status::Exited | Status::Dead => self.recorded_workload(),
+            MachineStatus::Exited | MachineStatus::Dead => self.recorded_workload(),
             _ => None,
         };
         Ok(MachineInfo {
@@ -142,19 +142,21 @@ impl Machine {
 
     pub(crate) fn summary(&self) -> Result<MachineSummary> {
         let (record, state) = self.inner.store.load(&self.id)?;
-        let mut network: Option<clankerd_proto::guest::NetworkStatus> =
-            if state.status == Status::Running && self.inner.network_attachment_manager.is_some() {
-                guest::call(
-                    &self.inner.socket_path(&self.id),
-                    clankerd_proto::guest::METHOD_NETWORK_STATUS,
-                    &serde_json::json!({}),
-                    Some(Instant::now() + std::time::Duration::from_secs(2)),
-                )
-                .ok()
-                .and_then(|value| serde_json::from_value(value).ok())
-            } else {
-                None
-            };
+        let mut network: Option<clankerd_proto::guest::NetworkStatus> = if state.status
+            == MachineStatus::Running
+            && self.inner.network_attachment_manager.is_some()
+        {
+            guest::call(
+                &self.inner.socket_path(&self.id),
+                clankerd_proto::guest::METHOD_NETWORK_STATUS,
+                &serde_json::json!({}),
+                Some(Instant::now() + std::time::Duration::from_secs(2)),
+            )
+            .ok()
+            .and_then(|value| serde_json::from_value(value).ok())
+        } else {
+            None
+        };
         if let (Some(network), Some(manager)) =
             (&mut network, &self.inner.network_attachment_manager)
             && !manager.connected(&self.inner.network_attachment_spec(&self.id))
@@ -207,10 +209,10 @@ impl Machine {
         {
             let mut starting = self.inner.lock();
             let status = self.inner.store.load_state(&self.id)?.status;
-            let busy = status == Status::Running
+            let busy = status == MachineStatus::Running
                 || starting.contains(&self.id)
-                || (!restart && status == Status::Restarting);
-            let cancelled = restart && status != Status::Restarting;
+                || (!restart && status == MachineStatus::Restarting);
+            let cancelled = restart && status != MachineStatus::Restarting;
             if busy || cancelled {
                 if restart {
                     return Ok(());
@@ -246,7 +248,7 @@ impl Machine {
             let Ok((record, state)) = self.inner.store.load(&id) else {
                 continue;
             };
-            let busy = state.status == Status::Running || starting.contains(&id);
+            let busy = state.status == MachineStatus::Running || starting.contains(&id);
             if busy
                 && crate::mount::volume_names(&record.host_config.mounts).any(|name| name == volume)
             {
@@ -352,7 +354,7 @@ impl Machine {
             return Err(fail(err));
         }
         self.inner.update_state(&self.id, |s| {
-            s.status = Status::Running;
+            s.status = MachineStatus::Running;
             s.pid = Some(handle.pid);
             s.error.clear();
             s.exit_code = 0;
@@ -375,7 +377,7 @@ impl Machine {
             self.inner.drop_tunnels(&self.id);
             let _ = fs::remove_file(&socket);
             self.inner.update_state(&self.id, |s| {
-                s.status = Status::Dead;
+                s.status = MachineStatus::Dead;
                 s.pid = None;
                 s.exit_code = -1;
                 s.finished_at = Some(SystemTime::now());
@@ -392,7 +394,7 @@ impl Machine {
     /// resources, mounts, ports and policies. `config` must equal the
     /// machine's current [`MachineConfig`]: it is immutable, and a difference
     /// fails with `InvalidParameter` naming each field that cannot change
-    /// (use [`Machine::change_image`] to move to another image). Nothing is
+    /// (use [`MachineHandle::change_image`] to move to another image). Nothing is
     /// applied on failure.
     pub fn update(&self, config: &MachineConfig, mut host_config: HostConfig) -> Result<()> {
         crate::tunnel::validate_host_config(&host_config)?;
@@ -410,8 +412,10 @@ impl Machine {
                 immutable.join(", ")
             )));
         }
-        if matches!(state.status, Status::Running | Status::Restarting)
-            || starting.contains(&self.id)
+        if matches!(
+            state.status,
+            MachineStatus::Running | MachineStatus::Restarting
+        ) || starting.contains(&self.id)
         {
             return Err(Error::conflict(format!(
                 "cannot update machine {}: it is running; stop it first",
@@ -456,8 +460,10 @@ impl Machine {
             .resolve_image(reference, host_config.pull_policy)?;
         let starting = self.inner.lock();
         let (mut record, state) = self.inner.store.load(&self.id)?;
-        if matches!(state.status, Status::Running | Status::Restarting)
-            || starting.contains(&self.id)
+        if matches!(
+            state.status,
+            MachineStatus::Running | MachineStatus::Restarting
+        ) || starting.contains(&self.id)
         {
             return Err(Error::conflict(format!(
                 "cannot change the image of machine {}: it is running; stop it first",
@@ -498,7 +504,7 @@ impl Machine {
     /// better. Fails with a conflict if the machine is not running.
     pub fn sync_clock(&self) -> Result<()> {
         let (record, state) = self.inner.store.load(&self.id)?;
-        if state.status != Status::Running {
+        if state.status != MachineStatus::Running {
             return Err(Error::conflict(format!(
                 "machine {} is not running",
                 record.name
@@ -516,7 +522,7 @@ impl Machine {
     /// Registers a command to run inside the running machine (Docker's exec create).
     pub fn exec_create(&self, config: ExecConfig) -> Result<Exec> {
         let (record, state) = self.inner.store.load(&self.id)?;
-        if state.status != Status::Running {
+        if state.status != MachineStatus::Running {
             return Err(Error::conflict(format!(
                 "machine {} is not running",
                 record.name
@@ -536,7 +542,7 @@ impl Machine {
 
     fn attach_streams(&self, size: Option<(u16, u16)>, output_only: bool) -> Result<ExecStreams> {
         let (record, state) = self.inner.store.load(&self.id)?;
-        if state.status != Status::Running {
+        if state.status != MachineStatus::Running {
             return Err(Error::conflict(format!(
                 "machine {} is not running",
                 record.name
@@ -597,7 +603,10 @@ impl Machine {
                 return Ok(WaitResult { exit_code });
             }
             let state = self.inner.store.load_state(&self.id)?;
-            if !matches!(state.status, Status::Running | Status::Restarting) {
+            if !matches!(
+                state.status,
+                MachineStatus::Running | MachineStatus::Restarting
+            ) {
                 return Ok(WaitResult {
                     exit_code: state.exit_code,
                 });
@@ -614,7 +623,7 @@ impl Machine {
             .expect("waiting without a deadline ends with a result"))
     }
 
-    /// Like [`Machine::wait`], giving up with `None` at `deadline`.
+    /// Like [`MachineHandle::wait`], giving up with `None` at `deadline`.
     ///
     /// With [`WaitFor::Settled`] it also waits out restarts: the machine is done
     /// only when no restart policy is about to start it again. With
@@ -623,8 +632,8 @@ impl Machine {
         let mut starting = self.inner.lock();
         loop {
             let state = self.inner.store.load_state(&self.id)?;
-            let over = state.status != Status::Running
-                && !(what == WaitFor::Settled && state.status == Status::Restarting);
+            let over = state.status != MachineStatus::Running
+                && !(what == WaitFor::Settled && state.status == MachineStatus::Restarting);
             if over && !starting.contains(&self.id) {
                 return Ok(Some(WaitResult {
                     exit_code: state.exit_code,
@@ -656,11 +665,11 @@ impl Machine {
         let deadline = Instant::now() + timeout;
         let (record, state) = self.inner.store.load(&self.id)?;
         match state.status {
-            Status::Running => {}
-            Status::Restarting => {
+            MachineStatus::Running => {}
+            MachineStatus::Restarting => {
                 self.inner.update_state(&self.id, |s| {
-                    if s.status == Status::Restarting {
-                        s.status = Status::Exited;
+                    if s.status == MachineStatus::Restarting {
+                        s.status = MachineStatus::Exited;
                     }
                 })?;
                 return Ok(());
@@ -712,7 +721,7 @@ impl Machine {
             ))
         };
         let pid = match (state.status, state.pid) {
-            (Status::Running, Some(pid)) => pid,
+            (MachineStatus::Running, Some(pid)) => pid,
             _ => return Err(not_running()),
         };
         if signal != libc::SIGKILL {
@@ -753,7 +762,7 @@ impl Machine {
         }
     }
 
-    /// Like [`Machine::remove`], and deletes all the machine's named volumes.
+    /// Like [`MachineHandle::remove`], and deletes all the machine's named volumes.
     /// Refuses (removing nothing) while another machine uses any of them.
     pub fn remove_with_volumes(&self, force: bool) -> Result<()> {
         let info = self.inspect()?;
@@ -790,7 +799,10 @@ impl Machine {
                 record.name
             )));
         }
-        if matches!(state.status, Status::Running | Status::Restarting) {
+        if matches!(
+            state.status,
+            MachineStatus::Running | MachineStatus::Restarting
+        ) {
             if !force {
                 return Err(Error::conflict(format!(
                     "cannot remove running machine {}: stop it first or use force",
@@ -903,7 +915,7 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
     let Ok(state) = inner.store.load_state(id) else {
         return;
     };
-    if state.status != Status::Running || state.pid != run_pid {
+    if state.status != MachineStatus::Running || state.pid != run_pid {
         return;
     }
 
@@ -935,14 +947,14 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
         .unwrap_or_default();
     let mut restart_in = None;
     let _ = inner.update_state(id, |s| {
-        if s.status != Status::Running {
+        if s.status != MachineStatus::Running {
             return;
         }
         inner.emit(id, EventAction::Exited, Some(code.unwrap_or(-1)));
         s.status = if code.is_some() {
-            Status::Exited
+            MachineStatus::Exited
         } else {
-            Status::Dead
+            MachineStatus::Dead
         };
         s.exit_code = code.unwrap_or(-1);
         s.pid = None;
@@ -973,7 +985,7 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
             };
             restart_in =
                 Some((inner.restart_delay * 2u32.pow(doublings)).min(Duration::from_secs(60)));
-            s.status = Status::Restarting;
+            s.status = MachineStatus::Restarting;
             s.restart_count += 1;
             inner.emit(id, EventAction::Restarting, None);
         }
@@ -994,7 +1006,7 @@ fn spawn_restarter(inner: Arc<Inner>, id: String, delay: Duration) {
         let mut guard = inner.lock();
         loop {
             match inner.store.load_state(&id) {
-                Ok(s) if s.status == Status::Restarting => {}
+                Ok(s) if s.status == MachineStatus::Restarting => {}
                 _ => return,
             }
             match deadline.checked_duration_since(Instant::now()) {
@@ -1010,12 +1022,12 @@ fn spawn_restarter(inner: Arc<Inner>, id: String, delay: Duration) {
         }
         drop(guard);
         if let Err(err) =
-            Machine::new(inner.clone(), id.clone()).start_with(StartKind::PolicyRestart)
+            MachineHandle::new(inner.clone(), id.clone()).start_with(StartKind::PolicyRestart)
             && err.kind() != ErrorKind::NotFound
         {
             let _ = inner.update_state(&id, |s| {
-                if s.status == Status::Restarting {
-                    s.status = Status::Exited;
+                if s.status == MachineStatus::Restarting {
+                    s.status = MachineStatus::Exited;
                     s.error = err.message().to_owned();
                 }
             });
@@ -1043,11 +1055,11 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
     let Ok(state) = inner.store.load_state(id) else {
         return;
     };
-    if state.status == Status::Restarting {
+    if state.status == MachineStatus::Restarting {
         spawn_restarter(inner.clone(), id.to_owned(), inner.restart_delay);
         return;
     }
-    if state.status != Status::Running {
+    if state.status != MachineStatus::Running {
         return;
     }
     let deadline = Instant::now() + Duration::from_secs(5);

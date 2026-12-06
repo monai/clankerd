@@ -61,7 +61,7 @@ impl VirtualNetwork {
     }
 
     /// Select this resource's membership and addressing, preserving unrelated host settings.
-    /// Persist the result with [`crate::Machine::update`] before starting the machine.
+    /// Persist the result with [`crate::MachineHandle::update`] before starting the machine.
     pub fn configure_member(&self, host: &mut HostConfig) {
         host.virtual_network = Some(self.name.clone());
         host.network_attachment_mode = self.mode.network_attachment_mode();

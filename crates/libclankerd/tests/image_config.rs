@@ -9,7 +9,7 @@ use std::sync::Arc;
 use common::registry::{Registry, layer};
 use common::{Env, TarCapture, guestd_path};
 use libclankerd::vmm::LocalProcessVmm;
-use libclankerd::{Engine, ErrorKind, HostConfig, Machine, MachineConfig};
+use libclankerd::{Engine, ErrorKind, HostConfig, MachineConfig, MachineHandle};
 
 struct Fixture {
     env: Env,
@@ -39,7 +39,7 @@ impl Fixture {
         format!("{}/test/app:{tag}", self.registry.addr)
     }
 
-    fn create(&self, image: &str, overrides: MachineConfig) -> libclankerd::Result<Machine> {
+    fn create(&self, image: &str, overrides: MachineConfig) -> libclankerd::Result<MachineHandle> {
         self.engine.create(
             None,
             MachineConfig {

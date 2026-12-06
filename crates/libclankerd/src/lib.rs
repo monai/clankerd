@@ -1,16 +1,16 @@
 //! libclankerd: the machine library (Docker Engine API naming).
 //!
 //! A *machine* is one Linux VM. [`Engine`] is the entry point: it creates,
-//! looks up and lists machines; [`Machine`] is a handle with `inspect`, `start`,
+//! looks up and lists machines; [`MachineHandle`] provides `inspect`, `start`,
 //! `wait` and `remove`.
 //!
 //! Module layout (one concern each; later tickets add modules, they do not
 //! reshape these):
 //!
 //! * `engine`: [`Engine`], [`EngineConfig`], shared internal state.
-//! * `machine`: [`Machine`] handle and the start/monitor/reattach lifecycle.
+//! * `machine`: [`MachineHandle`] and the start/monitor/reattach lifecycle.
 //! * `config`: [`MachineConfig`] (what runs) and [`HostConfig`] (how it is hosted).
-//! * `state`: [`MachineState`], [`Status`], [`WaitResult`].
+//! * `state`: [`MachineState`], [`MachineStatus`], [`WaitResult`].
 //! * `image_config`: the OCI image config and Docker's merge rules over it;
 //!   `images`: the image cache (pull, list, resolve); `merge`: layers to one tar;
 //!   `rootdisk`: base disk building and per-machine clones.
@@ -71,11 +71,11 @@ pub use exec::{
 };
 pub use image_config::ImageConfig;
 pub use images::{ImageInfo, LayerInfo, short_image_id};
-pub use machine::{Machine, MachineInfo, MachineSummary};
+pub use machine::{MachineHandle, MachineInfo, MachineSummary};
 pub use mount::{BindSemantics, Mount, parse_size};
 pub use rootdisk::{BaseDiskPopulator, LocalGuestdPopulator};
 pub use signal::parse_signal;
-pub use state::{MachineState, Status, WaitResult};
+pub use state::{MachineState, MachineStatus, WaitResult};
 pub use tunnel::GuestBinding;
 pub use vmm::Vmm;
 pub use vmspawn_populator::VmspawnPopulator;
