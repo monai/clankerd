@@ -97,7 +97,7 @@ pub enum MachineCommand {
     },
     /// Patch saved host configuration of stopped machines.
     Update(UpdateArgs),
-    /// Replace a stopped machine's image root, retaining volumes and overrides.
+    /// Replace a stopped machine's root disk using the specified image. Keep volumes and overrides.
     Reimage { machine: String, image: String },
     /// Stop machines gracefully: the workload gets its stop signal (SIGTERM unless the
     /// image's StopSignal or --stop-signal says otherwise), the machine syncs,
@@ -115,8 +115,7 @@ pub enum MachineCommand {
         machines: Vec<String>,
     },
     /// List machines.
-    #[command(name = "ls")]
-    Ps {
+    Ls {
         /// Show all machines, not only running ones.
         #[arg(short, long)]
         all: bool,
@@ -144,8 +143,9 @@ pub enum MachineCommand {
 pub enum VirtualNetworkCommand {
     /// List virtual networks.
     Ls,
-    /// Create a virtual network owning its mode and subnet.
+    /// Create a virtual network.
     Create {
+        /// Name of the new virtual network.
         name: String,
         /// Virtual network mode: shared or host-only.
         #[arg(long, default_value = libclankerd::VirtualNetworkMode::Shared.as_str(), value_parser = virtual_network_mode_parser())]
@@ -156,11 +156,13 @@ pub enum VirtualNetworkCommand {
     },
     /// Inspect virtual networks as JSON.
     Inspect {
+        /// Virtual network names, IDs, or unique ID prefixes.
         #[arg(required = true)]
         names: Vec<String>,
     },
     /// Remove unused virtual networks.
     Rm {
+        /// Virtual network names, IDs, or unique ID prefixes.
         #[arg(required = true)]
         names: Vec<String>,
     },
@@ -170,20 +172,23 @@ pub enum VirtualNetworkCommand {
 pub enum VolumeCommand {
     /// List volumes.
     Ls,
-    /// Create a sparse volume ahead of time (machines also create theirs).
+    /// Create a named volume with a sparse backing disk.
     Create {
         /// Volume disk size in bytes or integer K/M/G/T, optionally B/iB (powers of 1024); default 16G.
         #[arg(long, value_parser = parse::size)]
         size: Option<u64>,
+        /// Name of the new volume.
         name: String,
     },
     /// Inspect volumes as JSON.
     Inspect {
+        /// Volume names.
         #[arg(required = true)]
         names: Vec<String>,
     },
     /// Remove volumes and their data (not while a machine mounts them).
     Rm {
+        /// Volume names.
         #[arg(required = true)]
         names: Vec<String>,
     },
@@ -246,7 +251,7 @@ pub struct HostArgs {
     /// Virtual network name or ID. Omitted on create: default shared network.
     #[arg(long, conflicts_with = "bridge_interface")]
     pub network: Option<String>,
-    /// Physical LAN interface; selects bridged attachment.
+    /// Physical host interface for a bridged attachment.
     #[arg(long)]
     pub bridge_interface: Option<String>,
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..),
@@ -502,7 +507,7 @@ fn definition() -> clap::Command {
     for (index, action) in shortcuts.into_iter().enumerate() {
         root = root.subcommand(action.display_order(resource_count + index));
     }
-    root.after_help("Global options precede the resource or shortcut. Action options precede operands.\nCreate/run: IMAGE [COMMAND [ARG...]]; exec: MACHINE COMMAND [ARG...].\nAfter IMAGE or exec MACHINE all tokens belong to the guest, with no shell interpretation.\nUse -- before operands to end option parsing; a -- in the guest tail is passed literally.\nExecutable paths are resolved automatically when omitted.\nCLI values override environment values, which override documented defaults.")
+    root.after_help("Global options precede the resource or shortcut. Action options precede operands.\nCreate/run: IMAGE [COMMAND [ARG...]]; exec: MACHINE COMMAND [ARG...].\nAfter IMAGE or exec MACHINE all tokens belong to the guest, with no shell interpretation.\nUse -- before operands to end option parsing; a -- in the guest tail is passed literally.\nThe launcher and packaged guest management environment are located automatically when omitted.\nCLI values override environment values, which override documented defaults.")
 }
 fn shortcut(resource: &str, action: &str) -> String {
     match (resource, action) {
@@ -550,9 +555,7 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
                     "image" => "OCI image reference.",
                     "images" => "Cached image ID or reference.",
                     "machine" | "machines" => "Existing machine name or identifier.",
-                    "name" | "names" => {
-                        "Resource name (name lookup only for networks and volumes)."
-                    }
+                    "name" | "names" => "Resource name.",
                     _ => "Command operand.",
                 };
                 arg.help(help)

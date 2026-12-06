@@ -316,7 +316,7 @@ fn machine(engine: &Engine, command: MachineCommand, output: Output) -> Result<u
             engine.get(n)?.kill(libc::SIGKILL)?;
             Ok(n.to_owned())
         })),
-        MachineCommand::Ps { all } => {
+        MachineCommand::Ls { all } => {
             let records: Vec<MachineSummaryRecord> =
                 engine.list(all)?.into_iter().map(Into::into).collect();
             output.table(&records);

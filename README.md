@@ -2,7 +2,7 @@
 
 A Rust library and CLI for running Linux virtual machines from OCI container
 images on Apple Silicon Macs. It uses libkrun and the stock libkrunfw kernel.
-Each machine gets its own Linux kernel, image root filesystem and guest init
+Each machine gets its own Linux kernel, root disk and guest init
 process. You can run commands, share Mac directories, attach persistent volumes
 and connect machines through virtual networks.
 
@@ -70,10 +70,10 @@ again to force-remove the machine and return exit code 130.
 This example upgrades an existing machine named `sandbox`.
 
 ```sh
-"$vmctl" stop sandbox
+"$vmctl" machine stop sandbox
 "$vmctl" image pull debian:trixie
 "$vmctl" machine reimage sandbox debian:trixie
-"$vmctl" start sandbox
+"$vmctl" machine start sandbox
 ```
 
 Reimage replaces the root disk and keeps named volumes.
@@ -83,8 +83,8 @@ Reimage replaces the root disk and keeps named volumes.
 `vmctl image ls` shows short IDs. Add `--no-trunc` or `--output json` for full digests.
 
 - `vmctl image rm REFERENCE` removes one cached reference.
-- `vmctl rmi ID` removes an image with at most one reference.
-- `vmctl rmi -f ID` removes an image and all its references.
+- `vmctl image rm ID` removes an image with at most one reference.
+- `vmctl image rm -f ID` removes an image and all its references.
 
 Removing the last reference also removes the cached base disk and layers that
 no other cached image uses. Existing machines keep their root disks.
@@ -94,9 +94,9 @@ no other cached image uses. Existing machines keep their root disks.
 From the directory you want to share:
 
 ```sh
-"$vmctl" run -d --name dev --cpus 2 --memory 2G \
+"$vmctl" machine run -d --name dev --cpus 2 --memory 2G \
   -v "$PWD:/workspace" -v data:/data debian:trixie
-"$vmctl" exec -it dev /bin/bash
+"$vmctl" machine exec -it dev /bin/bash
 ```
 
 `-v /host/path:/guest/path` shares a Mac directory through virtio-fs.
@@ -113,7 +113,7 @@ Linux ownership and permissions in host extended attributes.
 
 ```sh
 "$vmctl" network create --mode shared team
-"$vmctl" run -d --name worker --network team debian:trixie
+"$vmctl" machine run -d --name worker --network team debian:trixie
 "$vmctl" network inspect team
 ```
 
@@ -121,12 +121,13 @@ Machines use shared networking by default. Choose `host-only` for host and peer
 access without built-in Internet access. Use `--bridge-interface en0` to join
 the physical LAN.
 
-Change membership with `vmctl update --network NAME MACHINE` while the machine
-is stopped. Remove a network after all machines leave it. Cross-network access
+Change network membership with `vmctl machine update --network NAME MACHINE`
+while the machine is stopped. Remove a virtual network after all machines leave it. Cross-network access
 follows macOS routing and firewall policy.
 
-Use `"$vmctl" --help` and `"$vmctl" run --help` for commands and flags.
-Machine commands also have shortcuts: `vmctl create`, `vmctl exec`, and so on.
+Use `"$vmctl" --help` and `"$vmctl" machine run --help` for commands and flags.
+Machine and image actions also have shortcuts such as `vmctl create`,
+`vmctl ps`, and `vmctl images`.
 For scripts, `"$vmctl" machine ls --output json` returns structured output;
 `"$vmctl" --describe-contract` exports command metadata and result schemas.
 
@@ -179,7 +180,7 @@ All Rust components live under `crates/`:
 | Path | Responsibility |
 | --- | --- |
 | `crates/vmctl/` | CLI parsing, output and calls to the library |
-| `crates/libclankerd/` | Public `Engine` and `Machine` APIs; lifecycle, images, disks, volumes, networks and exec |
+| `crates/libclankerd/` | Public `Engine` and `MachineHandle` APIs; lifecycle, images, disks, volumes, networks and exec |
 | `crates/clankerd-vmspawn/` | Per-machine host process; boots libkrun, relays guest traffic and owns forwarding |
 | `crates/clankerd-guestd/` | Linux PID 1; boot setup, workloads, exec sessions and shutdown |
 | `crates/clankerd-proto/` | Host/guest messages, VM launch specifications and stream codecs |
@@ -193,7 +194,7 @@ All Rust components live under `crates/`:
 | `docs/` | Agent conventions and architectural decisions |
 
 Within `libclankerd/src/`, start with `engine.rs` and `machine.rs` for lifecycle,
-`images.rs` and `rootdisk.rs` for image preparation, `net/` for connectivity,
+`images.rs` and `rootdisk.rs` for image preparation, `network/` for connectivity,
 and `guest.rs` for guest communication. Each crate keeps its integration tests
 in `tests/`.
 
