@@ -21,7 +21,7 @@ use clankerd_proto::guest::{
     ExecState, ExecStatus, ResizeParams, SignalParams,
 };
 
-use crate::{RunningWorkload, user, workload_root};
+use crate::{RunningWorkload, user, workload_environment};
 
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// How long to wait for output pipes to reach EOF after the process exited
@@ -348,7 +348,7 @@ impl ExecHandle {
         } else {
             &spec.working_dir
         };
-        workload_root::configure(&mut cmd, cwd, workload_root::CommandRole::Exec)
+        workload_environment::configure(&mut cmd, cwd, workload_environment::CommandRole::Exec)
             .map_err(|e| (126, format!("workload namespace: {e}")))?;
 
         let tty = spec.tty;
@@ -385,7 +385,7 @@ impl ExecHandle {
                 .stderr(Stdio::from(slave));
             let read = File::from(dup(&master)?);
             let write = File::from(dup(&master)?);
-            let child = workload_root::spawn_exec(&mut cmd, namespace).map_err(fail)?;
+            let child = workload_environment::spawn_exec(&mut cmd, namespace).map_err(fail)?;
             drop(cmd);
             self.session.state.lock().unwrap().master = Some(Arc::new(master));
             Ok(Spawned {
@@ -401,7 +401,7 @@ impl ExecHandle {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-            let mut child = workload_root::spawn_exec(&mut cmd, namespace).map_err(fail)?;
+            let mut child = workload_environment::spawn_exec(&mut cmd, namespace).map_err(fail)?;
             let stdin = child.stdin.take().map(|p| File::from(OwnedFd::from(p)));
             let out = File::from(OwnedFd::from(child.stdout.take().unwrap()));
             let err = File::from(OwnedFd::from(child.stderr.take().unwrap()));

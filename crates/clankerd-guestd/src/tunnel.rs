@@ -96,7 +96,7 @@ impl Tunnels {
         };
         match target {
             Target::Unix { path } => {
-                match UnixStream::connect(crate::workload_root::filesystem_path(&path)?) {
+                match UnixStream::connect(crate::workload_environment::filesystem_path(&path)?) {
                     Ok(sock) => {
                         reply(&mut out, json!({}), None)?;
                         pump(input, out, sock);
@@ -151,7 +151,7 @@ impl Tunnels {
     ) -> std::io::Result<std::thread::JoinHandle<()>> {
         match bind {
             Target::Unix { path } => {
-                let path = crate::workload_root::filesystem_path(path)?;
+                let path = crate::workload_environment::filesystem_path(path)?;
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent)?;
                 }

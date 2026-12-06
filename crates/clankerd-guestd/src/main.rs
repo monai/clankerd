@@ -37,7 +37,7 @@ mod rootdisk;
 mod tunnel;
 mod unpack;
 mod vsock;
-mod workload_root;
+mod workload_environment;
 
 use std::io::BufReader;
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -158,7 +158,7 @@ fn main() {
             return;
         }
         Some("namespace-keeper") => {
-            if let Err(error) = workload_root::keeper() {
+            if let Err(error) = workload_environment::keeper() {
                 die(&format!("namespace keeper: {error}"));
             }
             return;
@@ -355,19 +355,22 @@ fn spawn_workload(w: &Workload, attach: &Arc<attach::Attach>) -> Result<std::pro
             cmd.env(k, v);
         }
     }
-    workload_root::configure(&mut cmd, &w.working_dir, workload_root::CommandRole::Init).map_err(
-        |e| {
-            eprintln!("workload namespace: {e}");
-            126
-        },
-    )?;
+    workload_environment::configure(
+        &mut cmd,
+        &w.working_dir,
+        workload_environment::CommandRole::Init,
+    )
+    .map_err(|e| {
+        eprintln!("workload namespace: {e}");
+        126
+    })?;
     if let Some(user) = &user {
         user::drop_privileges(&mut cmd, user);
     }
     let spawned = if attach::Attach::wanted(w) {
         attach.spawn(&mut cmd, w)
     } else {
-        workload_root::spawn_init(&mut cmd)
+        workload_environment::spawn_init(&mut cmd)
     };
     spawned.map_err(|e| {
         eprintln!("clankerd-guestd: cannot run {prog}: {e}");

@@ -77,7 +77,7 @@ impl Attach {
             cmd.stdin(Stdio::from(dup(&slave)?))
                 .stdout(Stdio::from(dup(&slave)?))
                 .stderr(Stdio::from(slave));
-            child = crate::workload_root::spawn_init(cmd)?;
+            child = crate::workload_environment::spawn_init(cmd)?;
             let master = Arc::new(master);
             self.state.lock().unwrap().master = Some(master.clone());
             stdin = Some(File::from(master.try_clone()?));
@@ -90,7 +90,7 @@ impl Attach {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-            let mut c = crate::workload_root::spawn_init(cmd)?;
+            let mut c = crate::workload_environment::spawn_init(cmd)?;
             stdin = c.stdin.take().map(|p| File::from(OwnedFd::from(p)));
             outputs = vec![
                 (

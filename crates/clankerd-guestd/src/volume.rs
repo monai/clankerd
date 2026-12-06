@@ -37,7 +37,7 @@ pub fn setup_all(tools: &Path, mounts: &[GuestMount]) -> Result<(), String> {
             } => setup_volume(
                 tools,
                 Path::new(device),
-                &crate::workload_root::workload_path(target).map_err(|e| e.to_string())?,
+                &crate::workload_environment::workload_path(target).map_err(|e| e.to_string())?,
                 *size,
             )
             .map_err(|e| format!("volume at {target}: {e}"))?,
@@ -47,7 +47,7 @@ pub fn setup_all(tools: &Path, mounts: &[GuestMount]) -> Result<(), String> {
                 read_only,
             } => mount_bind(
                 tag,
-                &crate::workload_root::workload_path(target).map_err(|e| e.to_string())?,
+                &crate::workload_environment::workload_path(target).map_err(|e| e.to_string())?,
                 *read_only,
             )
             .map_err(|e| format!("bind mount {tag} at {target}: {e}"))?,
