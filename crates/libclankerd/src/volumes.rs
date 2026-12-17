@@ -5,7 +5,9 @@
 //! the filesystem when the file grew, and mounts it. A volume lives outside
 //! any machine directory, so removing a machine keeps it.
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -35,8 +37,7 @@ pub struct VolumeInfo {
 #[derive(Serialize, Deserialize)]
 struct VolumeMeta {
     created: SystemTime,
-    #[serde(default)]
-    size: Option<u64>,
+    size: u64,
 }
 
 pub(crate) fn valid_name(name: &str) -> bool {
@@ -95,7 +96,7 @@ impl VolumeStore {
             File::create(self.disk_path(name))?.set_len(size)?;
             let meta = VolumeMeta {
                 created: SystemTime::now(),
-                size: Some(size),
+                size,
             };
             crate::store::write_atomic(&dir.join(META_FILE), &serde_json::to_vec(&meta)?)
         })();
@@ -118,14 +119,9 @@ impl VolumeStore {
         };
         let disk_path = self.disk_path(name);
         let actual = fs::metadata(&disk_path)?.len();
-        let capacity = meta.size.unwrap_or_else(|| {
-            crate::rootdisk::ext4_capacity(&disk_path)
-                .unwrap_or(actual)
-                .max(actual)
-        });
         Ok(VolumeInfo {
             name: name.to_owned(),
-            disk_size: capacity.max(actual),
+            disk_size: meta.size.max(actual),
             disk_path,
             created: meta.created,
         })
@@ -148,8 +144,47 @@ impl VolumeStore {
         Ok(out)
     }
 
+    pub(crate) fn reserve<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> Result<crate::vmm::VolumeLocks> {
+        let mut files = Vec::new();
+        for name in names.into_iter().collect::<BTreeSet<_>>() {
+            if !valid_name(name) {
+                return Err(Error::not_found(format!("no such volume: {name}")));
+            }
+            // Keep the lock inode across volume removal and recreation.
+            let locks = self.root.join(".locks");
+            fs::create_dir_all(&locks)?;
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(locks.join(name))?;
+            loop {
+                if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                    break;
+                }
+                let error = std::io::Error::last_os_error();
+                match error.kind() {
+                    std::io::ErrorKind::Interrupted => continue,
+                    std::io::ErrorKind::WouldBlock => {
+                        return Err(Error::conflict(format!("volume \"{name}\" is in use")));
+                    }
+                    _ => return Err(error.into()),
+                }
+            }
+            if !self.exists(name) {
+                return Err(Error::not_found(format!("no such volume: {name}")));
+            }
+            files.push(file);
+        }
+        Ok(crate::vmm::VolumeLocks::new(files))
+    }
+
     pub fn remove(&self, name: &str) -> Result<()> {
-        self.get(name)?;
+        let _reservation = self.reserve([name])?;
         fs::remove_dir_all(self.dir(name))?;
         Ok(())
     }
@@ -160,9 +195,10 @@ impl VolumeStore {
     pub fn grow_to(&self, name: &str, target_size: Option<u64>) -> Result<u64> {
         let info = self.get(name)?;
         let capacity = info.disk_size.max(target_size.unwrap_or(info.disk_size));
-        let mut meta: VolumeMeta =
-            serde_json::from_slice(&fs::read(self.dir(name).join(META_FILE))?)?;
-        meta.size = Some(capacity);
+        let meta = VolumeMeta {
+            created: info.created,
+            size: capacity,
+        };
         crate::store::write_atomic(&self.dir(name).join(META_FILE), &serde_json::to_vec(&meta)?)?;
         if fs::metadata(&info.disk_path)?.len() < capacity {
             OpenOptions::new()
@@ -186,7 +222,8 @@ pub(crate) fn users_of(
             continue;
         }
         if let Ok((record, _)) = inner.store.load(&id)
-            && crate::mount::volume_names(&record.host_config.mounts).any(|name| name == volume)
+            && crate::mount::stored_volume_names(&record.host_config.mounts)
+                .any(|name| name == volume)
         {
             names.push(record.name);
         }

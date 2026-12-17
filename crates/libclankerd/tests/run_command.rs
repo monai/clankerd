@@ -225,7 +225,11 @@ fn command_exit_is_available_after_library_reattachment_without_stopping_the_mac
 fn start_times_out_with_a_clear_error_if_guest_never_reports_ready() {
     struct Mute;
     impl Vmm for Mute {
-        fn boot(&self, spec: &BootSpec) -> libclankerd::Result<BootHandle> {
+        fn boot(
+            &self,
+            spec: &BootSpec,
+            _locks: &libclankerd::vmm::VolumeLocks,
+        ) -> libclankerd::Result<BootHandle> {
             let l = UnixListener::bind(&spec.guest_socket).unwrap();
             std::mem::forget(l);
             Ok(BootHandle { pid: 0x7fff_fff0 })

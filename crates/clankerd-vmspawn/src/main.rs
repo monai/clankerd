@@ -15,10 +15,9 @@ use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use clankerd_proto::listen_fds::FIRST_FD as LISTEN_FD;
 use clankerd_proto::spawn::SpawnSpec;
 use clankerd_vmspawn::{DevLocal, Hypervisor, Libkrun, run};
-
-const LISTEN_FD: i32 = 3;
 
 fn main() -> ExitCode {
     match real_main() {
@@ -38,6 +37,19 @@ fn real_main() -> Result<(), String> {
         match a.as_str() {
             "--spec" => spec_path = args.next().map(PathBuf::from),
             "--dev-local" => dev_local = true,
+            "--volume-lock-fd" => {
+                let fd = args
+                    .next()
+                    .ok_or("--volume-lock-fd needs a descriptor")?
+                    .parse::<libc::c_int>()
+                    .map_err(|error| error.to_string())?;
+                // The lock must not outlive this process.
+                if fd <= LISTEN_FD
+                    || unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0
+                {
+                    return Err(format!("invalid inherited volume lock descriptor {fd}"));
+                }
+            }
             other => return Err(format!("unknown argument {other}")),
         }
     }

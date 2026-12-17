@@ -16,7 +16,11 @@ struct Recording {
     service: Arc<network::Service>,
 }
 impl Vmm for Recording {
-    fn boot(&self, spec: &BootSpec) -> libclankerd::Result<BootHandle> {
+    fn boot(
+        &self,
+        spec: &BootSpec,
+        locks: &libclankerd::vmm::VolumeLocks,
+    ) -> libclankerd::Result<BootHandle> {
         let mut spec = spec.clone();
         if let Some(endpoints) = &self.probe_endpoints {
             let mut config = serde_json::to_value(spec.workload.network.as_ref().unwrap()).unwrap();
@@ -59,7 +63,7 @@ impl Vmm for Recording {
             .unwrap();
         }
         self.specs.lock().unwrap().push(spec.clone());
-        self.inner.boot(&spec)
+        self.inner.boot(&spec, locks)
     }
 }
 struct Rig {

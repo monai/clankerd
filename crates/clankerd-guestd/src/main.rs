@@ -51,9 +51,9 @@ use std::time::{Duration, Instant};
 use clankerd_proto::guest::{
     ERROR_CONFLICT, Event, ExitAcknowledgment, ExitObserver, METHOD_ACKNOWLEDGE_EXIT,
     METHOD_ATTACH, METHOD_EVENTS, METHOD_EXEC_CREATE, METHOD_EXEC_INSPECT, METHOD_EXEC_KILL,
-    METHOD_EXEC_RESIZE, METHOD_EXEC_START, METHOD_KILL, METHOD_SET_CLOCK, METHOD_SHUTDOWN,
-    METHOD_STARTUP_COMPLETE, METHOD_WORKLOAD_STATE, ShutdownParams, SignalParams, Workload,
-    WorkloadState,
+    METHOD_EXEC_RESIZE, METHOD_EXEC_START, METHOD_KILL, METHOD_LAUNCH_WORKLOAD,
+    METHOD_MOUNTS_PREPARED, METHOD_SET_CLOCK, METHOD_SHUTDOWN, METHOD_STARTUP_COMPLETE,
+    METHOD_WORKLOAD_STATE, ShutdownParams, SignalParams, Workload, WorkloadState,
 };
 use clankerd_proto::varlink::{self, Call, Reply};
 use serde_json::Value;
@@ -65,6 +65,7 @@ mod volume;
 const LISTEN_FD: i32 = 3;
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const DRAIN_LIMIT: Duration = Duration::from_secs(5);
+const MOUNT_RELEASE_LIMIT: Duration = Duration::from_secs(30);
 
 static ROOT_DISK_BOOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -75,8 +76,17 @@ struct DaemonState {
     attach: Arc<attach::Attach>,
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum WorkloadLaunch {
+    MountsPrepared,
+    Released,
+    #[default]
+    Started,
+}
+
 #[derive(Default)]
 struct Inner {
+    launch: WorkloadLaunch,
     exit_code: Option<i32>,
     streams: usize,
     workload: Option<Arc<RunningWorkload>>,
@@ -205,11 +215,16 @@ fn main() {
         )
     };
 
+    let prepare_mounts = boot_root
+        && workload
+            .as_ref()
+            .is_some_and(Workload::has_pending_volume_attachments);
     ROOT_DISK_BOOTED.store(boot_root, std::sync::atomic::Ordering::Relaxed);
     if boot_root {
-        if let Err(e) = boot::init(workload.as_ref().unwrap_or(&Workload::default())) {
-            die(&e);
-        }
+        let workload = workload
+            .as_ref()
+            .unwrap_or_else(|| die("--boot and --populate are mutually exclusive"));
+        boot::init(workload).unwrap_or_else(|error| die(&error));
     }
     let guest_management_environment_root =
         guest_management_environment_root.or_else(|| boot_root.then(|| PathBuf::from("/")));
@@ -247,8 +262,14 @@ fn main() {
         network::probe::start_without_interface(endpoints);
     }
 
+    let launch = match &workload {
+        Some(_) if prepare_mounts => WorkloadLaunch::MountsPrepared,
+        Some(_) => WorkloadLaunch::Released,
+        None => WorkloadLaunch::Started,
+    };
     let shared = Arc::new(DaemonState {
         inner: Mutex::new(Inner {
+            launch,
             expect_attach: workload.as_ref().is_some_and(|w| w.expect_attach),
             ..Default::default()
         }),
@@ -266,7 +287,22 @@ fn main() {
         ),
         attach: Arc::default(),
     });
+    let server = {
+        let shared = shared.clone();
+        std::thread::spawn(move || serve_connections(listener, shared, tunnels, disk))
+    };
     if let Some(workload) = &workload {
+        if prepare_mounts {
+            let (state, _) = shared
+                .cv
+                .wait_timeout_while(shared.inner.lock().unwrap(), MOUNT_RELEASE_LIMIT, |g| {
+                    g.launch == WorkloadLaunch::MountsPrepared
+                })
+                .unwrap();
+            if state.launch == WorkloadLaunch::MountsPrepared {
+                die("timed out waiting for the host to release the prepared workload");
+            }
+        }
         let child =
             spawn_workload(workload, &shared.attach).and_then(
                 |mut child| match RunningWorkload::new(child.id()) {
@@ -283,10 +319,20 @@ fn main() {
                     }
                 },
             );
+        shared.inner.lock().unwrap().launch = WorkloadLaunch::Started;
+        shared.cv.notify_all();
         let shared = shared.clone();
         std::thread::spawn(move || supervise(child, shared, exit_file));
     }
+    server.join().unwrap();
+}
 
+fn serve_connections(
+    listener: Listener,
+    shared: Arc<DaemonState>,
+    tunnels: Arc<tunnel::Tunnels>,
+    disk: Arc<rootdisk::DiskProvisioning>,
+) {
     loop {
         let Some(conn) = listener.accept() else {
             continue;
@@ -494,6 +540,21 @@ fn serve(
         return;
     }
     match call.method.as_str() {
+        METHOD_MOUNTS_PREPARED | METHOD_LAUNCH_WORKLOAD => {
+            let mut g = shared.inner.lock().unwrap();
+            if g.launch != WorkloadLaunch::MountsPrepared {
+                let _ = reply(
+                    &mut out,
+                    Err((ERROR_CONFLICT, "not waiting on mount initialization".into())),
+                );
+            } else if reply(&mut out, Ok(serde_json::json!({}))).is_ok()
+                && call.method == METHOD_LAUNCH_WORKLOAD
+            {
+                g.launch = WorkloadLaunch::Released;
+                drop(g);
+                shared.cv.notify_all();
+            }
+        }
         METHOD_STARTUP_COMPLETE => {
             let mut g = shared.inner.lock().unwrap();
             let _ = reply(&mut out, Ok(serde_json::json!({})));
@@ -714,6 +775,14 @@ fn events(out: &mut UnixStream, shared: &DaemonState) -> std::io::Result<()> {
         continues,
         error: None,
     };
+    drop(
+        shared
+            .cv
+            .wait_while(shared.inner.lock().unwrap(), |g| {
+                g.launch != WorkloadLaunch::Started
+            })
+            .unwrap(),
+    );
     varlink::write(out, &reply(&Event::Ready, true))?;
     let mut g = shared.inner.lock().unwrap();
     let code = loop {

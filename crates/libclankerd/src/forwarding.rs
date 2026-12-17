@@ -20,8 +20,8 @@ use clankerd_proto::varlink::{self, Call, Reply};
 use serde_json::{Value, json};
 
 use crate::guest::{EventStream, Next};
-use crate::tunnel::{Acceptor, GuestBinding, MachineTunnels, validate_host_config};
-use crate::{Error, ErrorKind, HostConfig, Result};
+use crate::tunnel::{Acceptor, GuestBinding, MachineTunnels, validate_socket_bindings};
+use crate::{Error, ErrorKind, Result};
 
 struct ForwardingState {
     tunnels: Arc<MachineTunnels>,
@@ -42,11 +42,8 @@ impl ForwardingServer {
         guest_socket: PathBuf,
         host_socket: PathBuf,
     ) -> Result<Self> {
-        let host_config = HostConfig {
-            socket_bindings: config.socket_bindings.clone(),
-            ..Default::default()
-        };
-        validate_host_config(&host_config)?;
+        let socket_bindings = config.socket_bindings.clone();
+        validate_socket_bindings(&socket_bindings)?;
         let tunnels = MachineTunnels::start(guest_socket.clone(), host_socket)?;
         match std::fs::remove_file(&config.control_socket) {
             Ok(()) => {}
@@ -73,7 +70,7 @@ impl ForwardingServer {
                     match stream.next(Some(Instant::now() + Duration::from_millis(250))) {
                         Ok(Next::Event(Event::Ready)) => {
                             drop(stream);
-                            break initialization.tunnels.listen_configured(&host_config);
+                            break initialization.tunnels.listen_configured(&socket_bindings);
                         }
                         Err(error) => break Err(error),
                         _ => {}

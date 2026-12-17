@@ -16,13 +16,13 @@ use clankerd_proto::tunnel::{
 use clankerd_proto::varlink::{self, Call, Reply};
 use serde_json::Value;
 
-use crate::config::HostConfig;
+use crate::config::SocketBinding;
 use crate::error::{Error, Result};
 
 const POLL: Duration = Duration::from_millis(20);
 
-pub(crate) fn validate_host_config(h: &HostConfig) -> Result<()> {
-    for s in &h.socket_bindings {
+pub(crate) fn validate_socket_bindings(bindings: &[SocketBinding]) -> Result<()> {
+    for s in bindings {
         if !s.guest_path.is_absolute() || !s.host_path.is_absolute() {
             return Err(Error::invalid_parameter(
                 "socket binding paths must be absolute",
@@ -220,8 +220,8 @@ impl MachineTunnels {
 
     /// Sets up the configured guest listeners for socket bindings.
     /// Only done on a fresh boot: after a reattach the guest still has them.
-    pub fn listen_configured(&self, host: &HostConfig) -> Result<()> {
-        for s in &host.socket_bindings {
+    pub fn listen_configured(&self, bindings: &[SocketBinding]) -> Result<()> {
+        for s in bindings {
             self.bind_socket(&s.guest_path, &s.host_path)?.detach();
         }
         Ok(())

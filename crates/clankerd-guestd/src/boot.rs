@@ -2,9 +2,10 @@
 //! The OCI disk and its configured mounts are prepared under /workload;
 //! workload_environment owns the separate namespace and child-only root switch.
 
-use std::ffi::CString;
+use std::ffi::{CString, OsStr};
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -23,8 +24,15 @@ pub fn init(workload: &Workload) -> Result<(), String> {
     mount_pseudo_filesystems().map_err(|e| format!("management mounts: {e}"))?;
     mount("", "/", "", libc::MS_REC | libc::MS_PRIVATE, "").map_err(|e| e.to_string())?;
     wait_for_device(Path::new(ROOT_DEVICE), "root disk").map_err(|e| e.to_string())?;
-    fs::create_dir_all("/workload").map_err(|e| e.to_string())?;
-    mount(ROOT_DEVICE, "/workload", "ext4", libc::MS_NOATIME, "").map_err(|e| e.to_string())?;
+    let root = Path::new("/workload");
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    mount(ROOT_DEVICE, root, "ext4", libc::MS_NOATIME, "").map_err(|e| e.to_string())?;
+    let mounts = crate::volume::prepare_all(
+        Path::new("/"),
+        root,
+        Path::new("/run/clankerd-volumes"),
+        &workload.mounts,
+    )?;
     crate::workload_environment::prepare_runtime()
         .map_err(|e| format!("workload runtime mount: {e}"))?;
     fs::create_dir_all("/run/clankerd-resolver/etc").map_err(|e| e.to_string())?;
@@ -52,8 +60,8 @@ pub fn init(workload: &Workload) -> Result<(), String> {
     {
         eprintln!("clankerd-guestd: setting the clock: {e}");
     }
-    write_marker(Path::new("/workload")).map_err(|e| format!("writing /{MARKER}: {e}"))?;
-    crate::volume::setup_all(Path::new("/"), &workload.mounts)?;
+    write_marker(root).map_err(|e| format!("writing /{MARKER}: {e}"))?;
+    crate::volume::install_all(root, mounts)?;
     fs::create_dir_all("/run/clankerd-resolver").map_err(|e| e.to_string())?;
     if !Path::new("/run/clankerd-resolver/etc/resolv.conf").exists() {
         fs::write("/run/clankerd-resolver/etc/resolv.conf", "").map_err(|e| e.to_string())?;
@@ -104,15 +112,16 @@ pub fn set_clock(clock: &Clock) -> io::Result<()> {
 }
 
 pub(crate) fn mount(
-    src: &str,
-    target: &str,
+    src: impl AsRef<OsStr>,
+    target: impl AsRef<OsStr>,
     fstype: &str,
     flags: libc::c_ulong,
     data: &str,
 ) -> io::Result<()> {
+    let (src, target) = (src.as_ref(), target.as_ref());
     let (src_c, target_c, fstype_c, data_c) = (
-        CString::new(src)?,
-        CString::new(target)?,
+        CString::new(src.as_bytes())?,
+        CString::new(target.as_bytes())?,
         CString::new(fstype)?,
         CString::new(data)?,
     );
@@ -132,7 +141,11 @@ pub(crate) fn mount(
             .unwrap_or_default();
         return Err(io::Error::new(
             e.kind(),
-            format!("mount {fstype} {src} on {target}: {e}{kernel}"),
+            format!(
+                "mount {fstype} {} on {}: {e}{kernel}",
+                src.to_string_lossy(),
+                target.to_string_lossy()
+            ),
         ));
     }
     Ok(())

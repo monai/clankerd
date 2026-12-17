@@ -90,12 +90,126 @@ impl Mount {
     /// The size a volume mount asks for, if it names one.
     pub(crate) fn requested_size(&self) -> Result<Option<u64>> {
         match self {
-            Mount::Volume { driver_opts, .. } => {
-                driver_opts.get("size").map(|s| parse_size(s)).transpose()
-            }
+            Mount::Volume { driver_opts, .. } => requested_size(driver_opts),
             Mount::Bind { .. } => Ok(None),
         }
     }
+}
+
+fn requested_size(driver_opts: &BTreeMap<String, String>) -> Result<Option<u64>> {
+    driver_opts.get("size").map(|s| parse_size(s)).transpose()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub(crate) enum StoredMount {
+    Bind {
+        source: PathBuf,
+        target: PathBuf,
+        read_only: bool,
+        semantics: BindSemantics,
+    },
+    Volume {
+        name: String,
+        target: PathBuf,
+        driver_opts: BTreeMap<String, String>,
+        initialization: Initialization,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Initialization {
+    Pending,
+    Initialized,
+}
+
+impl StoredMount {
+    pub(crate) fn reconcile(mounts: Vec<Mount>, previous: &[Self]) -> Vec<Self> {
+        mounts
+            .into_iter()
+            .map(|mount| match mount {
+                Mount::Bind {
+                    source,
+                    target,
+                    read_only,
+                    semantics,
+                } => Self::Bind {
+                    source,
+                    target,
+                    read_only,
+                    semantics,
+                },
+                Mount::Volume {
+                    name,
+                    target,
+                    driver_opts,
+                } => {
+                    let initialization = previous
+                        .iter()
+                        .find_map(|mount| match mount {
+                            Self::Volume {
+                                name: old_name,
+                                target: old_target,
+                                initialization,
+                                ..
+                            } if old_name == &name && old_target == &target => {
+                                Some(*initialization)
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or(Initialization::Pending);
+                    Self::Volume {
+                        name,
+                        target,
+                        driver_opts,
+                        initialization,
+                    }
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn into_public(self) -> Mount {
+        match self {
+            Self::Bind {
+                source,
+                target,
+                read_only,
+                semantics,
+            } => Mount::Bind {
+                source,
+                target,
+                read_only,
+                semantics,
+            },
+            Self::Volume {
+                name,
+                target,
+                driver_opts,
+                ..
+            } => Mount::Volume {
+                name,
+                target,
+                driver_opts,
+            },
+        }
+    }
+}
+
+pub(crate) fn mark_initialized(mounts: &mut [StoredMount]) {
+    for mount in mounts {
+        if let StoredMount::Volume { initialization, .. } = mount {
+            *initialization = Initialization::Initialized;
+        }
+    }
+}
+
+pub(crate) fn stored_volume_names(mounts: &[StoredMount]) -> impl Iterator<Item = &str> {
+    mounts.iter().filter_map(|m| match m {
+        StoredMount::Volume { name, .. } => Some(name.as_str()),
+        StoredMount::Bind { .. } => None,
+    })
 }
 
 /// Parses a size: an integer with an optional K/M/G/T suffix (powers of 1024,
@@ -123,6 +237,7 @@ pub fn parse_size(text: &str) -> Result<u64> {
 fn valid_guest_path(p: &Path) -> bool {
     p.is_absolute()
         && p != Path::new("/")
+        && !p.as_os_str().as_encoded_bytes().contains(&0)
         && p.components()
             .all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
 }
@@ -232,14 +347,20 @@ pub(crate) fn ensure_volume(volumes: &VolumeStore, mounts: &[Mount]) -> Result<V
 /// for (never shrinks), checks bind sources, assigns virtio-fs tags.
 pub(crate) fn plan(
     volumes: &VolumeStore,
-    mounts: &[Mount],
+    mounts: &[StoredMount],
     has_root_disk: bool,
+    initializes_volume_attachments: bool,
 ) -> Result<MountPlan> {
     let mut plan = MountPlan::default();
     for m in mounts {
         match m {
-            Mount::Volume { name, target, .. } => {
-                let size = volumes.grow_to(name, m.requested_size()?)?;
+            StoredMount::Volume {
+                name,
+                target,
+                driver_opts,
+                initialization,
+            } => {
+                let size = volumes.grow_to(name, requested_size(driver_opts)?)?;
                 let index = plan.volume_disks.len() + usize::from(has_root_disk);
                 let mut suffix = String::new();
                 let mut n = index;
@@ -255,9 +376,12 @@ pub(crate) fn plan(
                     device: format!("/dev/vd{suffix}"),
                     target: target.to_string_lossy().into_owned(),
                     size,
+                    initialize: has_root_disk
+                        && initializes_volume_attachments
+                        && *initialization == Initialization::Pending,
                 });
             }
-            Mount::Bind {
+            StoredMount::Bind {
                 source,
                 target,
                 read_only,
@@ -291,8 +415,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let volumes = VolumeStore::new(dir.path());
         volumes.create("data", Some(MIN_SIZE)).unwrap();
-        let mounts = [Mount::volume("data", "/storage")];
-        let device = |root: bool| match &plan(&volumes, &mounts, root).unwrap().guest[0] {
+        let mounts = StoredMount::reconcile(vec![Mount::volume("data", "/storage")], &[]);
+        let device = |root: bool| match &plan(&volumes, &mounts, root, true).unwrap().guest[0] {
             GuestMount::Volume { device, .. } => device.clone(),
             other => panic!("{other:?}"),
         };

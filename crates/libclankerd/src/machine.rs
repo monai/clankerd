@@ -11,7 +11,7 @@ use clankerd_proto::guest::{
 };
 use serde::Serialize;
 
-use crate::config::{HostConfig, MachineConfig};
+use crate::config::{HostConfig, MachineConfig, SocketBinding};
 use crate::engine::Inner;
 use crate::error::{Error, ErrorKind, Result};
 use crate::events::EventAction;
@@ -19,6 +19,7 @@ use crate::exec::{Exec, ExecConfig, ExecStreams};
 use crate::guest::{self, EventStream, Next};
 use crate::image_config::ImageConfig;
 use crate::state::{MachineState, MachineStatus, WaitResult};
+use crate::store::MachineRecord;
 use crate::tunnel::{GuestBinding, MachineTunnels};
 use crate::vmm::BootSpec;
 use crate::volumes::VolumeStore;
@@ -40,15 +41,6 @@ enum WaitFor {
     RunEnd,
     /// The machine being done, with no restart pending.
     Settled,
-}
-
-/// How `start_tunnels` treats the guest side.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tunnels {
-    /// A fresh boot: open every listener.
-    Open,
-    /// Reattach: the guest still holds its listeners.
-    Reattach,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -174,7 +166,7 @@ impl MachineHandle {
             name: record.name,
             created: record.created,
             config: record.config,
-            host_config: record.host_config,
+            host_config: record.host_config.into_public(),
             image_id: record.image_id,
             image_config: record.image_config,
             state,
@@ -205,10 +197,10 @@ impl MachineHandle {
     fn start_with(&self, kind: StartKind) -> Result<()> {
         let _lifecycle = self.inner.store.lock_lifecycle(&self.id)?;
         let restart = kind == StartKind::PolicyRestart;
-        let info = self.inspect()?;
+        let (mut record, state) = self.inner.store.load(&self.id)?;
         {
             let mut starting = self.inner.lock();
-            let status = self.inner.store.load_state(&self.id)?.status;
+            let status = state.status;
             let busy = status == MachineStatus::Running
                 || starting.contains(&self.id)
                 || (!restart && status == MachineStatus::Restarting);
@@ -219,49 +211,21 @@ impl MachineHandle {
                 }
                 return Err(Error::conflict(format!(
                     "machine {} is already running",
-                    info.name
+                    record.name
                 )));
             }
             if !restart {
                 self.inner.stopped().remove(&self.id);
             }
-            for name in crate::mount::volume_names(&info.host_config.mounts) {
-                self.ensure_volume_exclusive(&starting, name)?;
-            }
             starting.insert(self.id.clone());
         }
-        let result = self.boot(&info, kind);
+        let result = self.boot(&mut record, kind);
         self.inner.lock().remove(&self.id);
         self.inner.changed.notify_all();
         result
     }
 
-    fn ensure_volume_exclusive(
-        &self,
-        starting: &std::collections::HashSet<String>,
-        volume: &str,
-    ) -> Result<()> {
-        for id in self.inner.store.ids()? {
-            if id == self.id {
-                continue;
-            }
-            let Ok((record, state)) = self.inner.store.load(&id) else {
-                continue;
-            };
-            let busy = state.status == MachineStatus::Running || starting.contains(&id);
-            if busy
-                && crate::mount::volume_names(&record.host_config.mounts).any(|name| name == volume)
-            {
-                return Err(Error::conflict(format!(
-                    "volume \"{volume}\" is in use by running machine {}",
-                    record.name
-                )));
-            }
-        }
-        Ok(())
-    }
-
-    fn boot(&self, info: &MachineInfo, kind: StartKind) -> Result<()> {
+    fn boot(&self, record: &mut MachineRecord, kind: StartKind) -> Result<()> {
         let machine_dir = self.inner.store.machine_dir(&self.id);
         let exit_file = machine_dir.join("exit");
         let socket = self.inner.socket_path(&self.id);
@@ -270,13 +234,18 @@ impl MachineHandle {
         let _ = fs::remove_file(machine_dir.join("kill-request"));
 
         let root_disk = Some(machine_dir.join(crate::engine::ROOT_DISK)).filter(|d| d.exists());
+        let volumes = VolumeStore::new(self.inner.store.volumes_dir());
+        let volume_locks = volumes.reserve(crate::mount::stored_volume_names(
+            &record.host_config.mounts,
+        ))?;
         let plan = crate::mount::plan(
-            &VolumeStore::new(self.inner.store.volumes_dir()),
-            &info.host_config.mounts,
+            &volumes,
+            &record.host_config.mounts,
             root_disk.is_some(),
+            self.inner.vmm.initializes_volume_attachments(),
         )?;
-        let mut argv = info.config.entrypoint.clone();
-        argv.extend(info.config.cmd.iter().cloned());
+        let mut argv = record.config.entrypoint.clone();
+        argv.extend(record.config.cmd.iter().cloned());
         let network_device = match &self.inner.network_attachment_manager {
             Some(manager) => Some(
                 manager
@@ -292,7 +261,7 @@ impl MachineHandle {
         let spec = BootSpec {
             forwarding: clankerd_proto::spawn::ForwardingConfig {
                 control_socket: socket.with_extension("tunnels"),
-                socket_bindings: info.host_config.socket_bindings.clone(),
+                socket_bindings: record.host_config.socket_bindings.clone(),
             },
             machine_id: self.id.clone(),
             machine_dir,
@@ -303,9 +272,9 @@ impl MachineHandle {
             workload: Workload {
                 expect_attach: kind == StartKind::RequestedAttached,
                 argv,
-                env: info.config.env.clone(),
-                working_dir: info.config.working_dir.clone(),
-                user: info.config.user.clone(),
+                env: record.config.env.clone(),
+                working_dir: record.config.working_dir.clone(),
+                user: record.config.user.clone(),
                 clock: Some(Clock::now()),
                 mounts: plan.guest,
                 network: network_device.as_ref().map(|_| NetworkConfig {
@@ -313,11 +282,11 @@ impl MachineHandle {
                     hostname: crate::short_generated_id(&self.id).to_owned(),
                     probe_endpoints: None,
                 }),
-                tty: info.config.tty,
-                open_stdin: info.config.open_stdin,
+                tty: record.config.tty,
+                open_stdin: record.config.open_stdin,
             },
-            cpus: info.host_config.cpus,
-            memory: info.host_config.memory,
+            cpus: record.host_config.cpus,
+            memory: record.host_config.memory,
             volume_disks: plan.volume_disks,
             shares: plan.shares,
             network_device,
@@ -329,12 +298,27 @@ impl MachineHandle {
                 .update_state(&self.id, |s| s.error = err.message().to_owned());
             err
         };
-        let handle = self.inner.vmm.boot(&spec).map_err(|err| {
+        let handle = self.inner.vmm.boot(&spec, &volume_locks).map_err(|err| {
             let _ = self.inner.stop_network_attachment(&self.id);
             fail(err)
         })?;
         let alive = || self.inner.vmm.check_alive(&spec, &handle);
-        let ready = match wait_ready(&socket, &exit_file, self.inner.start_timeout, &alive) {
+        let deadline = Instant::now() + self.inner.start_timeout;
+        let startup = (|| {
+            if spec.workload.has_pending_volume_attachments() {
+                guest::wait_mounts_prepared(&socket, deadline, &alive)?;
+                crate::mount::mark_initialized(&mut record.host_config.mounts);
+                self.inner.store.save_record(record)?;
+                guest::call(
+                    &socket,
+                    clankerd_proto::guest::METHOD_LAUNCH_WORKLOAD,
+                    &serde_json::Value::Null,
+                    Some(deadline),
+                )?;
+            }
+            wait_ready(&socket, &exit_file, deadline, &alive)
+        })();
+        let ready = match startup {
             Ok(r) => r,
             Err(err) => {
                 kill_group(handle.pid);
@@ -345,7 +329,8 @@ impl MachineHandle {
         };
 
         if matches!(ready, Ready::Stream(_))
-            && let Err(err) = start_tunnels(&self.inner, &self.id, &info.host_config, Tunnels::Open)
+            && let Err(err) =
+                start_tunnels(&self.inner, &self.id, &record.host_config.socket_bindings)
         {
             kill_group(handle.pid);
             let _ = self.inner.stop_network_attachment(&self.id);
@@ -397,7 +382,7 @@ impl MachineHandle {
     /// (use [`MachineHandle::change_image`] to move to another image). Nothing is
     /// applied on failure.
     pub fn update(&self, config: &MachineConfig, mut host_config: HostConfig) -> Result<()> {
-        crate::tunnel::validate_host_config(&host_config)?;
+        crate::tunnel::validate_socket_bindings(&host_config.socket_bindings)?;
         crate::config::validate_bridge_config(&host_config)?;
         crate::network::validate_host_config(&host_config)?;
         crate::mount::validate(&host_config.mounts)?;
@@ -427,7 +412,7 @@ impl MachineHandle {
             &VolumeStore::new(self.inner.store.volumes_dir()),
             &host_config.mounts,
         )?;
-        record.host_config = host_config;
+        record.host_config.replace(host_config);
         if let Err(error) = self.inner.store.save_record(&record) {
             let volumes = VolumeStore::new(self.inner.store.volumes_dir());
             for name in new_volumes {
@@ -448,16 +433,16 @@ impl MachineHandle {
         if reference.is_empty() {
             return Err(Error::invalid_parameter("image is required"));
         }
-        let host_config = self.inspect()?.host_config;
+        let _lifecycle = self.inner.store.lock_lifecycle(&self.id)?;
+        let (record, _) = self.inner.store.load(&self.id)?;
+        let pull_policy = record.host_config.pull_policy;
         let _image_lock = self
             .inner
             .images
             .as_ref()
             .map(crate::images::ImageStore::lock)
             .transpose()?;
-        let (image, defaults, base) = self
-            .inner
-            .resolve_image(reference, host_config.pull_policy)?;
+        let (image, defaults, base) = self.inner.resolve_image(reference, pull_policy)?;
         let starting = self.inner.lock();
         let (mut record, state) = self.inner.store.load(&self.id)?;
         if matches!(
@@ -470,10 +455,7 @@ impl MachineHandle {
                 record.name
             )));
         }
-        let mut requested = record
-            .requested
-            .clone()
-            .unwrap_or_else(|| record.config.clone());
+        let mut requested = record.requested.clone();
         requested.image = reference.to_owned();
         let config = defaults.merge(&requested)?;
         let dir = self.inner.store.machine_dir(&self.id);
@@ -490,7 +472,7 @@ impl MachineHandle {
             Err(e) => return Err(e.into()),
         }
         record.config = config;
-        record.requested = Some(requested);
+        record.requested = requested;
         record.image_id = image.id;
         record.image_config = Some(defaults);
         self.inner.store.save_record(&record)?;
@@ -840,15 +822,10 @@ fn read_exit_file(path: &Path) -> Option<i32> {
 fn wait_ready(
     socket: &Path,
     exit_file: &Path,
-    timeout: Duration,
+    deadline: Instant,
     alive: &dyn Fn() -> Result<()>,
 ) -> Result<Ready> {
-    let deadline = Instant::now() + timeout;
-    let timed_out = || {
-        Error::unavailable(format!(
-            "timed out after {timeout:?} waiting for the guest's ready event"
-        ))
-    };
+    let timed_out = || Error::unavailable("timed out waiting for the guest's ready event");
     loop {
         if let Ok(mut stream) = EventStream::connect(socket) {
             match stream.next(Some(deadline))? {
@@ -1036,16 +1013,14 @@ fn spawn_restarter(inner: Arc<Inner>, id: String, delay: Duration) {
 }
 
 /// Starts the host side of the machine's tunnels and its configured bindings.
-fn start_tunnels(inner: &Inner, id: &str, host: &HostConfig, mode: Tunnels) -> Result<()> {
+fn start_tunnels(inner: &Inner, id: &str, bindings: &[SocketBinding]) -> Result<()> {
     if inner.vmm.owns_forwarding() {
         let tunnels = MachineTunnels::remote(inner.socket_path(id).with_extension("tunnels"))?;
         inner.tunnels().insert(id.to_owned(), tunnels);
         return Ok(());
     }
     let tunnels = MachineTunnels::start(inner.socket_path(id), inner.host_socket_path(id))?;
-    if mode == Tunnels::Open {
-        tunnels.listen_configured(host)?;
-    }
+    tunnels.listen_configured(bindings)?;
     inner.tunnels().insert(id.to_owned(), tunnels);
     Ok(())
 }
@@ -1066,9 +1041,8 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
     if let Ok(mut stream) = EventStream::connect(&inner.socket_path(id))
         && let Ok(Next::Event(Event::Ready)) = stream.next(Some(deadline))
     {
-        if let Ok((record, _)) = inner.store.load(id) {
-            let _ = start_tunnels(inner, id, &record.host_config, Tunnels::Reattach);
-        }
+        // The guest already has its listeners on reattach.
+        let _ = start_tunnels(inner, id, &[]);
         let _ = guest::call(
             &inner.socket_path(id),
             clankerd_proto::guest::METHOD_STARTUP_COMPLETE,

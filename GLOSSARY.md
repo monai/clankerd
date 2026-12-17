@@ -99,3 +99,6 @@ Named persistent storage that can be mounted in a **machine**.
 
 **Volume disk**:
 The disk that holds a **volume**’s data.
+
+**Volume contents**:
+The `contents/` directory on a **volume disk**, mounted into the **workload environment**.

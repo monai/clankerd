@@ -25,7 +25,7 @@ impl LocalProcessVmm {
 }
 
 impl Vmm for LocalProcessVmm {
-    fn boot(&self, spec: &BootSpec) -> Result<BootHandle> {
+    fn boot(&self, spec: &BootSpec, locks: &super::VolumeLocks) -> Result<BootHandle> {
         let config = spec.machine_dir.join("workload.json");
         fs::write(&config, serde_json::to_vec(&spec.workload)?)?;
         let console = OpenOptions::new()
@@ -65,8 +65,10 @@ impl Vmm for LocalProcessVmm {
             Error::unavailable(format!("cannot start {}: {e}", self.guestd.display()))
         })?;
         let pid = child.id();
+        let locks = locks.clone();
         std::thread::spawn(move || {
             let _ = child.wait();
+            drop(locks);
         });
         Ok(BootHandle { pid })
     }

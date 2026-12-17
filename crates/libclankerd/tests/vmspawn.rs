@@ -390,9 +390,13 @@ fn startup_acknowledgment_failure_leaves_a_terminal_retryable_machine() {
         inner: LocalProcessVmm,
     }
     impl Vmm for AckFailure {
-        fn boot(&self, spec: &BootSpec) -> libclankerd::Result<BootHandle> {
+        fn boot(
+            &self,
+            spec: &BootSpec,
+            locks: &libclankerd::vmm::VolumeLocks,
+        ) -> libclankerd::Result<BootHandle> {
             if !self.first.swap(false, Ordering::SeqCst) {
-                return self.inner.boot(spec);
+                return self.inner.boot(spec, locks);
             }
             let listener = UnixListener::bind(&spec.guest_socket)?;
             let disconnect = self.disconnect;

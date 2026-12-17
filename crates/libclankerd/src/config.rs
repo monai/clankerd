@@ -218,9 +218,11 @@ impl std::str::FromStr for Ipv4Subnet {
 }
 
 /// How the machine is hosted: resources, mounts, ports, policies.
+pub type HostConfig = HostConfiguration<Vec<Mount>>;
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct HostConfig {
+pub struct HostConfiguration<Mounts> {
     /// Canonical virtual network membership; bridged attachments have none.
     pub virtual_network: Option<String>,
     pub network_attachment_mode: NetworkAttachmentMode,
@@ -233,12 +235,43 @@ pub struct HostConfig {
     /// Bytes.
     pub memory: Option<u64>,
     /// Bind mounts and named volumes; each named volume may be mounted at most once per machine.
-    pub mounts: Vec<Mount>,
+    pub mounts: Mounts,
     /// Host unix sockets exposed at paths inside the guest.
     pub socket_bindings: Vec<SocketBinding>,
     pub restart_policy: RestartPolicy,
     /// Applies whenever the machine's image is resolved (create, image change).
     pub pull_policy: PullPolicy,
+}
+
+impl<Mounts> HostConfiguration<Mounts> {
+    pub(crate) fn map_mounts<T>(self, map: impl FnOnce(Mounts) -> T) -> HostConfiguration<T> {
+        let Self {
+            virtual_network,
+            network_attachment_mode,
+            bridge_interface,
+            subnet,
+            ipv6_prefix,
+            cpus,
+            memory,
+            mounts,
+            socket_bindings,
+            restart_policy,
+            pull_policy,
+        } = self;
+        HostConfiguration {
+            virtual_network,
+            network_attachment_mode,
+            bridge_interface,
+            subnet,
+            ipv6_prefix,
+            cpus,
+            memory,
+            mounts: map(mounts),
+            socket_bindings,
+            restart_policy,
+            pull_policy,
+        }
+    }
 }
 
 pub(crate) fn validate_bridge_config(host: &HostConfig) -> crate::error::Result<()> {

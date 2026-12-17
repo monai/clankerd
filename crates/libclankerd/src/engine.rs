@@ -18,7 +18,7 @@ use crate::network::{NetworkAttachmentManager, NetworkAttachmentSpec};
 use crate::rootdisk::{BaseDiskPopulator, clone_file, ensure_base_disk};
 use crate::state::MachineState;
 use crate::store::{MachineRecord, Store};
-use crate::tunnel::{MachineTunnels, validate_host_config};
+use crate::tunnel::{MachineTunnels, validate_socket_bindings};
 use crate::vmm::{UnavailableVmm, Vmm};
 use crate::volumes::{VolumeInfo, VolumeStore};
 
@@ -181,7 +181,7 @@ impl Inner {
         let host_config = self
             .store
             .load(id)
-            .map(|(record, _)| record.host_config)
+            .map(|(record, _)| record.host_config.into_public())
             .unwrap_or_default();
         NetworkAttachmentSpec {
             machine_id: id.to_owned(),
@@ -310,7 +310,7 @@ impl Engine {
             return Err(Error::invalid_parameter("no command specified"));
         }
         validate_stop_signal(&config.stop_signal)?;
-        validate_host_config(&host_config)?;
+        validate_socket_bindings(&host_config.socket_bindings)?;
         crate::config::validate_bridge_config(&host_config)?;
         crate::network::validate_host_config(&host_config)?;
         crate::mount::validate(&host_config.mounts)?;
@@ -362,8 +362,8 @@ impl Engine {
                 name,
                 created: SystemTime::now(),
                 config,
-                requested: Some(requested),
-                host_config,
+                requested,
+                host_config: host_config.into(),
                 image_id: base.as_ref().map(|(id, _)| id.clone()).unwrap_or_default(),
                 image_config,
             };
@@ -499,5 +499,97 @@ fn validate_name(name: &str) -> Result<()> {
         Err(Error::invalid_parameter(format!(
             "invalid machine name \"{name}\": must match [a-zA-Z0-9][a-zA-Z0-9_.-]*"
         )))
+    }
+}
+
+#[cfg(test)]
+mod attachment_tests {
+    use super::*;
+    use crate::mount::{self, Mount};
+    use clankerd_proto::guest::GuestMount;
+
+    #[test]
+    fn attachment_plans_follow_saved_identity_across_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new(EngineConfig::new(
+            dir.path().join("state"),
+            dir.path().join("run"),
+        ))
+        .unwrap();
+        let attachment = Mount::volume("data", "/app/data").with_size(1 << 20);
+        let machine = engine
+            .create(
+                None,
+                MachineConfig {
+                    image: "example".to_owned(),
+                    cmd: vec!["true".to_owned()],
+                    ..Default::default()
+                },
+                HostConfig {
+                    mounts: vec![attachment.clone(), Mount::bind(dir.path(), "/bind")],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let store = &engine.inner.store;
+        let plan = |has_root: bool| {
+            let (record, _) = store.load(machine.id()).unwrap();
+            mount::plan(
+                &engine.volume_store(),
+                &record.host_config.mounts,
+                has_root,
+                true,
+            )
+            .unwrap()
+            .guest
+        };
+        let pending = |has_root: bool| match &plan(has_root)[0] {
+            GuestMount::Volume { initialize, .. } => *initialize,
+            other => panic!("expected a volume plan, got {other:?}"),
+        };
+        assert!(pending(true));
+        assert!(!pending(false));
+        assert!(matches!(plan(true)[1], GuestMount::Bind { .. }));
+        let info = machine.inspect().unwrap();
+        assert_eq!(info.host_config.mounts[0], attachment);
+        let (mut record, _) = store.load(machine.id()).unwrap();
+        mount::mark_initialized(&mut record.host_config.mounts);
+        store.save_record(&record).unwrap();
+        assert!(!pending(true));
+
+        let mut host = info.host_config;
+        host.cpus = Some(3);
+        machine.update(&info.config, host.clone()).unwrap();
+        assert!(!pending(true));
+        host.mounts[0] = Mount::volume("data", "/app//./data/").with_size(2 << 20);
+        machine.update(&info.config, host.clone()).unwrap();
+        assert!(
+            matches!(plan(true)[0], GuestMount::Volume { initialize: false, size, .. } if size == 2 << 20)
+        );
+
+        host.mounts.remove(0);
+        machine.update(&info.config, host.clone()).unwrap();
+        assert!(matches!(plan(true).as_slice(), [GuestMount::Bind { .. }]));
+        host.mounts.insert(0, attachment);
+        machine.update(&info.config, host.clone()).unwrap();
+        assert!(pending(true));
+
+        let (mut record, _) = store.load(machine.id()).unwrap();
+        mount::mark_initialized(&mut record.host_config.mounts);
+        store.save_record(&record).unwrap();
+        host.mounts
+            .push(Mount::volume("extra", "/extra").with_size(1 << 20));
+        machine.update(&info.config, host.clone()).unwrap();
+        assert!(!pending(true));
+        assert!(matches!(
+            plan(true)[2],
+            GuestMount::Volume {
+                initialize: true,
+                ..
+            }
+        ));
+        host.mounts[0] = Mount::volume("data", "/different");
+        machine.update(&info.config, host).unwrap();
+        assert!(pending(true));
     }
 }

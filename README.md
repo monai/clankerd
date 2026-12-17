@@ -101,7 +101,11 @@ From the directory you want to share:
 
 `-v /host/path:/guest/path` shares a Mac directory through virtio-fs.
 `-v NAME:/guest/path` attaches a named Linux volume, creating it when needed.
-Volumes survive machine removal and image changes; `vmctl volume rm NAME`
+On the first start with that attachment, clankerd copies the contents of
+`/guest/path` from the root disk into an empty volume. Later starts do not
+copy again.
+
+Volumes survive machine removal and image changes. `vmctl volume rm NAME`
 explicitly deletes their data.
 
 Bind mounts default to simplified permissions: files appear owned by the guest

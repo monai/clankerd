@@ -11,12 +11,27 @@ pub use process::LocalProcessVmm;
 pub use vmspawn::VmspawnVmm;
 pub(crate) use vmspawn::{explain_exit, spawn_helper};
 
+use std::fs::File;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use clankerd_proto::guest::Workload;
 pub use clankerd_proto::spawn::Share;
 
 use crate::error::Result;
+
+#[derive(Debug, Clone, Default)]
+pub struct VolumeLocks(Arc<[File]>);
+
+impl VolumeLocks {
+    pub(crate) fn new(files: Vec<File>) -> Self {
+        Self(files.into())
+    }
+
+    pub fn files(&self) -> &[File] {
+        &self.0
+    }
+}
 
 /// Everything a VMM needs to boot one machine.
 #[derive(Debug, Clone)]
@@ -65,8 +80,13 @@ pub trait Vmm: Send + Sync {
     fn owns_forwarding(&self) -> bool {
         false
     }
-    /// Starts the machine and returns without waiting for guest readiness.
-    fn boot(&self, spec: &BootSpec) -> Result<BootHandle>;
+    fn initializes_volume_attachments(&self) -> bool {
+        false
+    }
+
+    /// Starts the machine without waiting for guest readiness. Backends that
+    /// attach writable volume disks retain the reservations until the VM exits.
+    fn boot(&self, spec: &BootSpec, locks: &VolumeLocks) -> Result<BootHandle>;
 
     /// Whether the recorded VMM process is still alive, independently of its
     /// guest management transport. Reattaching must not destroy a live machine
@@ -92,7 +112,7 @@ pub trait Vmm: Send + Sync {
 pub struct UnavailableVmm;
 
 impl Vmm for UnavailableVmm {
-    fn boot(&self, _spec: &BootSpec) -> Result<BootHandle> {
+    fn boot(&self, _spec: &BootSpec, _locks: &VolumeLocks) -> Result<BootHandle> {
         Err(crate::Error::unavailable(
             "no VMM backend configured (vmctl selects libkrun on macOS only)",
         ))

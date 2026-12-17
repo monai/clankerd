@@ -22,9 +22,13 @@ struct Recording {
 }
 
 impl Vmm for Recording {
-    fn boot(&self, spec: &BootSpec) -> libclankerd::Result<BootHandle> {
+    fn boot(
+        &self,
+        spec: &BootSpec,
+        locks: &libclankerd::vmm::VolumeLocks,
+    ) -> libclankerd::Result<BootHandle> {
         self.specs.lock().unwrap().push(spec.clone());
-        self.inner.boot(spec)
+        self.inner.boot(spec, locks)
     }
 }
 
@@ -188,6 +192,7 @@ fn volume_boot_mappings_preserve_order_targets_and_sizes_with_or_without_a_root(
                     device: (*device).into(),
                     target,
                     size,
+                    initialize: false,
                 });
             }
             mounts.insert(count.min(1), Mount::bind(env.root(), "/shared"));

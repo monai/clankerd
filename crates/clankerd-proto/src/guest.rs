@@ -17,6 +17,9 @@ pub enum WorkloadState {
 
 /// The library has completed startup and can recover the workload's exit result.
 pub const METHOD_STARTUP_COMPLETE: &str = "io.clankerd.Guest.StartupComplete";
+pub const METHOD_MOUNTS_PREPARED: &str = "io.clankerd.Guest.MountsPrepared";
+/// The host calls this after saving mount state.
+pub const METHOD_LAUNCH_WORKLOAD: &str = "io.clankerd.Guest.LaunchWorkload";
 /// Confirms the helper recorded an exit code, or an attached client received it.
 pub const METHOD_ACKNOWLEDGE_EXIT: &str = "io.clankerd.Guest.AcknowledgeExit";
 
@@ -107,6 +110,20 @@ pub struct Workload {
     pub expect_attach: bool,
 }
 
+impl Workload {
+    pub fn has_pending_volume_attachments(&self) -> bool {
+        self.mounts.iter().any(|mount| {
+            matches!(
+                mount,
+                GuestMount::Volume {
+                    initialize: true,
+                    ..
+                }
+            )
+        })
+    }
+}
+
 /// One mount guestd performs at boot (`--boot` only).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -117,6 +134,7 @@ pub enum GuestMount {
         device: String,
         target: String,
         size: u64,
+        initialize: bool,
     },
     /// A host directory shared over virtio-fs under `tag`.
     Bind {

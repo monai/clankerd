@@ -1,14 +1,15 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
+use clankerd_proto::listen_fds::FIRST_FD as LISTEN_FD;
 use clankerd_proto::spawn::{BOOT_WORKLOAD, SpawnSpec};
 
-use super::{BootHandle, BootSpec, Vmm};
+use super::{BootHandle, BootSpec, Vmm, VolumeLocks};
 use crate::config::{DEFAULT_CPUS, DEFAULT_MEMORY};
 use crate::error::{Error, Result};
 
@@ -68,7 +69,11 @@ impl Vmm for VmspawnVmm {
     fn owns_forwarding(&self) -> bool {
         true
     }
-    fn boot(&self, spec: &BootSpec) -> Result<BootHandle> {
+    fn initializes_volume_attachments(&self) -> bool {
+        !self.dev_local
+    }
+
+    fn boot(&self, spec: &BootSpec, locks: &VolumeLocks) -> Result<BootHandle> {
         if let Some(disk) = &spec.root_disk {
             crate::rootdisk::restore_root_capacity(disk, &spec.machine_dir)?;
         }
@@ -118,6 +123,7 @@ impl Vmm for VmspawnVmm {
             &spec.machine_dir.join(LOG_FILE),
             &listener,
             self.dev_local,
+            locks,
         )?;
         let pid = child.id();
         std::thread::spawn(move || {
@@ -169,8 +175,20 @@ pub(crate) fn spawn_helper(
     log_path: &Path,
     listener: &UnixListener,
     dev_local: bool,
+    locks: &VolumeLocks,
 ) -> Result<Child> {
     let fd = listener.as_raw_fd();
+    let lock_fds = locks
+        .files()
+        .iter()
+        .map(|file| {
+            let fd = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD_CLOEXEC, LISTEN_FD + 1) };
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+        })
+        .collect::<std::io::Result<Vec<_>>>()?;
     let log = OpenOptions::new()
         .create(true)
         .write(true)
@@ -181,6 +199,9 @@ pub(crate) fn spawn_helper(
     if dev_local {
         cmd.arg("--dev-local");
     }
+    for fd in &lock_fds {
+        cmd.arg("--volume-lock-fd").arg(fd.as_raw_fd().to_string());
+    }
     cmd.env("LISTEN_FDS", "1")
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
@@ -188,10 +209,15 @@ pub(crate) fn spawn_helper(
         .process_group(0);
     unsafe {
         cmd.pre_exec(move || {
-            if fd == 3 {
-                let flags = libc::fcntl(3, libc::F_GETFD);
-                libc::fcntl(3, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
-            } else if libc::dup2(fd, 3) < 0 {
+            for fd in &lock_fds {
+                if libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            if fd == LISTEN_FD {
+                let flags = libc::fcntl(LISTEN_FD, libc::F_GETFD);
+                libc::fcntl(LISTEN_FD, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
+            } else if libc::dup2(fd, LISTEN_FD) < 0 {
                 return Err(std::io::Error::last_os_error());
             }
             Ok(())

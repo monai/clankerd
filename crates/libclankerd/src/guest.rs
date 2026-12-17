@@ -69,6 +69,51 @@ impl EventStream {
     }
 }
 
+// The helper accepts connections before guestd listens.
+pub(crate) fn wait_mounts_prepared(
+    socket: &Path,
+    deadline: Instant,
+    alive: &dyn Fn() -> Result<()>,
+) -> Result<()> {
+    let request = Call {
+        method: clankerd_proto::guest::METHOD_MOUNTS_PREPARED.into(),
+        parameters: Value::Null,
+        more: false,
+        upgrade: false,
+    };
+    loop {
+        let response = (|| {
+            let mut connection = DeadlineStream::connect(socket, deadline)?;
+            varlink::write(&mut connection, &request)?;
+            varlink::read::<Reply, _>(&mut BufReader::new(connection))
+        })();
+        match response {
+            Ok(Some(reply)) => return reply_result(reply).map(|_| ()),
+            Ok(None) => (),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound
+                        | std::io::ErrorKind::ConnectionRefused
+                        | std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::BrokenPipe
+                ) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => break,
+            Err(error) => return Err(error.into()),
+        }
+        alive()?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        std::thread::sleep(remaining.min(std::time::Duration::from_millis(20)));
+    }
+    alive()?;
+    Err(Error::unavailable(
+        "timed out waiting for guest mount preparation",
+    ))
+}
+
 /// Sends one call and returns the reply's parameters; guest errors map to [`Error`].
 pub(crate) fn call(
     socket: &Path,

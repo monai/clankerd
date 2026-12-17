@@ -84,8 +84,7 @@ pub fn prepare_runtime() -> io::Result<()> {
     fs::create_dir_all(&run)?;
     crate::boot::mount(
         "tmpfs",
-        run.to_str()
-            .ok_or_else(|| io::Error::other("invalid runtime mount path"))?,
+        &run,
         "tmpfs",
         libc::MS_NOSUID | libc::MS_NODEV,
         "mode=0755",
@@ -137,10 +136,8 @@ pub fn keeper() -> io::Result<()> {
         let target = workload_path(name)?;
         fs::create_dir_all(&target)?;
         crate::boot::mount(
-            &format!("/{name}"),
-            target
-                .to_str()
-                .ok_or_else(|| io::Error::other("invalid mount path"))?,
+            format!("/{name}"),
+            &target,
             "",
             libc::MS_BIND | libc::MS_REC,
             "",

@@ -110,8 +110,14 @@ impl BaseDiskPopulator for VmspawnPopulator {
         let listener = UnixListener::bind(&socket)
             .map_err(|e| Error::system(format!("binding {}: {e}", socket.display())))?;
         let log = work.path().join(LOG_FILE);
-        let mut child =
-            crate::vmm::spawn_helper(&self.vmspawn, &spec_file, &log, &listener, self.dev_local)?;
+        let mut child = crate::vmm::spawn_helper(
+            &self.vmspawn,
+            &spec_file,
+            &log,
+            &listener,
+            self.dev_local,
+            &crate::vmm::VolumeLocks::default(),
+        )?;
         drop(listener);
 
         let result: Result<()> = (|| {

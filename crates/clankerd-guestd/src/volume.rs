@@ -1,19 +1,14 @@
-//! The machine's volume and bind mounts, set up by guestd right after it
-//! pivoted into the root disk (`--boot`).
-//!
-//! A volume is a sparse raw ext4 file the host attached as a block device. It
-//! is formatted here when blank (packaged `sbin/mke2fs` from the guest management environment, so no
-//! ext4 tools are needed on the Mac), grown with `resize2fs` when the host's
-//! desired size exceeds the filesystem, and mounted where the configuration
-//! says. Bind mounts are virtio-fs shares mounted by tag.
-//!
-//! Format and grow work on regular files, so they are unit tested without
-//! root; mounting needs root (and virtio-fs needs a VM), so the mount tests
-//! skip themselves unprivileged and the virtio-fs mount is verified on the M2.
+//! Prepare named volumes against the uncovered workload disk, then install
+//! volume contents and virtio-fs shares in configuration order.
 
-use std::fs::{self, File};
+use std::collections::HashMap;
+use std::ffi::CString;
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clankerd_proto::guest::GuestMount;
@@ -26,62 +21,271 @@ const INCOMPAT_64BIT: u32 = 0x80;
 /// Bytes at the start of a device that must be zero for it to count as blank.
 const BLANK_PROBE: usize = 64 * 1024;
 
-/// Sets up every mount, in configuration order. Stops at the first failure.
-pub fn setup_all(tools: &Path, mounts: &[GuestMount]) -> Result<(), String> {
-    for m in mounts {
-        match m {
-            GuestMount::Volume {
-                device,
-                target,
-                size,
-            } => setup_volume(
-                tools,
-                Path::new(device),
-                &crate::workload_environment::workload_path(target).map_err(|e| e.to_string())?,
-                *size,
-            )
-            .map_err(|e| format!("volume at {target}: {e}"))?,
-            GuestMount::Bind {
-                tag,
-                target,
-                read_only,
-            } => mount_bind(
-                tag,
-                &crate::workload_environment::workload_path(target).map_err(|e| e.to_string())?,
-                *read_only,
-            )
-            .map_err(|e| format!("bind mount {tag} at {target}: {e}"))?,
-        }
+const CONTENTS: &str = "contents";
+const STAGING: &str = ".clankerd-seed";
+
+pub(crate) struct PreparedMount<'a> {
+    target: &'a str,
+    source: MountSource<'a>,
+}
+
+enum MountSource<'a> {
+    Volume(PathBuf),
+    Bind { tag: &'a str, read_only: bool },
+}
+
+pub(crate) fn prepare_all<'a>(
+    tools: &Path,
+    root: &Path,
+    private: &Path,
+    mounts: &'a [GuestMount],
+) -> Result<Vec<PreparedMount<'a>>, String> {
+    mounts
+        .iter()
+        .enumerate()
+        .map(|(index, mount)| {
+            let (target, source) = match mount {
+                GuestMount::Volume {
+                    device,
+                    size,
+                    target,
+                    initialize,
+                } => {
+                    let seed = if *initialize {
+                        let (path, exists) = resolve_target(root, target)
+                            .map_err(|e| format!("mount target {target}: {e}"))?;
+                        exists.then_some(path)
+                    } else {
+                        None
+                    };
+                    fs::create_dir_all(private)
+                        .map_err(|e| format!("{}: {e}", private.display()))?;
+                    let disk = private.join(index.to_string());
+                    let contents =
+                        prepare_volume(tools, Path::new(device), &disk, *size, seed.as_deref())
+                            .map_err(|e| format!("volume {device} at {target}: {e}"))?;
+                    (target.as_str(), MountSource::Volume(contents))
+                }
+                GuestMount::Bind {
+                    tag,
+                    target,
+                    read_only,
+                } => (
+                    target.as_str(),
+                    MountSource::Bind {
+                        tag,
+                        read_only: *read_only,
+                    },
+                ),
+            };
+            Ok(PreparedMount { target, source })
+        })
+        .collect()
+}
+
+pub(crate) fn install_all(root: &Path, mounts: Vec<PreparedMount<'_>>) -> Result<(), String> {
+    for mount in mounts {
+        // A preceding mount may supply a nested target, but not its seed.
+        let install = || -> io::Result<()> {
+            let (target, exists) = resolve_target(root, mount.target)?;
+            if !exists {
+                fs::create_dir_all(&target)?;
+            }
+            match mount.source {
+                MountSource::Volume(contents) => {
+                    crate::boot::mount(contents, target, "", libc::MS_BIND, "")
+                }
+                MountSource::Bind { tag, read_only } => crate::boot::mount(
+                    tag,
+                    target,
+                    "virtiofs",
+                    if read_only { libc::MS_RDONLY } else { 0 },
+                    "",
+                ),
+            }
+        };
+        install().map_err(|e| format!("mount at {}: {e}", mount.target))?;
     }
     Ok(())
 }
 
-/// Formats `device` if blank, mounts it at `target` and grows the filesystem
-/// to `size` bytes when it is smaller (online, so no fsck is needed first).
-pub fn setup_volume(tools: &Path, device: &Path, target: &Path, size: u64) -> Result<(), String> {
+fn resolve_target(root: &Path, target: &str) -> io::Result<(PathBuf, bool)> {
+    let path = crate::workload_environment::resolve_under(root, Path::new(target), true)?;
+    if path == root {
+        return Err(io::Error::other("cannot mount over the workload root"));
+    }
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_dir() => Ok((path, true)),
+        Ok(_) => Err(io::Error::other(format!(
+            "{} is not a directory",
+            path.display()
+        ))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((path, false)),
+        Err(e) => Err(e),
+    }
+}
+
+fn prepare_volume(
+    tools: &Path,
+    device: &Path,
+    disk: &Path,
+    size: u64,
+    seed: Option<&Path>,
+) -> Result<PathBuf, String> {
     crate::boot::wait_for_device(device, "volume").map_err(|e| e.to_string())?;
-    if format_if_blank(tools, device)? {
+    let formatted = format_if_blank(tools, device)?;
+    fs::create_dir(disk).map_err(|e| format!("creating {}: {e}", disk.display()))?;
+    crate::boot::mount(device, disk, "ext4", libc::MS_NOATIME, "").map_err(|e| e.to_string())?;
+    if formatted {
+        fs::create_dir(disk.join(CONTENTS))
+            .and_then(|_| File::open(disk)?.sync_all())
+            .map_err(|e| format!("creating volume contents: {e}"))?;
         eprintln!("clankerd-guestd: formatted new volume {}", device.display());
     }
-    fs::create_dir_all(target).map_err(|e| format!("creating {}: {e}", target.display()))?;
-    crate::boot::mount(
-        &device.to_string_lossy(),
-        &target.to_string_lossy(),
-        "ext4",
-        libc::MS_NOATIME,
-        "",
-    )
-    .map_err(|e| e.to_string())?;
     if grow_if_needed(tools, device, size)? {
         eprintln!("clankerd-guestd: grew volume to {size} bytes");
     }
-    Ok(())
+    prepare_contents(disk, seed).map_err(|e| e.to_string())
 }
 
-fn mount_bind(tag: &str, target: &Path, read_only: bool) -> io::Result<()> {
-    fs::create_dir_all(target)?;
-    let flags = if read_only { libc::MS_RDONLY } else { 0 };
-    crate::boot::mount(tag, &target.to_string_lossy(), "virtiofs", flags, "")
+fn prepare_contents(disk: &Path, seed: Option<&Path>) -> io::Result<PathBuf> {
+    let contents = disk.join(CONTENTS);
+    if !fs::symlink_metadata(&contents)
+        .map_err(|e| io::Error::new(e.kind(), format!("volume contents: {e}")))?
+        .is_dir()
+    {
+        return Err(io::Error::other("volume contents is not a directory"));
+    }
+    if let Some(source) = seed
+        && fs::read_dir(&contents)?.next().transpose()?.is_none()
+    {
+        let parent = File::open(disk)?;
+        let staging = disk.join(STAGING);
+        fs::create_dir(&staging).map_err(|e| {
+            io::Error::new(e.kind(), format!("creating seed staging directory: {e}"))
+        })?;
+        copy_seed(source, &staging, &mut HashMap::new())?;
+        // Make the copy durable before publishing it.
+        check_syscall(unsafe { libc::syncfs(parent.as_raw_fd()) })?;
+        fs::rename(staging, &contents)?;
+        parent.sync_all()?;
+    }
+    Ok(contents)
+}
+
+// BusyBox cp -a drops xattrs and subsecond timestamps.
+fn copy_seed(
+    source: &Path,
+    destination: &Path,
+    links: &mut HashMap<(u64, u64), PathBuf>,
+) -> io::Result<()> {
+    let meta = fs::symlink_metadata(source)?;
+    if meta.is_dir() {
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            let path = destination.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                fs::create_dir(&path)?;
+            }
+            copy_seed(&entry.path(), &path, links)?;
+        }
+    } else if meta.is_file() || meta.is_symlink() {
+        if meta.nlink() > 1 {
+            let key = (meta.dev(), meta.ino());
+            if let Some(first) = links.get(&key) {
+                return fs::hard_link(first, destination);
+            }
+            links.insert(key, destination.to_path_buf());
+        }
+        if meta.is_file() {
+            io::copy(
+                &mut File::open(source)?,
+                &mut File::create_new(destination)?,
+            )?;
+        } else {
+            symlink(fs::read_link(source)?, destination)?;
+        }
+    } else {
+        return Err(io::Error::other(format!(
+            "unsupported seed file type: {}",
+            source.display()
+        )));
+    }
+    copy_metadata(source, destination, &meta).map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("copying metadata for {}: {e}", source.display()),
+        )
+    })
+}
+
+fn copy_metadata(source: &Path, destination: &Path, meta: &Metadata) -> io::Result<()> {
+    let src = CString::new(source.as_os_str().as_bytes())?;
+    let dst = CString::new(destination.as_os_str().as_bytes())?;
+    check_syscall(unsafe { libc::lchown(dst.as_ptr(), meta.uid(), meta.gid()) })?;
+    let attrs =
+        read_xattrs(|buf, size| unsafe { libc::llistxattr(src.as_ptr(), buf.cast(), size) })?;
+    for attr in attrs.split_inclusive(|&c| c == 0) {
+        let name = std::ffi::CStr::from_bytes_with_nul(attr).map_err(io::Error::other)?;
+        let value = read_xattrs(|buf, size| unsafe {
+            libc::lgetxattr(src.as_ptr(), name.as_ptr(), buf, size)
+        })?;
+        check_syscall(unsafe {
+            libc::lsetxattr(
+                dst.as_ptr(),
+                name.as_ptr(),
+                value.as_ptr().cast(),
+                value.len(),
+                0,
+            )
+        })?;
+    }
+    if !meta.is_symlink() {
+        fs::set_permissions(
+            destination,
+            fs::Permissions::from_mode(meta.mode() & 0o7777),
+        )?;
+    }
+    let times = [
+        libc::timespec {
+            tv_sec: meta.atime(),
+            tv_nsec: meta.atime_nsec(),
+        },
+        libc::timespec {
+            tv_sec: meta.mtime(),
+            tv_nsec: meta.mtime_nsec(),
+        },
+    ];
+    check_syscall(unsafe {
+        libc::utimensat(
+            libc::AT_FDCWD,
+            dst.as_ptr(),
+            times.as_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    })
+}
+
+fn read_xattrs(read: impl Fn(*mut libc::c_void, usize) -> libc::ssize_t) -> io::Result<Vec<u8>> {
+    let size = read(std::ptr::null_mut(), 0);
+    if size < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut buf = vec![0; size as usize];
+    let len = read(buf.as_mut_ptr().cast(), buf.len());
+    if len < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    buf.truncate(len as usize);
+    Ok(buf)
+}
+
+fn check_syscall(result: libc::c_int) -> io::Result<()> {
+    if result < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 /// Formats `device` when it holds nothing; returns whether it did. A device
@@ -183,8 +387,9 @@ pub fn device_bytes(device: &Path) -> io::Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
-    use std::path::PathBuf;
+    use std::fs::FileTimes;
+    use std::os::unix::net::UnixListener;
+    use std::time::{Duration, UNIX_EPOCH};
 
     const MIB: u64 = 1 << 20;
 
@@ -322,39 +527,236 @@ mod tests {
         assert!(err.contains("smaller than the requested"), "{err}");
     }
 
+    #[test]
+    fn seeding_preserves_directory_and_file_metadata_and_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = dir.path().join("disk");
+        let source = dir.path().join("source");
+        fs::create_dir_all(disk.join("lost+found")).unwrap();
+        fs::create_dir(disk.join(CONTENTS)).unwrap();
+        fs::create_dir(&source).unwrap();
+        let file = source.join(".hidden");
+        fs::write(&file, b"seeded").unwrap();
+        fs::hard_link(&file, source.join("hardlink")).unwrap();
+        symlink("/not/present", source.join("link")).unwrap();
+        let attr = c"user.seed-test";
+        let src_path = CString::new(file.as_os_str().as_bytes()).unwrap();
+        let value = b"extended";
+        check_syscall(unsafe {
+            libc::lsetxattr(
+                src_path.as_ptr(),
+                attr.as_ptr(),
+                value.as_ptr().cast(),
+                value.len(),
+                0,
+            )
+        })
+        .unwrap();
+        let time = UNIX_EPOCH + Duration::new(1_234_567, 987_654_321);
+        for (path, mode) in [(&source, 0o750), (&file, 0o640)] {
+            if is_root() {
+                std::os::unix::fs::chown(path, Some(1234), Some(2345)).unwrap();
+            }
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+            File::open(path)
+                .unwrap()
+                .set_times(FileTimes::new().set_modified(time))
+                .unwrap();
+        }
+
+        let contents = prepare_contents(&disk, Some(&source)).unwrap();
+        assert_eq!(fs::read(contents.join(".hidden")).unwrap(), b"seeded");
+        assert_eq!(
+            fs::read_link(contents.join("link")).unwrap(),
+            Path::new("/not/present")
+        );
+        assert!(!contents.join("lost+found").exists());
+        for (original, copied) in [(source, contents.clone()), (file, contents.join(".hidden"))] {
+            let original = fs::metadata(original).unwrap();
+            let copied = fs::metadata(copied).unwrap();
+            assert_eq!(original.mode(), copied.mode());
+            assert_eq!(
+                (original.uid(), original.gid()),
+                (copied.uid(), copied.gid())
+            );
+            assert_eq!(copied.modified().unwrap(), time);
+        }
+        assert_eq!(
+            fs::metadata(contents.join("hardlink")).unwrap().ino(),
+            fs::metadata(contents.join(".hidden")).unwrap().ino()
+        );
+        let dst_path = CString::new(contents.join(".hidden").as_os_str().as_bytes()).unwrap();
+        assert_eq!(
+            read_xattrs(|buf, size| unsafe {
+                libc::lgetxattr(dst_path.as_ptr(), attr.as_ptr(), buf, size)
+            })
+            .unwrap(),
+            value
+        );
+    }
+
+    #[test]
+    fn missing_source_leaves_contents_empty_and_existing_data_blocks_copy() {
+        let disk = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        fs::create_dir(disk.path().join(CONTENTS)).unwrap();
+        fs::write(source.path().join("seed"), b"new").unwrap();
+        let contents = prepare_contents(disk.path(), None).unwrap();
+        assert_eq!(fs::read_dir(&contents).unwrap().count(), 0);
+        fs::write(contents.join("keep"), b"old").unwrap();
+        assert_eq!(
+            prepare_contents(disk.path(), Some(source.path())).unwrap(),
+            contents
+        );
+        assert_eq!(fs::read(contents.join("keep")).unwrap(), b"old");
+        assert!(!contents.join("seed").exists());
+        fs::remove_file(contents.join("keep")).unwrap();
+        prepare_contents(disk.path(), None).unwrap();
+        assert_eq!(fs::read_dir(&contents).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn failed_seed_is_not_published_and_a_leftover_stage_is_rejected() {
+        let disk = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        fs::create_dir(disk.path().join(CONTENTS)).unwrap();
+        fs::write(source.path().join("data"), b"never published").unwrap();
+        let nested = source.path().join("nested");
+        fs::create_dir(&nested).unwrap();
+        let _sock = UnixListener::bind(nested.join("socket")).unwrap();
+        assert!(prepare_contents(disk.path(), Some(source.path())).is_err());
+        assert_eq!(fs::read_dir(disk.path().join(CONTENTS)).unwrap().count(), 0);
+        assert_eq!(
+            prepare_contents(disk.path(), Some(source.path()))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::AlreadyExists,
+        );
+    }
+
+    #[test]
+    fn volume_layout_never_hides_unrecognized_data_or_follows_links() {
+        let disk = tempfile::tempdir().unwrap();
+        fs::write(disk.path().join("legacy"), b"keep").unwrap();
+        assert!(prepare_contents(disk.path(), None).is_err());
+        assert!(!disk.path().join(CONTENTS).exists());
+        fs::remove_file(disk.path().join("legacy")).unwrap();
+        symlink(disk.path(), disk.path().join(CONTENTS)).unwrap();
+        assert!(prepare_contents(disk.path(), None).is_err());
+    }
+
+    #[test]
+    fn an_invalid_seed_target_fails_before_preparing_its_device() {
+        let root = tempfile::tempdir().unwrap();
+        let private = root.path().join("not-created");
+        fs::write(root.path().join("file"), b"not a mount point").unwrap();
+        symlink("/", root.path().join("root-alias")).unwrap();
+        for target in ["/file", "/root-alias"] {
+            let mounts = [GuestMount::Volume {
+                device: "/no-device".into(),
+                target: target.into(),
+                size: 16 * MIB,
+                initialize: true,
+            }];
+            let Err(error) = prepare_all(Path::new("/"), root.path(), &private, &mounts) else {
+                panic!("accepted {target}");
+            };
+            assert!(
+                error.starts_with(&format!("mount target {target}:")),
+                "{error}"
+            );
+            assert!(!private.exists());
+        }
+    }
+
+    #[test]
+    fn bind_targets_are_not_checked_in_the_uncovered_view() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(
+            root.path().join("would-be-overlaid"),
+            b"not a directory yet",
+        )
+        .unwrap();
+        let mounts = [GuestMount::Bind {
+            tag: "not-used".into(),
+            target: "/would-be-overlaid".into(),
+            read_only: true,
+        }];
+        let private = root.path().join("not-created");
+        assert!(prepare_all(Path::new("/"), root.path(), &private, &mounts).is_ok());
+        assert!(!private.exists());
+    }
+
     fn is_root() -> bool {
         unsafe { libc::geteuid() == 0 }
     }
 
     #[test]
-    fn mounting_formats_grows_and_keeps_data_across_remounts() {
-        let name = "mounting_formats_grows_and_keeps_data_across_remounts";
+    fn ext4_nested_mounts_seed_from_uncovered_root_and_keep_final_order() {
+        let name = "ext4_nested_mounts_seed_from_uncovered_root_and_keep_final_order";
         let Some(tools) = tools(name) else { return };
-        if !is_root() {
+        if !is_root() || !Path::new("/dev/loop-control").exists() {
             eprintln!(
-                "\nSKIPPED {name}: needs root for loop devices and mount (run: sudo -E cargo test -p clankerd-guestd --bin clankerd-guestd volume)"
+                "\nSKIPPED {name}: needs root, loop devices and mount permissions (run: sudo -E cargo test -p clankerd-guestd --bin clankerd-guestd volume)"
             );
             return;
         }
         let dir = tempfile::tempdir().unwrap();
         let vol = sparse(dir.path(), 16 * MIB);
-        let target = dir.path().join("mnt");
+        let root = dir.path().join("workload");
+        let target = root.join("parent");
+        let child_target = target.join("child");
+        fs::create_dir_all(&child_target).unwrap();
+        fs::write(child_target.join("data"), b"uncovered").unwrap();
+        symlink("/parent/child", root.join("alias")).unwrap();
         let umount = |t: &Path| {
-            let c = std::ffi::CString::new(t.to_str().unwrap()).unwrap();
+            let c = CString::new(t.as_os_str().as_bytes()).unwrap();
             assert_eq!(unsafe { libc::umount2(c.as_ptr(), 0) }, 0);
+        };
+        let volume = |device: &Path, target: &str, size, initialize| GuestMount::Volume {
+            device: device.to_str().unwrap().into(),
+            target: target.into(),
+            size,
+            initialize,
         };
 
         let loop1 = crate::rootdisk::LoopDevice::attach(&vol).unwrap();
-        setup_volume(tools.path(), &loop1.path, &target, 16 * MIB).unwrap();
-        fs::write(target.join("data"), b"kept").unwrap();
+        let first = dir.path().join("first");
+        let mounts = [volume(&loop1.path, "/parent", 16 * MIB, true)];
+        let prepared = prepare_all(tools.path(), &root, &first, &mounts).unwrap();
+        assert!(first.join("0/lost+found").is_dir());
+        install_all(&root, prepared).unwrap();
+        assert!(!target.join("lost+found").exists());
+        assert_eq!(fs::read(child_target.join("data")).unwrap(), b"uncovered");
+        fs::write(child_target.join("data"), b"parent volume").unwrap();
         umount(&target);
+        umount(&first.join("0"));
         drop(loop1);
 
         set_len(&vol, 48 * MIB);
         let loop2 = crate::rootdisk::LoopDevice::attach(&vol).unwrap();
-        setup_volume(tools.path(), &loop2.path, &target, 48 * MIB).unwrap();
-        assert_eq!(fs::read(target.join("data")).unwrap(), b"kept");
+        let child_disk = dir.path().join("child.ext4");
+        File::create(&child_disk)
+            .unwrap()
+            .set_len(16 * MIB)
+            .unwrap();
+        let child = crate::rootdisk::LoopDevice::attach(&child_disk).unwrap();
+        let second = dir.path().join("second");
+        let mounts = [
+            volume(&loop2.path, "/parent", 48 * MIB, false),
+            volume(&child.path, "/alias", 16 * MIB, true),
+        ];
+        let prepared = prepare_all(tools.path(), &root, &second, &mounts).unwrap();
+        install_all(&root, prepared).unwrap();
+        assert_eq!(fs::read(child_target.join("data")).unwrap(), b"uncovered");
         assert_eq!(ext4_bytes(&loop2.path).unwrap(), Some(48 * MIB));
+        umount(&child_target);
+        assert_eq!(
+            fs::read(child_target.join("data")).unwrap(),
+            b"parent volume"
+        );
         umount(&target);
+        umount(&second.join("1"));
+        umount(&second.join("0"));
     }
 }

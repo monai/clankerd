@@ -11,9 +11,10 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{HostConfig, MachineConfig};
+use crate::config::{HostConfig, HostConfiguration, MachineConfig};
 use crate::error::{Error, Result};
 use crate::image_config::ImageConfig;
+use crate::mount::StoredMount;
 use crate::state::MachineState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -22,19 +23,34 @@ pub struct MachineRecord {
     pub name: String,
     pub created: SystemTime,
     pub config: MachineConfig,
-    pub host_config: HostConfig,
+    pub(crate) host_config: StoredHostConfig,
     /// Digest the image reference was pinned to at create time (`sha256:...`);
     /// empty when the engine has no image cache.
-    #[serde(default)]
     pub image_id: String,
-    /// What the caller asked for, before the image's defaults were merged in;
-    /// kept so the merge can be redone for another image. `None` in records
-    /// written before it existed (then `config` stands in).
-    #[serde(default)]
-    pub requested: Option<MachineConfig>,
+    /// What the caller asked for, before merging the image's defaults.
+    pub requested: MachineConfig,
     /// The image's runtime defaults at create time (`None` without an image cache).
-    #[serde(default)]
     pub image_config: Option<ImageConfig>,
+}
+
+pub(crate) type StoredHostConfig = HostConfiguration<Vec<StoredMount>>;
+
+impl StoredHostConfig {
+    pub(crate) fn replace(&mut self, config: HostConfig) {
+        *self = config.map_mounts(|mounts| StoredMount::reconcile(mounts, &self.mounts));
+    }
+
+    pub(crate) fn into_public(self) -> HostConfig {
+        self.map_mounts(|mounts| mounts.into_iter().map(StoredMount::into_public).collect())
+    }
+}
+
+impl From<HostConfig> for StoredHostConfig {
+    fn from(config: HostConfig) -> Self {
+        let mut stored = Self::default();
+        stored.replace(config);
+        stored
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -204,9 +220,9 @@ mod tests {
             name: "n".into(),
             created: SystemTime::now(),
             config: MachineConfig::default(),
-            host_config: HostConfig::default(),
+            host_config: StoredHostConfig::default(),
             image_id: String::new(),
-            requested: None,
+            requested: MachineConfig::default(),
             image_config: None,
         };
         store.create(&record, &MachineState::created()).unwrap();
