@@ -153,8 +153,22 @@ fn lists_canonical_tools_and_returns_structured_results() {
     for tool in tools {
         assert!(!tool["description"].as_str().unwrap().is_empty());
         let schema = &tool["inputSchema"];
-        if tool["name"] == "machine_ls" {
-            assert_eq!(schema["properties"]["all"]["type"], "boolean");
+        let boolean = match tool["name"].as_str().unwrap() {
+            "machine_ls" => Some("all"),
+            "machine_run" => Some("detach"),
+            "machine_rm" | "image_rm" => Some("force"),
+            _ => None,
+        };
+        if let Some(name) = boolean {
+            let property = &schema["properties"][name];
+            assert_eq!(property["type"], "boolean");
+            assert!(property.get("enum").is_none(), "{property}");
+        }
+        if tool["name"] == "network_create" {
+            assert_eq!(
+                schema["properties"]["mode"]["enum"],
+                json!(["shared", "host-only"])
+            );
         }
         if tool["name"] == "machine_inspect" {
             assert_eq!(schema["properties"]["machines"]["type"], "array");

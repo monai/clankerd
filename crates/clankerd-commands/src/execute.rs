@@ -1,6 +1,6 @@
 use crate::results::*;
 use crate::{
-    Command, CreateArgs, ImageCommand, MachineCommand, VirtualNetworkCommand, VolumeCommand,
+    Command, CreateArgs, MachineCommand, OciImageCommand, VirtualNetworkCommand, VolumeCommand,
 };
 use libclankerd::{Engine, Error, HostConfig, MachineConfig, MachineHandle};
 use serde::Serialize;
@@ -11,10 +11,10 @@ pub enum CommandResult {
     Operations(Vec<Operation>),
     Machines(Vec<MachineSummaryRecord>),
     MachineInspect(Vec<MachineRecord>, Vec<Diagnostic>),
-    Image(ImageRecord),
-    Images(Vec<ImageRecord>, bool),
-    Networks(Vec<VirtualNetworkRecord>),
-    NetworkInspect(Vec<VirtualNetworkRecord>, Vec<Diagnostic>),
+    OciImage(OciImageRecord),
+    OciImages(Vec<OciImageRecord>, bool),
+    VirtualNetworks(Vec<VirtualNetworkRecord>),
+    VirtualNetworkInspect(Vec<VirtualNetworkRecord>, Vec<Diagnostic>),
     Volumes(Vec<VolumeRecord>),
     VolumeInspect(Vec<VolumeRecord>, Vec<Diagnostic>),
     Logs(Vec<u8>),
@@ -29,9 +29,11 @@ impl CommandResult {
             Self::Operations(records) => json(records),
             Self::Machines(records) => json(records),
             Self::MachineInspect(records, _) => json(records),
-            Self::Image(record) => json(record),
-            Self::Images(records, _) => json(records),
-            Self::Networks(records) | Self::NetworkInspect(records, _) => json(records),
+            Self::OciImage(record) => json(record),
+            Self::OciImages(records, _) => json(records),
+            Self::VirtualNetworks(records) | Self::VirtualNetworkInspect(records, _) => {
+                json(records)
+            }
             Self::Volumes(records) | Self::VolumeInspect(records, _) => json(records),
             Self::Logs(bytes) => json(bytes),
         }
@@ -44,7 +46,7 @@ impl CommandResult {
                 .filter_map(|record| record.error.as_ref())
                 .collect(),
             Self::MachineInspect(_, diagnostics)
-            | Self::NetworkInspect(_, diagnostics)
+            | Self::VirtualNetworkInspect(_, diagnostics)
             | Self::VolumeInspect(_, diagnostics) => diagnostics.iter().collect(),
             _ => Vec::new(),
         }
@@ -55,39 +57,54 @@ impl CommandResult {
     }
 }
 
-fn operation(target: &str, result: Result<String, Error>) -> Operation {
+fn operation(target: Option<&str>, result: Result<String, Error>) -> Operation {
     let (id, error) = match result {
         Ok(id) => (Some(id), None),
-        Err(error) => (None, Some(Diagnostic::operation(Some(target), &error))),
+        Err(error) => (None, Some(Diagnostic::operation(target, &error))),
     };
     Operation {
-        target: target.to_owned(),
+        target: target.map(str::to_owned),
         success: error.is_none(),
         id,
         error,
     }
 }
 
-fn batch(names: &[String], mut apply: impl FnMut(&str) -> Result<String, Error>) -> CommandResult {
+fn batch(
+    references: &[String],
+    mut apply: impl FnMut(&str) -> Result<String, Error>,
+) -> CommandResult {
     CommandResult::Operations(
-        names
+        references
             .iter()
-            .map(|target| operation(target, apply(target)))
+            .map(|reference| operation(Some(reference), apply(reference)))
             .collect(),
     )
 }
 
+fn machine_batch(
+    engine: &Engine,
+    references: &[String],
+    mut apply: impl FnMut(&MachineHandle) -> Result<(), Error>,
+) -> CommandResult {
+    batch(references, |reference| {
+        let machine = engine.get(reference)?;
+        apply(&machine)?;
+        Ok(machine.id().to_owned())
+    })
+}
+
 fn inspect<T>(
-    names: &[String],
+    references: &[String],
     mut read: impl FnMut(&str) -> Result<T, Error>,
     result: impl FnOnce(Vec<T>, Vec<Diagnostic>) -> CommandResult,
 ) -> CommandResult {
     let mut records = Vec::new();
     let mut diagnostics = Vec::new();
-    for name in names {
-        match read(name) {
+    for reference in references {
+        match read(reference) {
             Ok(record) => records.push(record),
-            Err(error) => diagnostics.push(Diagnostic::operation(Some(name), &error)),
+            Err(error) => diagnostics.push(Diagnostic::operation(Some(reference), &error)),
         }
     }
     result(records, diagnostics)
@@ -117,109 +134,109 @@ pub fn create(engine: &Engine, a: CreateArgs) -> Result<MachineHandle, Error> {
 pub fn execute(engine: &Engine, command: Command) -> Result<CommandResult, Error> {
     match command {
         Command::Machine(command) => machine(engine, *command),
-        Command::Image(ImageCommand::Pull { image }) => {
-            Ok(CommandResult::Image(engine.pull(&image)?.into()))
+        Command::Image(OciImageCommand::Pull { reference }) => {
+            Ok(CommandResult::OciImage(engine.pull(&reference)?.into()))
         }
-        Command::Image(ImageCommand::Ls { no_trunc }) => Ok(CommandResult::Images(
+        Command::Image(OciImageCommand::Ls { no_trunc }) => Ok(CommandResult::OciImages(
             engine.images()?.into_iter().map(Into::into).collect(),
             no_trunc,
         )),
-        Command::Image(ImageCommand::Rm { force, images }) => {
-            Ok(batch(&images, |target| engine.remove_image(target, force)))
+        Command::Image(OciImageCommand::Rm { force, references }) => {
+            Ok(batch(&references, |reference| {
+                engine.remove_image(reference, force)
+            }))
         }
         Command::Volume(command) => volume(engine, command),
-        Command::Network(command) => network(engine, command),
+        Command::Network(command) => virtual_network(engine, command),
     }
 }
 
 fn machine(engine: &Engine, command: MachineCommand) -> Result<CommandResult, Error> {
     match command {
         MachineCommand::Run(args) if args.detach => {
-            let target = args
-                .create
-                .name
-                .clone()
-                .unwrap_or_else(|| args.create.image.clone());
+            let target = args.create.name.clone();
             let result = create(engine, args.create).and_then(|machine| {
                 machine.start()?;
                 Ok(machine.id().to_owned())
             });
-            Ok(CommandResult::Operations(vec![operation(&target, result)]))
+            Ok(CommandResult::Operations(vec![operation(
+                target.as_deref(),
+                result,
+            )]))
         }
         MachineCommand::Run(_) | MachineCommand::Exec(_) => Err(Error::invalid_parameter(
             "command requires a streaming caller",
         )),
         MachineCommand::Create(args) => {
-            let target = args.name.clone().unwrap_or_else(|| args.image.clone());
+            let target = args.name.clone();
             let result = create(engine, args).map(|machine| machine.id().to_owned());
-            Ok(CommandResult::Operations(vec![operation(&target, result)]))
+            Ok(CommandResult::Operations(vec![operation(
+                target.as_deref(),
+                result,
+            )]))
         }
-        MachineCommand::Start { machines } => Ok(batch(&machines, |n| {
-            engine.get(n)?.start()?;
-            Ok(n.to_owned())
-        })),
-        MachineCommand::Update(args) => Ok(batch(&args.machines, |name| {
-            let machine = engine.get(name)?;
+        MachineCommand::Start { machines } => {
+            Ok(machine_batch(engine, &machines, MachineHandle::start))
+        }
+        MachineCommand::Update(args) => Ok(machine_batch(engine, &args.machines, |machine| {
             let info = machine.inspect()?;
             let mut host = info.host_config;
             args.apply(engine, &mut host)?;
-            machine.update(&info.config, host)?;
-            Ok(name.to_owned())
+            machine.update(&info.config, host)
         })),
-        MachineCommand::Reimage { machine, image } => Ok(batch(&[machine], |n| {
-            engine.get(n)?.change_image(&image)?;
-            Ok(n.to_owned())
-        })),
-        MachineCommand::Stop { time, machines } => Ok(batch(&machines, |n| {
-            engine.get(n)?.stop(Duration::from_secs(time))?;
-            Ok(n.to_owned())
-        })),
-        MachineCommand::Kill { machines } => Ok(batch(&machines, |n| {
-            engine.get(n)?.kill(libc::SIGKILL)?;
-            Ok(n.to_owned())
+        MachineCommand::Reimage { machine, image } => {
+            Ok(machine_batch(engine, &[machine], |machine| {
+                machine.change_image(&image)
+            }))
+        }
+        MachineCommand::Stop { time, machines } => {
+            Ok(machine_batch(engine, &machines, |machine| {
+                machine.stop(Duration::from_secs(time))
+            }))
+        }
+        MachineCommand::Kill { machines } => Ok(machine_batch(engine, &machines, |machine| {
+            machine.kill(libc::SIGKILL)
         })),
         MachineCommand::Ls { all } => Ok(CommandResult::Machines(
             engine.list(all)?.into_iter().map(Into::into).collect(),
         )),
         MachineCommand::Inspect { machines } => Ok(inspect(
             &machines,
-            |n| engine.get(n)?.inspect().map(MachineRecord::from),
+            |reference| engine.get(reference)?.inspect().map(MachineRecord::from),
             CommandResult::MachineInspect,
         )),
         MachineCommand::Logs { machine } => Ok(CommandResult::Logs(engine.get(&machine)?.logs()?)),
-        MachineCommand::Rm { force, machines } => Ok(batch(&machines, |n| {
-            engine.get(n)?.remove(force)?;
-            Ok(n.to_owned())
+        MachineCommand::Rm { force, machines } => Ok(machine_batch(engine, &machines, |machine| {
+            machine.remove(force)
         })),
     }
 }
 
-fn network(engine: &Engine, cmd: VirtualNetworkCommand) -> Result<CommandResult, Error> {
+fn virtual_network(engine: &Engine, cmd: VirtualNetworkCommand) -> Result<CommandResult, Error> {
     match cmd {
-        VirtualNetworkCommand::Ls => Ok(CommandResult::Networks(
+        VirtualNetworkCommand::Ls => Ok(CommandResult::VirtualNetworks(
             engine
                 .virtual_networks()?
                 .into_iter()
                 .map(Into::into)
                 .collect(),
         )),
-        VirtualNetworkCommand::Create { name, mode, subnet } => Ok(batch(&[name], |n| {
+        VirtualNetworkCommand::Create { name, mode, subnet } => Ok(batch(&[name], |name| {
             engine
-                .create_virtual_network(n, mode, subnet.clone())
-                .map(|n| n.name)
+                .create_virtual_network(name, mode, subnet.clone())
+                .map(|virtual_network| virtual_network.id)
         })),
-        VirtualNetworkCommand::Inspect { names } => Ok(inspect(
-            &names,
-            |n| {
+        VirtualNetworkCommand::Inspect { references } => Ok(inspect(
+            &references,
+            |reference| {
                 engine
-                    .inspect_virtual_network(n)
+                    .inspect_virtual_network(reference)
                     .map(VirtualNetworkRecord::from)
             },
-            CommandResult::NetworkInspect,
+            CommandResult::VirtualNetworkInspect,
         )),
-        VirtualNetworkCommand::Rm { names } => Ok(batch(&names, |n| {
-            engine.remove_virtual_network(n)?;
-            Ok(n.to_owned())
+        VirtualNetworkCommand::Rm { references } => Ok(batch(&references, |reference| {
+            engine.remove_virtual_network(reference)
         })),
     }
 }

@@ -15,7 +15,13 @@ pub struct Diagnostic {
 }
 #[derive(Serialize, JsonSchema)]
 pub struct Operation {
-    pub target: String,
+    #[schemars(
+        description = "Supplied resource reference or requested creation name. Null for unnamed creation."
+    )]
+    pub target: Option<String>,
+    #[schemars(
+        description = "Canonical resource ID. The full machine or virtual network ID, OCI image digest, or volume name. Null on failure."
+    )]
     pub id: Option<String>,
     pub success: bool,
     pub error: Option<Diagnostic>,
@@ -188,7 +194,8 @@ pub struct VolumeRecord {
     pub created: EpochMillis,
 }
 #[derive(Serialize, JsonSchema)]
-pub struct ImageRecord {
+#[schemars(rename = "ImageRecord")]
+pub struct OciImageRecord {
     pub id: String,
     pub references: Vec<String>,
     pub layers: Vec<LayerRecord>,
@@ -376,7 +383,7 @@ impl From<VolumeInfo> for VolumeRecord {
         }
     }
 }
-impl From<ImageInfo> for ImageRecord {
+impl From<ImageInfo> for OciImageRecord {
     fn from(i: ImageInfo) -> Self {
         let size = i.size();
         Self {
@@ -461,7 +468,7 @@ impl TableRecord for VolumeRecord {
         ]
     }
 }
-impl ImageRecord {
+impl OciImageRecord {
     pub const COLUMNS: &'static [&'static str] = &["IMAGE ID", "REFERENCE", "SIZE"];
 
     pub fn rows<'a>(&'a self, id: &'a str) -> impl Iterator<Item = Vec<String>> + 'a {

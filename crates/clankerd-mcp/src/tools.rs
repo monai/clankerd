@@ -75,7 +75,9 @@ fn tool(resource: &str, name: &str, action: Action, description: &str, schema: V
 fn input_schema(action: &Value) -> Value {
     let mut properties = JsonObject::new();
     let mut required = Vec::new();
-    for arg in action["arguments"].as_array().expect("action arguments") {
+    let mut constraints = Vec::new();
+    let arguments = action["arguments"].as_array().expect("action arguments");
+    for arg in arguments {
         let name = arg["name"].as_str().expect("argument name");
         if arg["hidden"] == true || matches!(name, "output" | "no_trunc" | "interactive" | "tty") {
             continue;
@@ -109,8 +111,9 @@ fn input_schema(action: &Value) -> Value {
                 let syntax = input["syntax"].as_str().expect("mount syntax");
                 let target = input["target"].as_str().expect("mount target");
                 let source = input["bind_source"].as_str().expect("bind source");
+                let readonly = input["readonly"].as_str().expect("readonly scope");
                 description.push_str(&format!(
-                    " Format: {syntax}. Target: {target}. Bind source: {source}."
+                    " Format: {syntax}. Target: {target}. Bind source: {source}. Read-only: {readonly}."
                 ));
             }
             Some("socket_binding") => {
@@ -136,6 +139,27 @@ fn input_schema(action: &Value) -> Value {
             }
             _ => {}
         }
+        if let Some(requires) = arg["condition"]["requires"].as_object() {
+            let properties: JsonObject = requires
+                .iter()
+                .map(|(field, value)| (field.clone(), json!({"const":value})))
+                .collect();
+            let mut trigger = json!({"required":[name]});
+            if let Some(exception) = arg["condition"].get("unless_value") {
+                trigger["properties"] = json!({name:{"not":{"const":exception}}});
+            }
+            constraints.push(json!({
+                "if":trigger,
+                "then":{"required":requires.keys().collect::<Vec<_>>(), "properties":properties}
+            }));
+            for (field, value) in requires {
+                description.push_str(&format!(" Requires {field}={value}"));
+                if let Some(exception) = arg["condition"]["unless_value"].as_str() {
+                    description.push_str(&format!(" unless set to {exception}"));
+                }
+                description.push('.');
+            }
+        }
         if !description.is_empty() {
             schema["description"] = json!(description);
         }
@@ -144,5 +168,22 @@ fn input_schema(action: &Value) -> Value {
         }
         properties.insert(name.to_owned(), schema);
     }
-    json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
+    let mut conflicts = Vec::new();
+    for arg in arguments {
+        let name = arg["name"].as_str().expect("argument name");
+        for conflict in arg["conflicts"].as_array().expect("argument conflicts") {
+            let other = conflict.as_str().expect("conflicting argument name");
+            if name < other && properties.contains_key(name) && properties.contains_key(other) {
+                conflicts.push(json!({"required":[name, other]}));
+            }
+        }
+    }
+    let mut schema = json!({"type":"object","properties":properties,"required":required,"additionalProperties":false});
+    if !conflicts.is_empty() {
+        constraints.push(json!({"not":{"anyOf": conflicts}}));
+    }
+    if !constraints.is_empty() {
+        schema["allOf"] = json!(constraints);
+    }
+    schema
 }

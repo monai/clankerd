@@ -259,6 +259,7 @@ fn typed_mount_fields_require_values_and_have_unique_known_keys() {
         "type=bind,source=/tmp,target=/storage,semantics=",
         "type=bind,source=/tmp,target=/storage,semantics",
         "type=bind,source=/tmp,target=/storage,semantics=complete,semantics=simplified",
+        "type=volume,source=data,target=/storage,readonly=false",
         "type=volume,source=data,target=/storage,semantics=complete",
         "type=volume,source=data,target=/storage,semantics=simplified",
     ] {

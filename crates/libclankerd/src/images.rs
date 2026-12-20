@@ -111,18 +111,20 @@ impl ImageStore {
         })
     }
 
-    pub(crate) fn remove(&self, target: &str, force: bool) -> Result<String> {
+    pub(crate) fn remove(&self, reference: &str, force: bool) -> Result<String> {
         let images = self.read_images("json")?;
         self.clean_removed(self.read_images("removed")?, &images)?;
-        let (image, reference) = lookup(&images, target)?
-            .ok_or_else(|| Error::not_found(format!("no such cached image: {target}")))?;
+        let (image, matched_reference) = lookup(&images, reference)?
+            .ok_or_else(|| Error::not_found(format!("no such cached image: {reference}")))?;
 
         if image.references.len() > 1 {
-            if let Some(reference) = reference {
+            if let Some(matched_reference) = matched_reference {
                 let mut remaining = image.clone();
-                remaining.references.retain(|name| name != &reference);
+                remaining
+                    .references
+                    .retain(|name| name != &matched_reference);
                 self.write(&remaining)?;
-                return Ok(reference);
+                return Ok(image.id.clone());
             }
             if !force {
                 return Err(Error::conflict(format!(
@@ -287,12 +289,12 @@ fn remove_if_present(path: &Path) -> Result<()> {
 
 fn lookup<'a>(
     images: &'a [ImageInfo],
-    target: &str,
+    reference: &str,
 ) -> Result<Option<(&'a ImageInfo, Option<String>)>> {
-    if let Some(image) = images.iter().find(|image| image.id == target) {
+    if let Some(image) = images.iter().find(|image| image.id == reference) {
         return Ok(Some((image, None)));
     }
-    let hex = hex_of(target);
+    let hex = hex_of(reference);
     if hex.len() >= 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         let mut matches = images
             .iter()
@@ -300,13 +302,13 @@ fn lookup<'a>(
         if let Some(image) = matches.next() {
             if matches.next().is_some() {
                 return Err(Error::invalid_parameter(format!(
-                    "multiple images match id prefix {target}; use a longer prefix"
+                    "multiple images match id prefix {reference}; use a longer prefix"
                 )));
             }
             return Ok(Some((image, None)));
         }
     }
-    if let Ok(name) = canonical_reference(target)
+    if let Ok(name) = canonical_reference(reference)
         && let Some(image) = images.iter().find(|image| image.references.contains(&name))
     {
         return Ok(Some((image, Some(name))));

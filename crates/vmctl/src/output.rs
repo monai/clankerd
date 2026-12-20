@@ -16,8 +16,8 @@ pub fn render(output: Output, result: CommandResult) -> Result<u8, Error> {
                 println!("{id}");
             }
         }
-        CommandResult::Image(record) => println!("{}", record.id),
-        CommandResult::Images(records, no_trunc) => {
+        CommandResult::OciImage(record) => println!("{}", record.id),
+        CommandResult::OciImages(records, no_trunc) => {
             let rows = records.iter().flat_map(|record| {
                 let id = if no_trunc {
                     record.id.as_str()
@@ -29,10 +29,10 @@ pub fn render(output: Output, result: CommandResult) -> Result<u8, Error> {
                 };
                 record.rows(id)
             });
-            table_rows(ImageRecord::COLUMNS, rows);
+            table_rows(OciImageRecord::COLUMNS, rows);
         }
         CommandResult::Machines(records) => table(&records),
-        CommandResult::Networks(records) => table(&records),
+        CommandResult::VirtualNetworks(records) => table(&records),
         CommandResult::Volumes(records) => table(&records),
         result => json(&result.json()),
     }

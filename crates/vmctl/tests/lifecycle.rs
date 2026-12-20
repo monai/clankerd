@@ -64,13 +64,14 @@ fn run_detached_returns_at_once_and_stop_ends_the_machine_gracefully() {
     let script = format!("touch {}; sleep 60", ready.display());
     let out = cli.run(&["run", "-d", "--name", "dev", "img", "sh", "-c", &script]);
     assert!(out.status.success(), "{}", text(&out.stderr));
-    assert_eq!(text(&out.stdout).trim().len(), 64, "prints the machine id");
+    let id = text(&out.stdout);
+    assert_eq!(id.trim().len(), 64, "prints the machine id");
     cli.wait_for("ready");
     assert!(text(&cli.run(&["ps"]).stdout).contains("Up"));
 
     let stop = cli.run(&["stop", "dev"]);
     assert!(stop.status.success(), "{}", text(&stop.stderr));
-    assert_eq!(text(&stop.stdout).trim(), "dev");
+    assert_eq!(text(&stop.stdout), id);
     assert_eq!(cli.status_of("dev"), "exited 143");
 }
 

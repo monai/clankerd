@@ -96,9 +96,9 @@ impl<'a> VirtualNetworkStore<'a> {
         Ok(network)
     }
 
-    fn resolve(&self, key: &str) -> Result<VirtualNetwork> {
-        if !crate::generated_id::is_full(key) {
-            match self.get(key) {
+    fn resolve(&self, reference: &str) -> Result<VirtualNetwork> {
+        if !crate::generated_id::is_full(reference) {
+            match self.get(reference) {
                 Ok(network) => return Ok(network),
                 Err(error) if error.kind() == crate::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
@@ -106,7 +106,7 @@ impl<'a> VirtualNetworkStore<'a> {
         }
         crate::generated_id::resolve(
             self.list()?.into_iter().map(Ok),
-            key,
+            reference,
             "virtual network",
             |n| (&n.id, &n.name),
         )
@@ -282,12 +282,13 @@ impl Engine {
     pub fn virtual_networks(&self) -> Result<Vec<VirtualNetwork>> {
         VirtualNetworkStore::lock(&self.inner.store)?.list()
     }
-    pub fn inspect_virtual_network(&self, name: &str) -> Result<VirtualNetwork> {
-        VirtualNetworkStore::lock(&self.inner.store)?.resolve(name)
+    pub fn inspect_virtual_network(&self, reference: &str) -> Result<VirtualNetwork> {
+        VirtualNetworkStore::lock(&self.inner.store)?.resolve(reference)
     }
-    pub fn remove_virtual_network(&self, name: &str) -> Result<()> {
+    /// Removes an unused virtual network and returns its full ID.
+    pub fn remove_virtual_network(&self, reference: &str) -> Result<String> {
         let networks = VirtualNetworkStore::lock(&self.inner.store)?;
-        let network = networks.resolve(name)?;
+        let network = networks.resolve(reference)?;
         let name = network.name.as_str();
         for id in self.inner.store.ids()? {
             let (record, _) = self.inner.store.load(&id)?;
@@ -299,7 +300,7 @@ impl Engine {
             }
         }
         fs::remove_file(networks.path(name)?)?;
-        Ok(())
+        Ok(network.id)
     }
 }
 

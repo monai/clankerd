@@ -141,7 +141,7 @@ fn update_network_preserves_workload_resources_and_created_state() {
     let before = inspect(dir.path(), &guestd, "member");
     let updated = v(&["update", "--network", "second", "member"]);
     assert!(updated.status.success(), "{}", text(&updated.stderr));
-    assert_eq!(text(&updated.stdout), "member\n");
+    assert_eq!(text(&updated.stdout), text(&created.stdout));
     let mut after = inspect(dir.path(), &guestd, "member");
     assert_eq!(after["config"], before["config"]);
     assert_eq!(after["state"], before["state"]);
@@ -318,7 +318,13 @@ fn update_network_reports_each_machine_and_continues_after_a_missing_member() {
         "second",
     ]);
     assert_eq!(result.status.code(), Some(1));
-    assert_eq!(text(&result.stdout), "first\nsecond\n");
+    let ids = ["first", "second"].map(|reference| {
+        inspect(dir.path(), &guestd, reference)["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    assert_eq!(text(&result.stdout), format!("{}\n{}\n", ids[0], ids[1]));
     assert!(text(&result.stderr).contains("no such machine"));
     for name in ["first", "second"] {
         assert_eq!(

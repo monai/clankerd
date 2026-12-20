@@ -229,9 +229,56 @@ fn exported_contract_is_deterministic_and_describes_public_resources() {
         "integer"
     );
     let commands = contract["command"]["commands"].as_array().unwrap();
+    let find = |nodes: &serde_json::Value, name: &str| {
+        nodes
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|node| node["name"] == name)
+            .cloned()
+            .unwrap()
+    };
     for resource in ["machine", "image", "network", "volume"] {
-        assert!(commands.iter().any(|c| c["name"] == resource));
+        let actions = &find(&contract["command"]["commands"], resource)["commands"];
+        let list = find(actions, "ls");
+        assert!(
+            !list["result"]["table_columns"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "{resource}"
+        );
+        assert!(list["result"]["batch"].is_null(), "{resource}");
+        let remove = find(actions, "rm");
+        assert_eq!(
+            remove["result"]["table_columns"],
+            serde_json::json!([]),
+            "{resource}"
+        );
+        assert!(remove["result"]["batch"].is_string(), "{resource}");
     }
+    let run = commands.iter().find(|c| c["name"] == "run").unwrap();
+    let arguments = &run["arguments"];
+    assert_eq!(
+        find(arguments, "network")["conflicts"],
+        serde_json::json!(["bridge_interface"])
+    );
+    assert_eq!(
+        find(arguments, "bridge_interface")["conflicts"],
+        serde_json::json!(["network"])
+    );
+    for option in ["output", "restart"] {
+        assert_eq!(
+            find(arguments, option)["condition"]["requires"]["detach"],
+            true
+        );
+    }
+    assert_eq!(
+        find(arguments, "restart")["condition"]["unless_value"],
+        "no"
+    );
+    assert!(run["result"]["batch"].is_null());
+    assert_eq!(run["result"]["table_columns"], serde_json::json!([]));
 }
 
 #[test]

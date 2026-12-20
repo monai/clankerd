@@ -171,8 +171,10 @@ fn removing_a_named_reference_and_forcing_an_id_preserves_other_images() {
     assert!(text(&failed.stderr).contains("--force"));
     let wrong_pin = format!("{}/test/typo@{digest}", reg.addr);
     assert_eq!(v(&["rmi", &wrong_pin]).status.code(), Some(1));
-    assert!(v(&["rmi", &pin]).status.success());
-    assert!(v(&["rmi", "-f", &reference("v1")]).status.success());
+    for removed in [v(&["rmi", &pin]), v(&["rmi", "-f", &reference("v1")])] {
+        assert!(removed.status.success(), "{}", text(&removed.stderr));
+        assert_eq!(text(&removed.stdout).trim(), digest);
+    }
 
     let out = v(&["images", "--output", "json"]);
     let images: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).unwrap();

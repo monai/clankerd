@@ -4,11 +4,12 @@ use clap::{Args, Parser, Subcommand};
 use libclankerd::{
     DEFAULT_CPUS, DEFAULT_MEMORY, Ipv4Subnet, Mount, PullPolicy, RestartPolicy, SocketBinding,
 };
+use serde::Deserialize;
 use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(name = "vmctl", version, about = "Run Linux machines from OCI images")]
-pub struct Cli {
+struct Cli {
     #[command(flatten)]
     pub engine: EngineOptions,
     #[command(subcommand)]
@@ -60,14 +61,15 @@ pub struct CommonEngineOptions {
     pub insecure_registries: Vec<String>,
 }
 
-#[derive(Subcommand)]
+#[derive(Subcommand, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Command {
     /// Manage machines.
     #[command(subcommand)]
     Machine(Box<MachineCommand>),
     /// Manage OCI images.
     #[command(subcommand)]
-    Image(ImageCommand),
+    Image(OciImageCommand),
     /// Manage virtual networks.
     #[command(subcommand)]
     Network(VirtualNetworkCommand),
@@ -76,27 +78,36 @@ pub enum Command {
     Volume(VolumeCommand),
 }
 
-#[derive(Subcommand)]
-pub enum ImageCommand {
+#[derive(Subcommand, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OciImageCommand {
     /// Pull a linux/arm64 OCI image into the local cache.
-    Pull { image: String },
+    Pull {
+        #[arg(id = "image", value_name = "IMAGE")]
+        #[serde(rename = "image")]
+        reference: String,
+    },
     /// List cached images.
     Ls {
         /// Show full image IDs.
         #[arg(long)]
+        #[serde(default)]
         no_trunc: bool,
     },
     /// Remove locally cached images or references.
     Rm {
         /// Remove all references when targeting an image ID.
         #[arg(short, long)]
+        #[serde(default)]
         force: bool,
-        #[arg(required = true)]
-        images: Vec<String>,
+        #[arg(id = "images", value_name = "IMAGES", required = true)]
+        #[serde(rename = "images")]
+        references: Vec<String>,
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Subcommand, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum MachineCommand {
     #[command(about = "Run a command in an ephemeral machine, or keep it with --detach")]
     Run(RunArgs),
@@ -116,7 +127,8 @@ pub enum MachineCommand {
     /// unmounts and powers off; it is killed after the timeout.
     Stop {
         /// Seconds to wait before killing.
-        #[arg(short = 't', long = "time", default_value_t = 10)]
+        #[arg(short = 't', long = "time", default_value_t = default_stop_time())]
+        #[serde(default = "default_stop_time")]
         time: u64,
         #[arg(required = true)]
         machines: Vec<String>,
@@ -130,6 +142,7 @@ pub enum MachineCommand {
     Ls {
         /// Show all machines, not only running ones.
         #[arg(short, long)]
+        #[serde(default)]
         all: bool,
     },
     /// Inspect machine configuration and state as JSON.
@@ -145,13 +158,15 @@ pub enum MachineCommand {
     Rm {
         /// Remove running machines too.
         #[arg(short, long)]
+        #[serde(default)]
         force: bool,
         #[arg(required = true)]
         machines: Vec<String>,
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Subcommand, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum VirtualNetworkCommand {
     /// List virtual networks.
     Ls,
@@ -160,27 +175,36 @@ pub enum VirtualNetworkCommand {
         /// Name of the new virtual network.
         name: String,
         /// Virtual network mode: shared or host-only.
-        #[arg(long, default_value = libclankerd::VirtualNetworkMode::Shared.as_str(), value_parser = virtual_network_mode_parser())]
+        #[arg(long, default_value = default_network_mode().as_str(), value_parser = virtual_network_mode_parser())]
+        #[serde(
+            default = "default_network_mode",
+            deserialize_with = "crate::input::from_str"
+        )]
         mode: libclankerd::VirtualNetworkMode,
         /// Aligned RFC1918 IPv4 CIDR; omitted: allocate an unused /24.
         #[arg(long)]
+        #[serde(default)]
+        #[serde(deserialize_with = "crate::input::from_str_option")]
         subnet: Option<Ipv4Subnet>,
     },
     /// Inspect virtual networks as JSON.
     Inspect {
         /// Virtual network names, IDs, or unique ID prefixes.
-        #[arg(required = true)]
-        names: Vec<String>,
+        #[arg(id = "names", value_name = "NAMES", required = true)]
+        #[serde(rename = "names")]
+        references: Vec<String>,
     },
     /// Remove unused virtual networks.
     Rm {
         /// Virtual network names, IDs, or unique ID prefixes.
-        #[arg(required = true)]
-        names: Vec<String>,
+        #[arg(id = "names", value_name = "NAMES", required = true)]
+        #[serde(rename = "names")]
+        references: Vec<String>,
     },
 }
 
-#[derive(Subcommand)]
+#[derive(Subcommand, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum VolumeCommand {
     /// List volumes.
     Ls,
@@ -188,6 +212,8 @@ pub enum VolumeCommand {
     Create {
         /// Volume disk size in bytes or integer K/M/G/T, optionally B/iB (powers of 1024); default 16G.
         #[arg(long, value_parser = parse::size)]
+        #[serde(default)]
+        #[serde(deserialize_with = "crate::input::size_option")]
         size: Option<u64>,
         /// Name of the new volume.
         name: String,
@@ -206,22 +232,25 @@ pub enum VolumeCommand {
     },
 }
 
-#[derive(Args)]
+#[derive(Args, Deserialize)]
 pub struct RunArgs {
     /// Print the machine identifier after startup, without waiting for the image command.
     #[arg(short = 'd', long)]
+    #[serde(default)]
     pub detach: bool,
     #[command(flatten)]
+    #[serde(flatten)]
     pub create: CreateArgs,
 }
 
-#[derive(Args, Clone)]
+#[derive(Args, Clone, Deserialize)]
 pub struct CreateArgs {
     /// Machine name; omitted: library-generated name.
     #[arg(long)]
     pub name: Option<String>,
     /// Environment variable, KEY=value.
     #[arg(short = 'e', long = "env")]
+    #[serde(default)]
     pub env: Vec<String>,
     /// Guest user (image default when omitted).
     #[arg(short = 'u', long)]
@@ -234,67 +263,93 @@ pub struct CreateArgs {
     pub entrypoint: Option<String>,
     /// Keep stdin open (attach it with `vmctl run -i`).
     #[arg(short = 'i', long)]
+    #[serde(default)]
     pub interactive: bool,
     /// Allocate a pseudo-terminal for the main process.
     #[arg(short = 't', long)]
+    #[serde(default)]
     pub tty: bool,
     /// Signal `vmctl stop` sends the main process (default: the image's StopSignal, else SIGTERM).
     #[arg(long = "stop-signal", value_name = "SIGNAL")]
     pub stop_signal: Option<String>,
     #[command(flatten)]
+    #[serde(flatten)]
     pub host: HostArgs,
     /// Typed mount: type=bind|volume,source=SOURCE,target=/GUEST[,readonly][,semantics=simplified|complete]. Bind semantics default to simplified (caller ownership; chmod changes host permissions); complete preserves guest metadata.
     #[arg(long, value_parser = parse::typed_mount)]
+    #[serde(default)]
+    #[serde(deserialize_with = "crate::input::mounts")]
     pub mount: Vec<Mount>,
-    /// Mount SOURCE:/GUEST[:ro|rw]; bind semantics default to simplified. Use --mount for complete semantics; repeat to accumulate mounts.
-    #[arg(short = 'v', long, value_parser = parse::parse_mount)]
-    pub volume: Vec<Mount>,
     /// Persist a host Unix socket binding: host=/HOST,guest=/GUEST.
     #[arg(long, value_parser = parse::socket)]
+    #[serde(default)]
+    #[serde(deserialize_with = "crate::input::sockets")]
     pub socket: Vec<SocketBinding>,
     pub image: String,
     /// Command and arguments.
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    #[serde(default)]
     pub cmd: Vec<String>,
 }
 
-#[derive(Args, Default, Clone)]
+#[derive(Args, Default, Clone, Deserialize)]
 pub struct HostArgs {
     /// Virtual network name or ID. Omitted on create: default shared network.
-    #[arg(long, conflicts_with = "bridge_interface")]
-    pub network: Option<String>,
+    #[arg(
+        id = "network",
+        long = "network",
+        value_name = "NETWORK",
+        conflicts_with = "bridge_interface"
+    )]
+    #[serde(rename = "network")]
+    pub virtual_network_reference: Option<String>,
     /// Physical host interface for a bridged attachment.
     #[arg(long)]
     pub bridge_interface: Option<String>,
-    #[arg(long, value_parser = clap::value_parser!(u32).range(1..),
+    #[arg(long, value_parser = clap::value_parser!(u32),
         help = format!("Virtual CPU count (positive integer); create default: {DEFAULT_CPUS}"))]
     pub cpus: Option<u32>,
     #[arg(short = 'm', long, value_parser = parse::size,
         help = format!("Bytes or integer K/M/G/T, optionally B/iB (powers of 1024); create default: {}MiB", DEFAULT_MEMORY / (1 << 20)))]
+    #[serde(default)]
+    #[serde(deserialize_with = "crate::input::size_option")]
     pub memory: Option<u64>,
     /// Machine restart policy: no, always, on-failure[:N], unless-stopped. Create default: no.
     #[arg(long)]
+    #[serde(default)]
+    #[serde(deserialize_with = "crate::input::from_str_option")]
     pub restart: Option<RestartPolicy>,
     /// Image pull policy: missing, always, never. Create default: missing.
     #[arg(long, value_parser = pull_parser())]
+    #[serde(default)]
+    #[serde(deserialize_with = "crate::input::from_str_option")]
     pub pull: Option<PullPolicy>,
 }
 
-#[derive(Args)]
+#[derive(Args, Deserialize)]
 pub struct UpdateArgs {
     #[command(flatten)]
+    #[serde(flatten)]
     pub host: HostArgs,
     /// Add a typed mount: type=bind|volume,source=SOURCE,target=/GUEST[,readonly][,semantics=simplified|complete]. Bind semantics default to simplified; semantics and readonly are bind-only.
     #[arg(long, value_parser = parse::typed_mount)]
+    #[serde(default)]
+    #[serde(deserialize_with = "crate::input::mounts")]
     pub mount_add: Vec<Mount>,
     /// Ensure the mount at this absolute guest target is detached; absent targets succeed; data is retained.
-    #[arg(long, value_parser = parse::guest_path)]
+    #[arg(long, value_parser = parse::guest_mount_target)]
+    #[serde(default)]
+    #[serde(deserialize_with = "crate::input::guest_mount_targets")]
     pub mount_remove: Vec<PathBuf>,
     /// Add a persisted socket binding: host=/HOST,guest=/GUEST.
     #[arg(long, value_parser = parse::socket)]
+    #[serde(default)]
+    #[serde(deserialize_with = "crate::input::sockets")]
     pub socket_add: Vec<SocketBinding>,
     /// Ensure the socket binding at this absolute guest endpoint is absent; absent targets succeed.
-    #[arg(long, value_parser = parse::guest_path)]
+    #[arg(long, value_parser = parse::guest_socket_path)]
+    #[serde(default)]
+    #[serde(deserialize_with = "crate::input::guest_socket_paths")]
     pub socket_remove: Vec<PathBuf>,
     #[arg(required = true)]
     pub machines: Vec<String>,
@@ -306,8 +361,10 @@ impl HostArgs {
         engine: &libclankerd::Engine,
         host: &mut libclankerd::HostConfig,
     ) -> Result<(), libclankerd::Error> {
-        if let Some(name) = &self.network {
-            engine.inspect_virtual_network(name)?.configure_member(host);
+        if let Some(reference) = &self.virtual_network_reference {
+            engine
+                .inspect_virtual_network(reference)?
+                .configure_member(host);
         }
         if let Some(interface) = &self.bridge_interface {
             host.virtual_network = None;
@@ -331,7 +388,7 @@ impl HostArgs {
         Ok(())
     }
     fn is_empty(&self) -> bool {
-        self.network.is_none()
+        self.virtual_network_reference.is_none()
             && self.bridge_interface.is_none()
             && self.cpus.is_none()
             && self.memory.is_none()
@@ -361,7 +418,11 @@ impl UpdateArgs {
 
 pub enum Invocation {
     Describe,
-    Execute(Box<Cli>, results::Output),
+    Execute {
+        engine: Box<EngineOptions>,
+        command: Command,
+        output: results::Output,
+    },
 }
 
 pub struct InvocationError {
@@ -370,7 +431,7 @@ pub struct InvocationError {
 }
 
 pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation, InvocationError> {
-    let root = definition();
+    let mut definition = definition();
     let mut i = 1;
     while i < args.len() {
         let token = args[i].to_string_lossy();
@@ -378,7 +439,7 @@ pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation,
             break;
         }
         let name = token.split('=').next().unwrap();
-        let option = root
+        let option = definition
             .get_arguments()
             .find(|a| a.get_long().is_some_and(|long| name == format!("--{long}")));
         i += if option.is_some_and(|a| a.get_action().takes_values()) && !token.contains('=') {
@@ -389,7 +450,7 @@ pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation,
     }
     if i < args.len() {
         let name = args[i].to_string_lossy();
-        let canonical = root
+        let canonical = definition
             .get_subcommands()
             .filter(|c| matches!(c.get_name(), "machine" | "image"))
             .find_map(|resource| {
@@ -402,7 +463,6 @@ pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation,
             args.splice(i..=i, [resource.into(), action.into()]);
         }
     }
-    let mut definition = definition();
     definition.build();
     if args.len() == 2 && args[1] == "--describe-contract" {
         return Ok(Invocation::Describe);
@@ -431,7 +491,23 @@ pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation,
         None => results::Output::Default,
         Some(format) => unreachable!("unexpected output format: {format}"),
     };
-    let cli = typed_invocation(&matches, leaf).map_err(|error| InvocationError { error, json })?;
+    use clap::FromArgMatches;
+    let mut cli =
+        Cli::from_arg_matches(&matches).map_err(|error| InvocationError { error, json })?;
+    if let Some(create) = create_args(&mut cli.command) {
+        let mut mounts: Vec<_> = ["mount", "volume"]
+            .into_iter()
+            .flat_map(|id| {
+                leaf.indices_of(id)
+                    .into_iter()
+                    .flatten()
+                    .zip(leaf.get_many::<Mount>(id).into_iter().flatten())
+            })
+            .collect();
+        mounts.sort_by_key(|(index, _)| *index);
+        create.mount = mounts.into_iter().map(|(_, mount)| mount.clone()).collect();
+    }
+    validate_command(&cli.command).map_err(|error| InvocationError { error, json })?;
     if output == results::Output::Json
         && matches!(&cli.command, Command::Machine(command) if matches!(command.as_ref(), MachineCommand::Run(a) if !a.detach))
     {
@@ -443,35 +519,48 @@ pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation,
             json,
         });
     }
-    Ok(Invocation::Execute(Box::new(cli), output))
+    Ok(Invocation::Execute {
+        engine: Box::new(cli.engine),
+        command: cli.command,
+        output,
+    })
 }
 
-fn typed_invocation(
-    matches: &clap::ArgMatches,
-    leaf: &clap::ArgMatches,
-) -> Result<Cli, clap::Error> {
-    use clap::FromArgMatches;
-    let mut cli = Cli::from_arg_matches(matches)?;
-    if let Command::Machine(command) = &mut cli.command
-        && let MachineCommand::Create(create) | MachineCommand::Run(RunArgs { create, .. }) =
-            command.as_mut()
-    {
-        let mut mounts: Vec<_> = ["mount", "volume"]
-            .into_iter()
-            .flat_map(|id| {
-                leaf.indices_of(id)
-                    .into_iter()
-                    .flatten()
-                    .zip(leaf.get_many::<Mount>(id).into_iter().flatten())
-                    .map(|(index, mount)| (index, mount.clone()))
-            })
-            .collect();
-        mounts.sort_by_key(|(index, _)| *index);
-        create.mount = mounts.into_iter().map(|(_, mount)| mount).collect();
-        create.volume.clear();
+fn create_args(command: &mut Command) -> Option<&mut CreateArgs> {
+    match command {
+        Command::Machine(command) => match command.as_mut() {
+            MachineCommand::Create(create) | MachineCommand::Run(RunArgs { create, .. }) => {
+                Some(create)
+            }
+            _ => None,
+        },
+        _ => None,
     }
-    if let Command::Machine(command) = &cli.command
-        && let MachineCommand::Update(a) = command.as_ref()
+}
+
+fn validate_command(command: &Command) -> Result<(), clap::Error> {
+    use clap::error::ErrorKind;
+    let Command::Machine(command) = command else {
+        return Ok(());
+    };
+    let host = match command.as_ref() {
+        MachineCommand::Create(a) | MachineCommand::Run(RunArgs { create: a, .. }) => &a.host,
+        MachineCommand::Update(a) => &a.host,
+        _ => return Ok(()),
+    };
+    if host.virtual_network_reference.is_some() && host.bridge_interface.is_some() {
+        return Err(clap::Error::raw(
+            ErrorKind::ArgumentConflict,
+            "--network cannot be used with --bridge-interface",
+        ));
+    }
+    if host.cpus == Some(0) {
+        return Err(clap::Error::raw(
+            ErrorKind::ValueValidation,
+            "--cpus must be positive",
+        ));
+    }
+    if let MachineCommand::Update(a) = command.as_ref()
         && a.host.is_empty()
         && a.mount_add.is_empty()
         && a.mount_remove.is_empty()
@@ -483,8 +572,7 @@ fn typed_invocation(
             "update requires at least one configuration change",
         ));
     }
-    if let Command::Machine(command) = &cli.command
-        && let MachineCommand::Run(a) = command.as_ref()
+    if let MachineCommand::Run(a) = command.as_ref()
         && !a.detach
         && matches!(a.create.host.restart, Some(policy) if policy != RestartPolicy::No)
     {
@@ -493,7 +581,7 @@ fn typed_invocation(
             "--restart other than no requires detached run (--detach)",
         ));
     }
-    Ok(cli)
+    Ok(())
 }
 
 pub fn parse_command(
@@ -501,92 +589,97 @@ pub fn parse_command(
     action: &str,
     arguments: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<Command, String> {
-    use clap::CommandFactory;
     use serde_json::Value;
 
-    let mut root = Cli::command();
+    let mut root = request_definition();
     root.build();
     let leaf = root
         .find_subcommand(resource)
         .and_then(|resource| resource.find_subcommand(action))
         .ok_or_else(|| format!("unknown command {resource} {action}"))?;
-    let fields: Vec<_> = leaf
-        .get_arguments()
-        .filter(|arg| arg.get_id() != "help")
-        .collect();
+    let fields = || leaf.get_arguments().filter(|arg| arg.get_id() != "help");
     for name in arguments.keys() {
-        if !fields.iter().any(|arg| arg.get_id() == name.as_str()) {
+        if !fields().any(|arg| arg.get_id() == name.as_str()) {
             return Err(format!("unknown argument {name}"));
         }
     }
-
-    let mut flags = Vec::new();
-    let mut operands = Vec::new();
-    for field in fields {
+    for field in fields() {
         let name = field.get_id().as_str();
-        let Some(value) = arguments.get(name) else {
-            if field.is_required_set() {
-                return Err(format!("missing required argument {name}"));
+        match arguments.get(name) {
+            Some(Value::Null) => return Err(format!("invalid value for {name}")),
+            Some(Value::Array(values)) if field.is_required_set() && values.is_empty() => {
+                return Err(format!("invalid value for {name}"));
             }
-            continue;
-        };
-        let invalid = || format!("invalid value for {name}");
-        let option = field
-            .get_long()
-            .map(|long| format!("--{long}"))
-            .or_else(|| field.get_short().map(|short| format!("-{short}")));
-        if matches!(field.get_action(), clap::ArgAction::SetTrue) {
-            if value.as_bool().ok_or_else(invalid)? {
-                flags.push(option.expect("boolean option"));
-            }
-            continue;
-        }
-        let values = if matches!(field.get_action(), clap::ArgAction::Append) {
-            value.as_array().ok_or_else(invalid)?.as_slice()
-        } else {
-            std::slice::from_ref(value)
-        };
-        if field.is_required_set() && values.is_empty() {
-            return Err(invalid());
-        }
-        let input = input_contract(field);
-        for value in values {
-            let value = match value {
-                Value::String(value) if input["type"] != "integer" => value.clone(),
-                Value::Number(value)
-                    if value.is_u64()
-                        && matches!(input["type"].as_str(), Some("integer" | "size")) =>
-                {
-                    value.to_string()
-                }
-                _ => return Err(invalid()),
-            };
-            match &option {
-                Some(option) => flags.push(format!("{option}={value}")),
-                None => operands.push(value),
-            }
+            _ => {}
         }
     }
-    let argv = ["vmctl".to_owned(), resource.to_owned(), action.to_owned()]
-        .into_iter()
-        .chain(flags)
-        .chain((!operands.is_empty()).then(|| "--".to_owned()))
-        .chain(operands);
-    let matches = root
-        .try_get_matches_from(argv)
-        .map_err(|error| error.to_string())?;
-    let leaf = matches
-        .subcommand_matches(resource)
-        .and_then(|resource| resource.subcommand_matches(action))
-        .ok_or_else(|| format!("unknown command {resource} {action}"))?;
-    typed_invocation(&matches, leaf)
-        .map(|cli| cli.command)
-        .map_err(|error| error.to_string())
+
+    let mut arguments = arguments.clone();
+    let shorthand = arguments
+        .remove("volume")
+        .map(crate::input::volume_mounts)
+        .transpose()
+        .map_err(|error| format!("invalid value for volume: {error}"))?;
+    let action_value = if fields().count() == 0 {
+        Value::String(action.to_owned())
+    } else {
+        Value::Object(
+            [(action.to_owned(), Value::Object(arguments))]
+                .into_iter()
+                .collect(),
+        )
+    };
+    let mut command = serde_json::from_value(Value::Object(
+        [(resource.to_owned(), action_value)].into_iter().collect(),
+    ))
+    .map_err(|error| error.to_string())?;
+    if let Some(shorthand) = shorthand
+        && let Some(create) = create_args(&mut command)
+    {
+        create.mount.extend(shorthand);
+    }
+    validate_command(&command).map_err(|error| error.to_string())?;
+    Ok(command)
+}
+
+fn default_stop_time() -> u64 {
+    10
+}
+
+fn default_network_mode() -> libclankerd::VirtualNetworkMode {
+    libclankerd::VirtualNetworkMode::Shared
+}
+
+fn request_definition() -> clap::Command {
+    use clap::CommandFactory;
+    Cli::command().mut_subcommands(|resource| {
+        if resource.get_name() != "machine" {
+            return resource;
+        }
+        resource.mut_subcommands(|action| {
+            if !matches!(action.get_name(), "create" | "run") {
+                return action;
+            }
+            // Keep the shorthand between the typed mount and socket options.
+            action
+                .arg(
+                    clap::Arg::new("volume")
+                        .value_name("VOLUME")
+                        .short('v')
+                        .long("volume")
+                        .action(clap::ArgAction::Append)
+                        .value_parser(parse::parse_mount)
+                        .help("Mount SOURCE:/GUEST[:ro|rw]; bind semantics default to simplified. Use --mount for complete semantics; repeat to accumulate mounts."),
+                )
+                .mut_arg("socket", |arg| arg)
+                .mut_arg("image", |arg| arg)
+                .mut_arg("cmd", |arg| arg)
+        })
+    })
 }
 
 fn definition() -> clap::Command {
-    use clap::CommandFactory;
-    let mut root = Cli::command();
+    let mut root = request_definition();
     root = root.arg(
         clap::Arg::new("describe-contract")
             .long("describe-contract")
@@ -667,6 +760,18 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
             } else {
                 arg
             };
+            let arg = if name == "run" && arg.get_id() == "restart" {
+                let help = format!(
+                    "{}. Policies other than `no` require `--detach`.",
+                    arg.get_help()
+                        .expect("restart policy help")
+                        .to_string()
+                        .trim_end_matches('.')
+                );
+                arg.long_help(help)
+            } else {
+                arg
+            };
             let arg = if depth == 0 {
                 arg.hide_env_values(true)
             } else {
@@ -732,17 +837,18 @@ fn validate_order(
                 ));
             }
             if token.starts_with("--") {
-                if token == "--output=json"
-                    || (token == "--output" && args.get(index + 1).is_some_and(|v| v == "json"))
-                {
-                    *json = true;
-                }
                 let name = token.trim_start_matches('-').split('=').next().unwrap();
-                if let Some(a) = current.get_arguments().find(|a| a.get_long() == Some(name))
-                    && a.get_action().takes_values()
-                    && !token.contains('=')
-                {
-                    index += 1;
+                if let Some(arg) = current.get_arguments().find(|a| a.get_long() == Some(name)) {
+                    if name == "output"
+                        && (token == "--output=json"
+                            || (token == "--output"
+                                && args.get(index + 1).is_some_and(|v| v == "json")))
+                    {
+                        *json = true;
+                    }
+                    if arg.get_action().takes_values() && !token.contains('=') {
+                        index += 1;
+                    }
                 }
             } else {
                 for (offset, short) in token[1..].char_indices() {
@@ -806,14 +912,15 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
                 "cardinality": a.get_num_args().map(|n| json!({"min": n.min_values(), "max": if n.max_values() == usize::MAX { None } else { Some(n.max_values()) }})),
                 "repetition": if matches!(a.get_action(), clap::ArgAction::Append) { "accumulate" } else { "reject" },
                 "input": input_contract(a),
-                "values": a.get_value_parser().possible_values().map(|v| v.map(|p| p.get_name().to_owned()).collect::<Vec<_>>()),
+                "values": string_values(a),
+                "condition": argument_condition(action, a.get_id().as_str()),
                 "effective_default": effective_default(a, resource, action),
                 "hidden": a.is_hide_set(),
                 "defaults": a.get_default_values().iter().map(|v| v.to_string_lossy()).collect::<Vec<_>>(),
                 "environment": a.get_env().map(|s| s.to_string_lossy()),
-                "conflicts": c.get_arg_conflicts_with(a).iter().map(|a| a.get_id().as_str()).collect::<Vec<_>>()
+                "conflicts": argument_conflicts(c, a)
             })).collect::<Vec<_>>(),
-            "result": result_contract(resource, action),
+            "result": result_contract(c, resource, action),
             "commands": c.get_subcommands().filter(|c| c.get_name() != "help").map(|child| node(root, child, if matches!(c.get_name(), "machine" | "image" | "network" | "volume") { Some(c.get_name()) } else { resource })).collect::<Vec<_>>() })
     }
     json!({"version": 1, "command": node(command, command, None),
@@ -822,10 +929,47 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
         "precedence": ["CLI", "environment", "default"], "timestamps": "UTC milliseconds since Unix epoch; absent timestamps are null",
         "exit_codes": {"success":0,"operation_or_partial_failure":1,"invalid_invocation":2,"process":"foreground run/exec return process exit status when available"},
         "empty_operation_results":"[] on setup failure; image pull uses null when no image result exists",
-        "identifiers":{"machine_create_run":"full machine identifier", "machine_existing_mutations":"supplied name or identifier", "image":"sha256 digest", "network_volume":"name"},
+        "identifiers":{"machine":"full generated machine ID", "image":"OCI image digest", "network":"full generated virtual network ID", "volume":"volume name"},
         "collections": {"env":"key-based library override", "mounts":"unique guest targets and named volume sources; multiple named volumes supported", "sockets":"unique guest endpoints", "update":"remove then add; omitted fields preserved; at least one change required", "removal":{"absent_target":"success", "duplicates":"idempotent", "eligibility":"existing stopped machine"}},
         "eligibility": {"update":"stopped", "reimage":"stopped", "exec":"running"},
-        "schemas": {"machine": schemars::schema_for!(results::MachineRecord), "machine_summary": schemars::schema_for!(results::MachineSummaryRecord), "image": schemars::schema_for!(results::ImageRecord), "network": schemars::schema_for!(results::VirtualNetworkRecord), "volume": schemars::schema_for!(results::VolumeRecord), "operation": schemars::schema_for!(results::Operation), "diagnostic": schemars::schema_for!(results::Diagnostic)}})
+        "schemas": {"machine": schemars::schema_for!(results::MachineRecord), "machine_summary": schemars::schema_for!(results::MachineSummaryRecord), "image": schemars::schema_for!(results::OciImageRecord), "network": schemars::schema_for!(results::VirtualNetworkRecord), "volume": schemars::schema_for!(results::VolumeRecord), "operation": schemars::schema_for!(results::Operation), "diagnostic": schemars::schema_for!(results::Diagnostic)}})
+}
+
+fn string_values(arg: &clap::Arg) -> Option<Vec<String>> {
+    if arg.get_value_parser().type_id() == std::any::TypeId::of::<bool>() {
+        return None;
+    }
+    arg.get_value_parser()
+        .possible_values()
+        .map(|values| values.map(|value| value.get_name().to_owned()).collect())
+}
+
+fn argument_condition(action: &str, name: &str) -> serde_json::Value {
+    use serde_json::json;
+    match (action, name) {
+        ("run", "output") => json!({"requires":{"detach":true}}),
+        ("run", "restart") => json!({
+            "requires":{"detach":true}, "unless_value":RestartPolicy::No.to_string()
+        }),
+        _ => serde_json::Value::Null,
+    }
+}
+
+fn argument_conflicts<'a>(command: &'a clap::Command, arg: &clap::Arg) -> Vec<&'a str> {
+    let declared = command.get_arg_conflicts_with(arg);
+    command
+        .get_arguments()
+        .filter(|other| {
+            declared
+                .iter()
+                .any(|conflict| conflict.get_id() == other.get_id())
+                || command
+                    .get_arg_conflicts_with(other)
+                    .iter()
+                    .any(|conflict| conflict.get_id() == arg.get_id())
+        })
+        .map(|other| other.get_id().as_str())
+        .collect()
 }
 
 pub(crate) fn binary_size(bytes: u64) -> String {
@@ -837,13 +981,15 @@ pub(crate) fn binary_size(bytes: u64) -> String {
     format!("{bytes}B")
 }
 
-#[derive(Args)]
+#[derive(Args, Deserialize)]
 pub struct ExecArgs {
     /// Keep stdin open and forward it.
     #[arg(short = 'i', long)]
+    #[serde(default)]
     pub interactive: bool,
     /// Allocate a pseudo-terminal.
     #[arg(short = 't', long)]
+    #[serde(default)]
     pub tty: bool,
     /// Guest user (image default when omitted).
     #[arg(short = 'u', long)]
@@ -853,10 +999,12 @@ pub struct ExecArgs {
     pub workdir: Option<String>,
     /// Environment variable, KEY=value.
     #[arg(short = 'e', long = "env")]
+    #[serde(default)]
     pub env: Vec<String>,
     pub machine: String,
     /// Command and arguments.
     #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+    #[serde(default)]
     pub cmd: Vec<String>,
 }
 
@@ -880,7 +1028,8 @@ enum ResultKind {
     List,
     Inspect,
     Mutation,
-    Image,
+    #[serde(rename = "image")]
+    OciImage,
     Stream,
     Run,
 }
@@ -888,7 +1037,7 @@ fn result_kind(action: &str) -> Option<ResultKind> {
     Some(match action {
         "ls" | "ps" | "images" => ResultKind::List,
         "inspect" => ResultKind::Inspect,
-        "pull" => ResultKind::Image,
+        "pull" => ResultKind::OciImage,
         "logs" | "exec" => ResultKind::Stream,
         "run" => ResultKind::Run,
         "create" | "start" | "stop" | "kill" | "update" | "reimage" | "rm" | "rmi" => {
@@ -915,10 +1064,10 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
         };
     }
     if t == TypeId::of::<Mount>() {
-        return json!({"type":"mount", "syntax": if arg.get_id() == "volume" {"SOURCE:/GUEST[:ro|rw]"} else {"type=bind|volume,source=SOURCE,target=/GUEST[,readonly[=true|false]][,semantics=simplified|complete]"},"target":"absolute non-root guest path without dot components", "bind_source":"host path; ~/ expands HOME; relative paths resolve against current directory", "readonly":"bind only; enforced by host filesystem server and guest mount", "semantics":{"scope":"bind only", "values":["simplified","complete"], "default":"simplified", "simplified":"requesting guest ownership; chown does not persist ownership; chmod changes host permissions", "complete":"guest ownership and permissions stored in host extended attributes", "shorthand":"simplified; use --mount to select complete"}, "shorthand_bind_prefixes":["/","./","../","~/"]});
+        return json!({"type":"mount", "syntax": if arg.get_id() == "volume" {"SOURCE:/GUEST[:ro|rw]"} else {"type=bind|volume,source=SOURCE,target=/GUEST[,readonly[=true|false]][,semantics=simplified|complete]"},"target":"absolute non-root guest path without dot components", "bind_source":"host path; ~/ expands HOME; relative paths resolve against current directory", "readonly":"bind only; explicit readonly fields are invalid for named volumes, including readonly=false; named-volume shorthand accepts :rw", "semantics":{"scope":"bind only", "values":["simplified","complete"], "default":"simplified", "simplified":"requesting guest ownership; chown does not persist ownership; chmod changes host permissions", "complete":"guest ownership and permissions stored in host extended attributes", "shorthand":"simplified; use --mount to select complete"}, "shorthand_bind_prefixes":["/","./","../","~/"]});
     }
     if t == TypeId::of::<SocketBinding>() {
-        return json!({"type":"socket_binding", "syntax":"host=/HOST,guest=/GUEST", "endpoints":"absolute non-root paths"});
+        return json!({"type":"socket_binding", "syntax":"host=/HOST,guest=/GUEST", "endpoints":"absolute non-root paths without . or .. components"});
     }
     if t == TypeId::of::<RestartPolicy>() {
         return json!({"type":"restart_policy", "values":["no","always","unless-stopped","on-failure[:N]"],"retry_count":"u32"});
@@ -935,26 +1084,41 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     if t == TypeId::of::<PathBuf>() {
         return json!({"type":"path"});
     }
-    json!({"type":"string", "reference": match arg.get_id().as_str() { "machine" | "machines" => Some("machine name or identifier"), "network" => Some("existing virtual-network name or identifier"), _ => None }})
+    json!({"type":"string", "reference": match arg.get_id().as_str() { "machine" | "machines" => Some("machine name, full ID, or unique ID prefix"), "network" => Some("virtual network name, full ID, or unique ID prefix"), _ => None }})
 }
 
-fn result_contract(resource: Option<&str>, action: &str) -> serde_json::Value {
+fn result_contract(
+    command: &clap::Command,
+    resource: Option<&str>,
+    action: &str,
+) -> serde_json::Value {
     use results::TableRecord;
     use serde_json::json;
     let Some(kind) = result_kind(action) else {
         return serde_json::Value::Null;
     };
-    let columns: &[&str] = match resource {
+    let policy = kind.policy(resource);
+    let columns: &[&str] = match policy
+        .formats
+        .contains(&"table")
+        .then_some(resource)
+        .flatten()
+    {
         Some("machine") => results::MachineSummaryRecord::COLUMNS,
-        Some("image") => results::ImageRecord::COLUMNS,
+        Some("image") => results::OciImageRecord::COLUMNS,
         Some("network") => results::VirtualNetworkRecord::COLUMNS,
         Some("volume") => results::VolumeRecord::COLUMNS,
         _ => &[],
     };
-    let policy = kind.policy(resource);
+    let batch = command
+        .get_positionals()
+        .next()
+        .and_then(clap::Arg::get_num_args)
+        .is_some_and(|count| count.max_values() > 1)
+        .then_some("every independent supplied target attempted in input order; no rollback");
     json!({"kind":kind,"default_stdout":policy.default_stdout,"json_shape":policy.shape,"schema":policy.schema,"allowed_output":policy.formats,"table_columns":columns,
         "eligibility":match action { "update" | "reimage" => "stopped", "exec" => "running", _ => "library lifecycle rules" },
-        "batch":"every independent supplied target attempted in input order; no rollback"})
+        "batch":batch})
 }
 
 struct ResultPolicy<'a> {
@@ -980,7 +1144,7 @@ impl ResultKind {
                 Some("operation"),
                 &["json"],
             ),
-            Self::Image => (
+            Self::OciImage => (
                 "image digest",
                 "object or null on failure",
                 Some("image"),
@@ -1032,8 +1196,11 @@ fn effective_default(arg: &clap::Arg, resource: Option<&str>, action: &str) -> s
             "network" => {
                 return json!({"source":"library", "value":format!("{}-{}-{}", host.network_attachment_mode.as_str(), host.subnet.address, host.subnet.prefix_len), "unless_explicit":"bridge_interface"});
             }
-            "cpus" | "memory" => return json!({"source":"backend_default"}),
-            "cmd" | "entrypoint" | "user" | "workdir" | "env" | "stop_signal" => {
+            "name" => return json!({"source":"generated_name"}),
+            "cpus" => return json!({"source":"backend_default", "value":DEFAULT_CPUS}),
+            "memory" => return json!({"source":"backend_default", "value":DEFAULT_MEMORY}),
+            "stop_signal" => return json!({"source":"OCI_image_defaults", "fallback":"SIGTERM"}),
+            "cmd" | "entrypoint" | "user" | "workdir" | "env" => {
                 return json!({"source":"OCI_image_defaults"});
             }
             "mount" | "volume" | "socket" => {

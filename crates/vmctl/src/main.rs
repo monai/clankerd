@@ -15,8 +15,12 @@ use clankerd_commands::*;
 use libclankerd::{Engine, Error, ErrorKind, MachineHandle};
 
 fn main() -> ExitCode {
-    let (cli, output) = match parse_invocation(std::env::args_os().collect()) {
-        Ok(Invocation::Execute(cli, output)) => (*cli, output),
+    let (engine, command, output) = match parse_invocation(std::env::args_os().collect()) {
+        Ok(Invocation::Execute {
+            engine,
+            command,
+            output,
+        }) => (*engine, command, output),
         Ok(Invocation::Describe) => {
             output::json(&describe_contract());
             return ExitCode::SUCCESS;
@@ -38,8 +42,8 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let image_pull = matches!(cli.command, Command::Image(ImageCommand::Pull { .. }));
-    match run(cli, output) {
+    let image_pull = matches!(command, Command::Image(OciImageCommand::Pull { .. }));
+    match run(engine, command, output) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
             output::diagnostic(output, &Diagnostic::operation(None, &e));
@@ -155,9 +159,9 @@ fn remove_foreground(machine: &MachineHandle, force: bool) {
     }
 }
 
-fn run(cli: Cli, output: Output) -> Result<u8, Error> {
-    let engine = Engine::new(cli.engine.config(matches!(cli.command, Command::Image(_))))?;
-    match cli.command {
+fn run(options: EngineOptions, command: Command, output: Output) -> Result<u8, Error> {
+    let engine = Engine::new(options.config(matches!(command, Command::Image(_))))?;
+    match command {
         Command::Machine(machine) => match *machine {
             MachineCommand::Exec(args) => exec::run(&engine, args),
             MachineCommand::Run(args) if !args.detach => {

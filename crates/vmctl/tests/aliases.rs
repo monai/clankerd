@@ -76,7 +76,9 @@ fn machine_shortcuts_and_canonical_commands_have_the_same_observable_effects() {
             let _cleanup = common::cleanup_on_drop(dir.path(), &guestd);
             let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
             let running = matches!(shortcut, "ps" | "stop" | "kill" | "exec" | "logs");
-            if !matches!(shortcut, "create" | "run") {
+            let machine_id = if matches!(shortcut, "create" | "run") {
+                None
+            } else {
                 let setup = if shortcut == "exec" {
                     vec![
                         "machine", "run", "-d", "--name", "saved", "img", "sleep", "60",
@@ -90,7 +92,10 @@ fn machine_shortcuts_and_canonical_commands_have_the_same_observable_effects() {
                 };
                 let out = v(&setup);
                 assert!(out.status.success(), "{}", text(&out.stderr));
-            }
+                let id = text(&out.stdout);
+                assert_eq!(id.trim().len(), 64);
+                Some(id)
+            };
             let action = if shortcut == "ps" { "ls" } else { shortcut };
             let mut args = if canonical {
                 vec!["machine", action]
@@ -116,7 +121,7 @@ fn machine_shortcuts_and_canonical_commands_have_the_same_observable_effects() {
                 assert_eq!(text(&out.stdout).trim().len(), 64);
             }
             if matches!(shortcut, "start" | "stop" | "kill" | "update" | "rm") {
-                assert_eq!(text(&out.stdout), "saved\n");
+                assert_eq!(text(&out.stdout), machine_id.as_deref().unwrap());
             }
             if shortcut == "exec" {
                 assert_eq!(out.stdout, b"literal;$HOME");
@@ -137,6 +142,9 @@ fn machine_shortcuts_and_canonical_commands_have_the_same_observable_effects() {
             }
             assert!(inspected.status.success());
             let info: Value = serde_json::from_slice(&inspected.stdout).unwrap();
+            if matches!(shortcut, "create" | "run") {
+                assert_eq!(text(&out.stdout).trim(), info[0]["id"].as_str().unwrap());
+            }
             let status = match shortcut {
                 "create" | "inspect" | "update" => "created",
                 "stop" | "kill" => "exited",

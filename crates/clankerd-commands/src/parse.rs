@@ -5,7 +5,15 @@ use std::path::{Component, PathBuf};
 pub fn size(s: &str) -> Result<u64, String> {
     libclankerd::parse_size(s).map_err(|e| e.to_string())
 }
-pub fn guest_path(s: &str) -> Result<PathBuf, String> {
+pub fn guest_mount_target(s: &str) -> Result<PathBuf, String> {
+    endpoint_path(s, "guest mount target")
+}
+
+pub fn guest_socket_path(s: &str) -> Result<PathBuf, String> {
+    endpoint_path(s, "guest socket path")
+}
+
+fn endpoint_path(s: &str, endpoint: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(s);
     if !path.is_absolute()
         || !path.components().any(|c| matches!(c, Component::Normal(_)))
@@ -14,12 +22,14 @@ pub fn guest_path(s: &str) -> Result<PathBuf, String> {
             .components()
             .any(|c| !matches!(c, Component::RootDir | Component::Normal(_)))
     {
-        return Err("guest target must be absolute, non-root, without . or .. components".into());
+        return Err(format!(
+            "{endpoint} must be absolute, non-root, without . or .. components"
+        ));
     }
     Ok(path)
 }
 fn mount(kind: &str, source: &str, target: &str, readonly: bool) -> Result<Mount, String> {
-    let target = guest_path(target)?;
+    let target = guest_mount_target(target)?;
     if source.is_empty() {
         return Err("mount source cannot be empty".into());
     }
@@ -95,6 +105,12 @@ pub fn typed_mount(s: &str) -> Result<Mount, String> {
         Some(_) => return Err("semantics must be simplified or complete".into()),
     };
     let readonly = match f.remove("readonly") {
+        Some(_) if kind == "volume" => {
+            return Err(
+                "read-only named-volume attachments are not supported (readonly is bind-only)"
+                    .into(),
+            );
+        }
         None | Some("false") => false,
         Some("true") => true,
         _ => return Err("readonly must be true or false".into()),
@@ -106,8 +122,11 @@ pub fn typed_mount(s: &str) -> Result<Mount, String> {
 }
 pub fn socket(s: &str) -> Result<SocketBinding, String> {
     let mut f = fields(s)?;
-    let host_path = guest_path(f.remove("host").ok_or("socket requires host=/HOST")?)?;
-    let guest_path = guest_path(f.remove("guest").ok_or("socket requires guest=/GUEST")?)?;
+    let host_path = endpoint_path(
+        f.remove("host").ok_or("socket requires host=/HOST")?,
+        "host socket path",
+    )?;
+    let guest_path = guest_socket_path(f.remove("guest").ok_or("socket requires guest=/GUEST")?)?;
     if !f.is_empty() {
         return Err("unknown socket fields".into());
     }
@@ -133,10 +152,10 @@ mod tests {
             "/data/.",
             "/data/../other",
         ] {
-            assert!(guest_path(path).is_err(), "accepted {path:?}");
+            assert!(guest_mount_target(path).is_err(), "accepted {path:?}");
         }
         for path in ["/data", "//data", "/data/", "/data//nested"] {
-            assert_eq!(guest_path(path).unwrap(), PathBuf::from(path));
+            assert_eq!(guest_mount_target(path).unwrap(), PathBuf::from(path));
         }
     }
 }
