@@ -2,6 +2,15 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
+fn send(input: &mut impl Write, msg: Value) {
+    writeln!(input, "{msg}").unwrap();
+}
+fn receive(output: &mut impl BufRead) -> Value {
+    let mut line = String::new();
+    assert_ne!(output.read_line(&mut line).unwrap(), 0);
+    serde_json::from_str(&line).unwrap()
+}
+
 #[test]
 fn lists_canonical_tools_and_returns_structured_results() {
     let dir = tempfile::tempdir().unwrap();
@@ -18,14 +27,6 @@ fn lists_canonical_tools_and_returns_structured_results() {
         .unwrap();
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap());
-    fn send(input: &mut impl Write, msg: Value) {
-        writeln!(input, "{msg}").unwrap();
-    }
-    fn receive(output: &mut impl BufRead) -> Value {
-        let mut line = String::new();
-        assert_ne!(output.read_line(&mut line).unwrap(), 0);
-        serde_json::from_str(&line).unwrap()
-    }
     send(
         &mut input,
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
@@ -90,6 +91,19 @@ fn lists_canonical_tools_and_returns_structured_results() {
         if tool["name"] == "machine_inspect" {
             assert_eq!(schema["properties"]["machines"]["type"], "array");
             assert_eq!(schema["properties"]["machines"]["items"]["type"], "string");
+        }
+        if tool["name"] == "machine_run" {
+            for (name, grammar) in [
+                ("mount", "readonly[=true|false]"),
+                ("volume", "SOURCE:/GUEST[:ro|rw]"),
+                ("socket", "host=/HOST,guest=/GUEST"),
+                ("socket", "absolute non-root paths"),
+                ("restart", "on-failure[:N]"),
+                ("restart", "u32"),
+            ] {
+                let description = schema["properties"][name]["description"].as_str().unwrap();
+                assert!(description.contains(grammar), "{name}: {description}");
+            }
         }
         assert_eq!(schema["additionalProperties"], false);
         for disallowed in ["output", "state_dir", "interactive", "tty"] {
@@ -180,6 +194,57 @@ fn lists_canonical_tools_and_returns_structured_results() {
             removed["structuredContent"]["result"][0]["success"], true,
             "{removed}"
         );
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn foreground_run_retains_a_prefix_of_each_output_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"))
+        .arg("--state-dir")
+        .arg(dir.path())
+        .arg("--dev-guestd")
+        .arg(test_support::build_binary("clankerd-guestd"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    send(
+        &mut input,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"tests","version":"1"}
+        }}),
+    );
+    assert!(receive(&mut output).get("result").is_some());
+    send(
+        &mut input,
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+    );
+    send(
+        &mut input,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+            "name":"machine_run","arguments":{
+                "image":"test","name":"large-output",
+                "cmd":["/bin/sh","-c","printf '%0100000d' 0; printf '%0100000d' 1 >&2"]
+            }
+        }}),
+    );
+    let response = receive(&mut output);
+    let result = &response["result"]["structuredContent"];
+    assert_eq!(result["state"], "exited");
+    assert_eq!(result["exit_code"], 0);
+    for stream in ["stdout", "stderr"] {
+        let captured = &result[stream];
+        assert_eq!(captured["total_bytes"], 100_000);
+        assert_eq!(captured["truncated"], true);
+        let prefix = captured["text"].as_str().unwrap();
+        assert_eq!(prefix.len(), 64 * 1024);
+        assert!(prefix.bytes().all(|byte| byte == b'0'));
     }
     drop(input);
     assert!(child.wait().unwrap().success());

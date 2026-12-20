@@ -15,7 +15,9 @@ use crate::config::{HostConfig, MachineConfig, SocketBinding};
 use crate::engine::Inner;
 use crate::error::{Error, ErrorKind, Result};
 use crate::events::EventAction;
-use crate::exec::{Exec, ExecConfig, ExecStreams};
+use crate::exec::{
+    Exec, ExecCapture, ExecConfig, ExecStatus, ExecStreams, acknowledge_attached_exit,
+};
 use crate::guest::{self, EventStream, Next};
 use crate::image_config::ImageConfig;
 use crate::state::{MachineState, MachineStatus, WaitResult};
@@ -190,6 +192,33 @@ impl MachineHandle {
     pub fn start_attached(&self, size: Option<(u16, u16)>) -> Result<ExecStreams> {
         self.start_with(StartKind::RequestedAttached)?;
         self.attach_streams(size, true)
+    }
+
+    pub fn start_and_capture(
+        &self,
+        timeout: Duration,
+        stdout: impl FnMut(&[u8]),
+        stderr: impl FnMut(&[u8]),
+    ) -> Result<Option<ExecStatus>> {
+        self.start_with(StartKind::RequestedAttached)?;
+        let deadline = Instant::now() + timeout;
+        let socket = self.inner.socket_path(&self.id);
+        let reader = match guest::upgrade_before(
+            &socket,
+            METHOD_ATTACH,
+            &AttachParams { size: None },
+            deadline,
+        ) {
+            Ok(reader) => reader,
+            Err(_) if Instant::now() >= deadline => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let mut capture = ExecCapture::new(reader);
+        let status = capture.read(stdout, stderr)?;
+        if let Some(status) = &status {
+            acknowledge_attached_exit(&socket, status.exit_code);
+        }
+        Ok(status)
     }
 
     /// A [`StartKind::PolicyRestart`] only proceeds while the machine is still
@@ -506,7 +535,6 @@ impl MachineHandle {
         self.create_exec(config, None)
     }
 
-    /// Registers a command with an absolute guest RPC deadline.
     pub fn exec_create_before(&self, config: ExecConfig, deadline: Instant) -> Result<Exec> {
         self.create_exec(config, Some(deadline))
     }

@@ -176,6 +176,10 @@ receive only new retained bytes. The response includes a truncation flag.
 Use `timeout_seconds` to bound guest execution. Job IDs belong to the running
 server process and completed results expire.
 
+On Linux, integration tests use `--dev-guestd /path/to/clankerd-guestd` to
+run guestd as a local process with no VM isolation or image cache. This
+backend is for tests only.
+
 ## How it works
 
 ```mermaid

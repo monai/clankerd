@@ -6,7 +6,7 @@
 
 use std::io::{self, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -100,7 +100,6 @@ impl Exec {
         ExecStreams::open(reader, self.attach_stdin)
     }
 
-    /// Starts a non-interactive exec and reads its frames directly with a deadline.
     pub fn start_capture(&self, deadline: Instant) -> Result<ExecCapture> {
         if self.attach_stdin {
             return Err(Error::invalid_parameter(
@@ -115,7 +114,7 @@ impl Exec {
             },
             deadline,
         )?;
-        Ok(ExecCapture { reader })
+        Ok(ExecCapture::new(reader))
     }
 
     /// Sets the terminal size of a tty exec (TIOCSWINSZ in the guest).
@@ -133,7 +132,6 @@ impl Exec {
         self.signal(signal, None)
     }
 
-    /// Sends a signal with an absolute guest RPC deadline.
     pub fn kill_before(&self, signal: i32, deadline: Instant) -> Result<()> {
         self.signal(signal, Some(deadline))
     }
@@ -159,14 +157,15 @@ impl Exec {
     }
 }
 
-/// Direct framed output for a non-interactive exec.
 pub struct ExecCapture {
     reader: BufReader<guest::DeadlineStream>,
 }
 
 impl ExecCapture {
-    /// Delivers output as it arrives. Returns `None` if the deadline elapsed.
-    /// The caller can still signal the process before dropping a timed-out capture.
+    pub(crate) fn new(reader: BufReader<guest::DeadlineStream>) -> Self {
+        Self { reader }
+    }
+
     pub fn read(
         &mut self,
         mut stdout: impl FnMut(&[u8]),
@@ -286,13 +285,7 @@ impl ExecStreams {
             );
         }
         if let Some(socket) = self.exit_ack_socket.take() {
-            let _ = clankerd_proto::guest::acknowledge_exit(
-                &socket,
-                clankerd_proto::guest::ExitAcknowledgment {
-                    exit_code: self.status.as_ref().unwrap().exit_code,
-                    observer: clankerd_proto::guest::ExitObserver::Attached,
-                },
-            );
+            acknowledge_attached_exit(&socket, self.status.as_ref().unwrap().exit_code);
         }
         Ok(self.status.clone().unwrap())
     }
@@ -300,6 +293,16 @@ impl ExecStreams {
     pub(crate) fn acknowledge_workload_exit(&mut self, socket: std::path::PathBuf) {
         self.exit_ack_socket = Some(socket);
     }
+}
+
+pub(crate) fn acknowledge_attached_exit(socket: &Path, exit_code: i32) {
+    let _ = clankerd_proto::guest::acknowledge_exit(
+        socket,
+        clankerd_proto::guest::ExitAcknowledgment {
+            exit_code,
+            observer: clankerd_proto::guest::ExitObserver::Attached,
+        },
+    );
 }
 
 /// Write side of the exec's stdin. Dropping it, or [`ExecStdin::close`], is EOF.

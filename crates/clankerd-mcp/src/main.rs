@@ -23,8 +23,9 @@ struct Options {
     /// Dedicated machine state directory, including its runtime and image cache.
     #[arg(long)]
     state_dir: PathBuf,
-    /// Development: start guestd as a local process.
-    #[arg(long, env = "CLANKERD_DEV_GUESTD", hide = true)]
+    /// Use the cacheless local guestd backend for Linux tests.
+    #[cfg(target_os = "linux")]
+    #[arg(long, hide = true)]
     dev_guestd: Option<PathBuf>,
     /// Serve plain HTTP for the specified image registry. Repeatable.
     #[arg(
@@ -58,25 +59,27 @@ impl Server {
                 "unexpected argument {key:?}"
             )));
         }
-        if tool.action == "exec" || tool.action == "exec_result" {
-            let result = if tool.action == "exec" {
-                jobs::Jobs::exec(&self.jobs, &self.engine, Value::Object(args))?
-            } else {
-                jobs::Jobs::result(&self.jobs, Value::Object(args))?
-            };
-            let failed = matches!(
-                result["state"].as_str(),
-                Some("failed" | "timed_out" | "cancelled")
-            ) || result["exit_code"].as_i64().is_some_and(|code| code != 0);
-            return Ok((result, failed));
-        }
-        let timeout = if tool.action == "run" {
-            run::take_timeout(&mut args)?
-        } else {
-            None
+        let (command, timeout) = match &tool.action {
+            tools::Action::Command { resource, action } => {
+                let timeout = run::take_timeout(&mut args)?;
+                let command =
+                    parse_command(resource, action, &args).map_err(Error::invalid_parameter)?;
+                (command, timeout)
+            }
+            tools::Action::Exec | tools::Action::ExecResult => {
+                let result = match tool.action {
+                    tools::Action::Exec => {
+                        jobs::Jobs::exec(&self.jobs, &self.engine, Value::Object(args))?
+                    }
+                    _ => jobs::Jobs::result(&self.jobs, Value::Object(args))?,
+                };
+                let failed = matches!(
+                    result["state"].as_str(),
+                    Some("failed" | "timed_out" | "cancelled")
+                ) || result["exit_code"].as_i64().is_some_and(|code| code != 0);
+                return Ok((result, failed));
+            }
         };
-        let command =
-            parse_command(&tool.resource, &tool.action, &args).map_err(Error::invalid_parameter)?;
         let command = match command {
             Command::Machine(machine) => match *machine {
                 MachineCommand::Run(args) => return run::run(&self.engine, args, timeout),
@@ -146,10 +149,14 @@ fn error_record(error: &Error) -> Value {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::parse();
-    let dev_local = options.dev_guestd.is_some();
+    #[cfg(target_os = "linux")]
+    let dev_guestd = options.dev_guestd;
+    #[cfg(not(target_os = "linux"))]
+    let dev_guestd = None;
+    let dev_local = dev_guestd.is_some();
     let mut config = EngineOptions {
         state_dir: Some(options.state_dir),
-        dev_guestd: options.dev_guestd,
+        dev_guestd,
         insecure_registries: options.insecure_registries,
         ..EngineOptions::default()
     }

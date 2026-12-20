@@ -3,8 +3,13 @@ use serde_json::{Value, json};
 
 pub(crate) struct Tool {
     pub mcp: McpTool,
-    pub resource: String,
-    pub action: String,
+    pub action: Action,
+}
+
+pub(crate) enum Action {
+    Command { resource: String, action: String },
+    Exec,
+    ExecResult,
 }
 
 pub(crate) fn catalogue() -> Vec<Tool> {
@@ -19,8 +24,17 @@ pub(crate) fn catalogue() -> Vec<Tool> {
             let action_name = action["name"].as_str().expect("action name");
             let mut schema = input_schema(action);
             let mut description = action["summary"].as_str().unwrap_or("").to_owned();
+            let kind = match (name, action_name) {
+                ("machine", "exec") => {
+                    schema = crate::jobs::exec_schema(schema);
+                    Action::Exec
+                }
+                (resource, action) => Action::Command {
+                    resource: resource.into(),
+                    action: action.into(),
+                },
+            };
             match (name, action_name) {
-                ("machine", "exec") => schema = crate::jobs::exec_schema(schema),
                 ("machine", "run") => {
                     description = "Run a machine and return bounded output, or leave it running in detached mode.".into();
                     schema["properties"]["timeout_seconds"] = crate::run::timeout_schema();
@@ -30,12 +44,13 @@ pub(crate) fn catalogue() -> Vec<Tool> {
                 }
                 _ => {}
             }
-            tools.push(tool(name, action_name, &description, schema));
+            tools.push(tool(name, action_name, kind, &description, schema));
         }
     }
     tools.push(tool(
         "machine",
         "exec_result",
+        Action::ExecResult,
         "Read status and output from an exec job, or cancel it.",
         crate::jobs::result_schema(),
     ));
@@ -46,15 +61,14 @@ fn children(value: &Value) -> &[Value] {
     value["commands"].as_array().expect("command children")
 }
 
-fn tool(resource: &str, action: &str, description: &str, schema: Value) -> Tool {
+fn tool(resource: &str, name: &str, action: Action, description: &str, schema: Value) -> Tool {
     Tool {
         mcp: McpTool::new(
-            format!("{resource}_{action}"),
+            format!("{resource}_{name}"),
             description.to_owned(),
             schema.as_object().expect("object schema").clone(),
         ),
-        resource: resource.into(),
-        action: action.into(),
+        action,
     }
 }
 
@@ -89,8 +103,41 @@ fn input_schema(action: &Value) -> Value {
         } else {
             item
         };
-        if let Some(summary) = arg["summary"].as_str() {
-            schema["description"] = json!(summary);
+        let mut description = arg["summary"].as_str().unwrap_or_default().to_owned();
+        match input["type"].as_str() {
+            Some("mount") => {
+                let syntax = input["syntax"].as_str().expect("mount syntax");
+                let target = input["target"].as_str().expect("mount target");
+                let source = input["bind_source"].as_str().expect("bind source");
+                description.push_str(&format!(
+                    " Format: {syntax}. Target: {target}. Bind source: {source}."
+                ));
+            }
+            Some("socket_binding") => {
+                let syntax = input["syntax"].as_str().expect("socket syntax");
+                let endpoints = input["endpoints"].as_str().expect("socket endpoints");
+                description.push_str(&format!(" Format: {syntax}. Endpoints: {endpoints}."));
+            }
+            Some("restart_policy") => {
+                let values = input["values"].as_array().expect("restart policies");
+                let values = values
+                    .iter()
+                    .map(|value| value.as_str().expect("restart policy"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let retry_count = input["retry_count"]
+                    .as_str()
+                    .expect("restart retry count type");
+                description.push_str(&format!(" Values: {values}. N is a {retry_count}."));
+            }
+            Some("IPv4 CIDR") => {
+                let constraints = input["constraints"].as_str().expect("subnet constraints");
+                description.push_str(&format!(" IPv4 CIDR constraints: {constraints}."));
+            }
+            _ => {}
+        }
+        if !description.is_empty() {
+            schema["description"] = json!(description);
         }
         if arg["required"] == true {
             required.push(name);

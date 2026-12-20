@@ -37,11 +37,11 @@ impl EngineOptions {
             let vmspawn = self
                 .vmspawn
                 .clone()
-                .unwrap_or_else(|| sibling("clankerd-vmspawn"));
+                .unwrap_or_else(|| artifact_path("clankerd-vmspawn"));
             let guest_management_environment_source = self
                 .guest_management_environment_source
                 .clone()
-                .unwrap_or_else(|| sibling("../linux-arm64/guest-management-environment"));
+                .unwrap_or_else(|| artifact_path("../linux-arm64/guest-management-environment"));
             let mut populator =
                 VmspawnPopulator::new(&vmspawn, &guest_management_environment_source);
             let mut vmm = VmspawnVmm::new(vmspawn, guest_management_environment_source);
@@ -60,8 +60,7 @@ impl EngineOptions {
     }
 }
 
-/// Resolve one artifact-relative executable path; no host or former-layout search.
-fn sibling(relative: &str) -> PathBuf {
+fn artifact_path(relative: &str) -> PathBuf {
     std::env::current_exe()
         .expect("current executable path")
         .parent()
