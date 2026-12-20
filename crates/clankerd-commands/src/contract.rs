@@ -183,8 +183,7 @@ pub enum VirtualNetworkCommand {
         mode: libclankerd::VirtualNetworkMode,
         /// Aligned RFC1918 IPv4 CIDR; omitted: allocate an unused /24.
         #[arg(long)]
-        #[serde(default)]
-        #[serde(deserialize_with = "crate::input::from_str_option")]
+        #[serde(default, deserialize_with = "crate::input::from_str_option")]
         subnet: Option<Ipv4Subnet>,
     },
     /// Inspect virtual networks as JSON.
@@ -212,8 +211,7 @@ pub enum VolumeCommand {
     Create {
         /// Volume disk size in bytes or integer K/M/G/T, optionally B/iB (powers of 1024); default 16G.
         #[arg(long, value_parser = parse::size)]
-        #[serde(default)]
-        #[serde(deserialize_with = "crate::input::size_option")]
+        #[serde(default, deserialize_with = "crate::input::size_option")]
         size: Option<u64>,
         /// Name of the new volume.
         name: String,
@@ -277,13 +275,11 @@ pub struct CreateArgs {
     pub host: HostArgs,
     /// Typed mount: type=bind|volume,source=SOURCE,target=/GUEST[,readonly][,semantics=simplified|complete]. Bind semantics default to simplified (caller ownership; chmod changes host permissions); complete preserves guest metadata.
     #[arg(long, value_parser = parse::typed_mount)]
-    #[serde(default)]
-    #[serde(deserialize_with = "crate::input::mounts")]
+    #[serde(default, deserialize_with = "crate::input::mounts")]
     pub mount: Vec<Mount>,
     /// Persist a host Unix socket binding: host=/HOST,guest=/GUEST.
     #[arg(long, value_parser = parse::socket)]
-    #[serde(default)]
-    #[serde(deserialize_with = "crate::input::sockets")]
+    #[serde(default, deserialize_with = "crate::input::sockets")]
     pub socket: Vec<SocketBinding>,
     pub image: String,
     /// Command and arguments.
@@ -311,18 +307,15 @@ pub struct HostArgs {
     pub cpus: Option<u32>,
     #[arg(short = 'm', long, value_parser = parse::size,
         help = format!("Bytes or integer K/M/G/T, optionally B/iB (powers of 1024); create default: {}MiB", DEFAULT_MEMORY / (1 << 20)))]
-    #[serde(default)]
-    #[serde(deserialize_with = "crate::input::size_option")]
+    #[serde(default, deserialize_with = "crate::input::size_option")]
     pub memory: Option<u64>,
     /// Machine restart policy: no, always, on-failure[:N], unless-stopped. Create default: no.
     #[arg(long)]
-    #[serde(default)]
-    #[serde(deserialize_with = "crate::input::from_str_option")]
+    #[serde(default, deserialize_with = "crate::input::from_str_option")]
     pub restart: Option<RestartPolicy>,
     /// Image pull policy: missing, always, never. Create default: missing.
     #[arg(long, value_parser = pull_parser())]
-    #[serde(default)]
-    #[serde(deserialize_with = "crate::input::from_str_option")]
+    #[serde(default, deserialize_with = "crate::input::from_str_option")]
     pub pull: Option<PullPolicy>,
 }
 
@@ -333,23 +326,19 @@ pub struct UpdateArgs {
     pub host: HostArgs,
     /// Add a typed mount: type=bind|volume,source=SOURCE,target=/GUEST[,readonly][,semantics=simplified|complete]. Bind semantics default to simplified; semantics and readonly are bind-only.
     #[arg(long, value_parser = parse::typed_mount)]
-    #[serde(default)]
-    #[serde(deserialize_with = "crate::input::mounts")]
+    #[serde(default, deserialize_with = "crate::input::mounts")]
     pub mount_add: Vec<Mount>,
     /// Ensure the mount at this absolute guest target is detached; absent targets succeed; data is retained.
     #[arg(long, value_parser = parse::guest_mount_target)]
-    #[serde(default)]
-    #[serde(deserialize_with = "crate::input::guest_mount_targets")]
+    #[serde(default, deserialize_with = "crate::input::guest_mount_targets")]
     pub mount_remove: Vec<PathBuf>,
     /// Add a persisted socket binding: host=/HOST,guest=/GUEST.
     #[arg(long, value_parser = parse::socket)]
-    #[serde(default)]
-    #[serde(deserialize_with = "crate::input::sockets")]
+    #[serde(default, deserialize_with = "crate::input::sockets")]
     pub socket_add: Vec<SocketBinding>,
     /// Ensure the socket binding at this absolute guest endpoint is absent; absent targets succeed.
     #[arg(long, value_parser = parse::guest_socket_path)]
-    #[serde(default)]
-    #[serde(deserialize_with = "crate::input::guest_socket_paths")]
+    #[serde(default, deserialize_with = "crate::input::guest_socket_paths")]
     pub socket_remove: Vec<PathBuf>,
     #[arg(required = true)]
     pub machines: Vec<String>,
@@ -660,7 +649,6 @@ fn request_definition() -> clap::Command {
             if !matches!(action.get_name(), "create" | "run") {
                 return action;
             }
-            // Keep the shorthand between the typed mount and socket options.
             action
                 .arg(
                     clap::Arg::new("volume")
@@ -671,9 +659,6 @@ fn request_definition() -> clap::Command {
                         .value_parser(parse::parse_mount)
                         .help("Mount SOURCE:/GUEST[:ro|rw]; bind semantics default to simplified. Use --mount for complete semantics; repeat to accumulate mounts."),
                 )
-                .mut_arg("socket", |arg| arg)
-                .mut_arg("image", |arg| arg)
-                .mut_arg("cmd", |arg| arg)
         })
     })
 }
@@ -742,10 +727,15 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
         }
     }
     command = command.next_display_order(Some(0));
-    let ids: Vec<_> = command
+    let mut ids: Vec<_> = command
         .get_arguments()
         .map(|a| a.get_id().clone())
         .collect();
+    if let Some(volume) = ids.iter().position(|id| id == "volume")
+        && let Some(socket) = ids.iter().position(|id| id == "socket")
+    {
+        ids[socket..=volume].rotate_right(1);
+    }
     for (order, id) in ids.into_iter().enumerate() {
         command = command.mut_arg(id, |arg| {
             let arg = if arg.get_help().is_none() {
@@ -836,7 +826,7 @@ fn validate_order(
                     "action options must precede operands",
                 ));
             }
-            if token.starts_with("--") {
+            let takes_next_value = if token.starts_with("--") {
                 let name = token.trim_start_matches('-').split('=').next().unwrap();
                 if let Some(arg) = current.get_arguments().find(|a| a.get_long() == Some(name)) {
                     if name == "output"
@@ -846,23 +836,26 @@ fn validate_order(
                     {
                         *json = true;
                     }
-                    if arg.get_action().takes_values() && !token.contains('=') {
-                        index += 1;
-                    }
+                    arg.get_action().takes_values() && !token.contains('=')
+                } else {
+                    false
                 }
             } else {
-                for (offset, short) in token[1..].char_indices() {
-                    if let Some(a) = current
-                        .get_arguments()
-                        .find(|a| a.get_short() == Some(short))
-                        && a.get_action().takes_values()
-                    {
-                        if offset + short.len_utf8() == token.len() - 1 {
-                            index += 1;
-                        }
-                        break;
-                    }
-                }
+                token[1..]
+                    .char_indices()
+                    .find(|&(_, short)| {
+                        current.get_arguments().any(|arg| {
+                            arg.get_short() == Some(short) && arg.get_action().takes_values()
+                        })
+                    })
+                    .is_some_and(|(offset, short)| offset + short.len_utf8() == token.len() - 1)
+            };
+            if takes_next_value
+                && args
+                    .get(index + 1)
+                    .is_some_and(|next| next == "-" || !next.to_string_lossy().starts_with('-'))
+            {
+                index += 1;
             }
         } else if !ended
             && !operands
@@ -923,16 +916,31 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
             "result": result_contract(c, resource, action),
             "commands": c.get_subcommands().filter(|c| c.get_name() != "help").map(|child| node(root, child, if matches!(c.get_name(), "machine" | "image" | "network" | "volume") { Some(c.get_name()) } else { resource })).collect::<Vec<_>>() })
     }
+    fn result_schema<T: schemars::JsonSchema>() -> schemars::Schema {
+        schemars::generate::SchemaSettings::default()
+            .for_serialize()
+            .into_generator()
+            .root_schema_for::<T>()
+    }
+
     json!({"version": 1, "command": node(command, command, None),
-        "aliases": command.get_subcommands().filter(|c| matches!(c.get_name(), "machine" | "image")).flat_map(|r| r.get_subcommands().filter(|a| a.get_name() != "help").map(move |a| json!({"shortcut":shortcut(r.get_name(),a.get_name()),"canonical":[r.get_name(),a.get_name()]}))).collect::<Vec<_>>(),
-        "grammar": {"global_options": "before resource or shortcut", "action_options": "before operands", "guest_tail": "after create/run IMAGE or exec MACHINE; literal argv, including --", "end_of_options": "-- before operands ends management option parsing"},
-        "precedence": ["CLI", "environment", "default"], "timestamps": "UTC milliseconds since Unix epoch; absent timestamps are null",
-        "exit_codes": {"success":0,"operation_or_partial_failure":1,"invalid_invocation":2,"process":"foreground run/exec return process exit status when available"},
-        "empty_operation_results":"[] on setup failure; image pull uses null when no image result exists",
-        "identifiers":{"machine":"full generated machine ID", "image":"OCI image digest", "network":"full generated virtual network ID", "volume":"volume name"},
-        "collections": {"env":"key-based library override", "mounts":"unique guest targets and named volume sources; multiple named volumes supported", "sockets":"unique guest endpoints", "update":"remove then add; omitted fields preserved; at least one change required", "removal":{"absent_target":"success", "duplicates":"idempotent", "eligibility":"existing stopped machine"}},
-        "eligibility": {"update":"stopped", "reimage":"stopped", "exec":"running"},
-        "schemas": {"machine": schemars::schema_for!(results::MachineRecord), "machine_summary": schemars::schema_for!(results::MachineSummaryRecord), "image": schemars::schema_for!(results::OciImageRecord), "network": schemars::schema_for!(results::VirtualNetworkRecord), "volume": schemars::schema_for!(results::VolumeRecord), "operation": schemars::schema_for!(results::Operation), "diagnostic": schemars::schema_for!(results::Diagnostic)}})
+    "aliases": command.get_subcommands().filter(|c| matches!(c.get_name(), "machine" | "image")).flat_map(|r| r.get_subcommands().filter(|a| a.get_name() != "help").map(move |a| json!({"shortcut":shortcut(r.get_name(),a.get_name()),"canonical":[r.get_name(),a.get_name()]}))).collect::<Vec<_>>(),
+    "grammar": {"global_options": "before resource or shortcut", "action_options": "before operands", "guest_tail": "after create/run IMAGE or exec MACHINE; literal argv, including --", "end_of_options": "-- before operands ends management option parsing"},
+    "precedence": ["CLI", "environment", "default"], "timestamps": "UTC milliseconds since Unix epoch; absent timestamps are null",
+    "exit_codes": {"success":0,"operation_or_partial_failure":1,"invalid_invocation":2,"process":"foreground run/exec return process exit status when available"},
+    "empty_operation_results":"[] on setup failure; image pull uses null when no image result exists",
+    "identifiers":{"machine":"full generated machine ID", "image":"OCI image digest", "network":"full generated virtual network ID", "volume":"volume name"},
+    "collections": {"env":"key-based library override", "mounts":"unique guest targets and named volume sources; multiple named volumes supported", "sockets":"unique guest endpoints", "update":"remove then add; omitted fields preserved; at least one change required", "removal":{"absent_target":"success", "duplicates":"idempotent", "eligibility":"existing stopped machine"}},
+    "eligibility": {"update":"stopped", "reimage":"stopped", "exec":"running"},
+    "schemas": {
+        "machine": result_schema::<results::MachineRecord>(),
+        "machine_summary": result_schema::<results::MachineSummaryRecord>(),
+        "image": result_schema::<results::OciImageRecord>(),
+        "network": result_schema::<results::VirtualNetworkRecord>(),
+        "volume": result_schema::<results::VolumeRecord>(),
+        "operation": result_schema::<results::Operation>(),
+        "diagnostic": result_schema::<results::Diagnostic>()
+    }})
 }
 
 fn string_values(arg: &clap::Arg) -> Option<Vec<String>> {
@@ -1004,7 +1012,6 @@ pub struct ExecArgs {
     pub machine: String,
     /// Command and arguments.
     #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
-    #[serde(default)]
     pub cmd: Vec<String>,
 }
 

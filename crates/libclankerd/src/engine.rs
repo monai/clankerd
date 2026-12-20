@@ -417,7 +417,6 @@ impl Engine {
         store.list()
     }
 
-    /// Removes a local image or cached reference and returns the image digest.
     pub fn remove_image(&self, reference: &str, force: bool) -> Result<String> {
         let store = self.image_store()?;
         let _lock = store.lock()?;

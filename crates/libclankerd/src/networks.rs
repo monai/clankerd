@@ -285,7 +285,6 @@ impl Engine {
     pub fn inspect_virtual_network(&self, reference: &str) -> Result<VirtualNetwork> {
         VirtualNetworkStore::lock(&self.inner.store)?.resolve(reference)
     }
-    /// Removes an unused virtual network and returns its full ID.
     pub fn remove_virtual_network(&self, reference: &str) -> Result<String> {
         let networks = VirtualNetworkStore::lock(&self.inner.store)?;
         let network = networks.resolve(reference)?;

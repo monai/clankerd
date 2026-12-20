@@ -259,6 +259,19 @@ fn lists_canonical_tools_and_returns_structured_results() {
             detached["structuredContent"]["state"], "started",
             "{detached}"
         );
+        let result = &detached["structuredContent"];
+        assert_eq!(result["target"], "detached", "{detached}");
+
+        let duplicate = call(
+            "machine_run",
+            json!({"image":"test","name":"detached","cmd":["/bin/sleep","30"],"detach":true}),
+        );
+        assert_eq!(duplicate["isError"], true, "{duplicate}");
+        let failure = &duplicate["structuredContent"];
+        assert_eq!(failure["target"], "detached", "{duplicate}");
+        assert_eq!(failure.get("id"), Some(&Value::Null), "{duplicate}");
+        assert_eq!(failure["error"]["kind"], "conflict", "{duplicate}");
+
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             let logs = call("machine_logs", json!({"machine":"detached"}));
@@ -276,6 +289,35 @@ fn lists_canonical_tools_and_returns_structured_results() {
             removed["structuredContent"]["result"][0]["success"], true,
             "{removed}"
         );
+        assert_eq!(
+            result["id"], removed["structuredContent"]["result"][0]["id"],
+            "{detached}"
+        );
+
+        let unnamed = call(
+            "machine_run",
+            json!({"image":"test","cmd":["/bin/sleep","30"],"detach":true}),
+        );
+        let result = &unnamed["structuredContent"];
+        assert_eq!(result["state"], "started", "{unnamed}");
+        assert_eq!(result.get("target"), Some(&Value::Null), "{unnamed}");
+        let removed = call(
+            "machine_rm",
+            json!({"machines":[result["id"]],"force":true}),
+        );
+        assert_eq!(
+            removed["structuredContent"]["result"][0]["success"], true,
+            "{removed}"
+        );
+
+        let failed = call(
+            "machine_run",
+            json!({"image":"test","network":"missing-network","cmd":["/bin/sleep","30"],"detach":true}),
+        );
+        assert_eq!(failed["isError"], true, "{failed}");
+        let failure = &failed["structuredContent"];
+        assert_eq!(failure.get("target"), Some(&Value::Null), "{failed}");
+        assert_eq!(failure.get("id"), Some(&Value::Null), "{failed}");
     }
     drop(input);
     assert!(child.wait().unwrap().success());

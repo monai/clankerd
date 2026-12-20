@@ -6,4 +6,4 @@ mod parse;
 pub mod results;
 
 pub use contract::*;
-pub use execute::{CommandResult, create, execute};
+pub use execute::{CommandResult, create, execute, run_detached};

@@ -1,5 +1,5 @@
-use crate::jobs::Output;
-use clankerd_commands::{RunArgs, create};
+use crate::{error_record, jobs::Output};
+use clankerd_commands::{RunArgs, create, run_detached};
 use libclankerd::{Engine, Error};
 use serde_json::{Map, Value, json};
 use std::time::Duration;
@@ -43,11 +43,17 @@ pub(crate) fn run(
             "timeout_seconds requires a foreground run",
         ));
     }
-    let machine = create(engine, args.create)?;
     if args.detach {
-        machine.start()?;
-        return Ok((json!({"id":machine.id(),"state":"started"}), false));
+        let target = args.create.name.clone();
+        return Ok(match run_detached(engine, args.create) {
+            Ok(id) => (json!({"target":target,"id":id,"state":"started"}), false),
+            Err(error) => (
+                json!({"target":target,"id":null,"error":error_record(&error)}),
+                true,
+            ),
+        });
     }
+    let machine = create(engine, args.create)?;
     let mut stdout = Output::default();
     let mut stderr = Output::default();
     let outcome = machine.start_and_capture(

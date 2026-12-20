@@ -131,6 +131,12 @@ pub fn create(engine: &Engine, a: CreateArgs) -> Result<MachineHandle, Error> {
     engine.create(a.name.as_deref(), config, host)
 }
 
+pub fn run_detached(engine: &Engine, args: CreateArgs) -> Result<String, Error> {
+    let machine = create(engine, args)?;
+    machine.start()?;
+    Ok(machine.id().to_owned())
+}
+
 pub fn execute(engine: &Engine, command: Command) -> Result<CommandResult, Error> {
     match command {
         Command::Machine(command) => machine(engine, *command),
@@ -155,10 +161,7 @@ fn machine(engine: &Engine, command: MachineCommand) -> Result<CommandResult, Er
     match command {
         MachineCommand::Run(args) if args.detach => {
             let target = args.create.name.clone();
-            let result = create(engine, args.create).and_then(|machine| {
-                machine.start()?;
-                Ok(machine.id().to_owned())
-            });
+            let result = run_detached(engine, args.create);
             Ok(CommandResult::Operations(vec![operation(
                 target.as_deref(),
                 result,

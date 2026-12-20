@@ -49,6 +49,7 @@ fn rejects_arguments_outside_the_shared_contract() {
         ("rm", json!({"machines": [], "force": false})),
         ("create", json!({"name": "missing-image", "cmd": ["true"]})),
         ("update", json!({"machines": ["sample"]})),
+        ("exec", json!({"machine": "sample"})),
         ("exec", json!({"machine": "sample", "cmd": []})),
         ("run", json!({"image": "example", "restart": "always"})),
     ] {
@@ -69,6 +70,18 @@ fn selects_json_diagnostics_in_action_option_scope() {
         (&["vmctl", "--output=json", "machine", "stop"][..], false),
         (&["vmctl", "machine", "--output=json", "stop"][..], false),
         (&["vmctl", "exec", "--output=json"][..], false),
+        (
+            &["vmctl", "create", "--name", "--output=json", "alpine"][..],
+            true,
+        ),
+        (
+            &["vmctl", "create", "-e", "--output=json", "alpine"][..],
+            true,
+        ),
+        (
+            &["vmctl", "create", "--name", "--", "--output=json"][..],
+            false,
+        ),
     ] {
         let Err(error) = clankerd_commands::parse_invocation(argv.iter().map(Into::into).collect())
         else {
