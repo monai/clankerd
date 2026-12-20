@@ -11,3 +11,13 @@ The five default triage roles; label strings equal the role names. See `docs/age
 ### Domain docs
 
 Single-context: root `CONTEXT.md` + `docs/adr/` (neither exists yet; created lazily). See `docs/agents/domain.md`.
+
+## Tests
+
+Keep a test only if it saves an agent time and tokens on a recurring task.
+
+- Before adding a test, name the manual steps it replaces. Skip it if an existing check already does the work.
+- Run the real command or public API and check the result a user would inspect. Cut assertions that repeat configuration, count internal calls, or verify a mock's own behavior.
+- If a task needs a specific host, provide one command to run there. Avoid simulating the host when the same manual checks would still be necessary.
+- Keep successful runs quiet. On failure, show what failed, what was expected, and what happened.
+- Delete redundant tests and the fixtures, flags, and wrappers that only supported them.

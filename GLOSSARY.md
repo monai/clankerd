@@ -14,6 +14,26 @@ Write *moon lantern* as `MoonLantern`, `moon_lantern`, or `moon-lantern`. Use `M
 
 ## Language
 
+### Resources and operations
+
+**Resource**:
+A machine, OCI image, virtual network or volume managed by Clankerd.
+
+**Resource identifier (ID)**:
+The canonical identity of a resource. Use the full generated ID for a machine or virtual network, the image digest for an OCI image and the volume name for a volume. The abbreviation ID is permitted.
+
+**Resource name**:
+A human-readable name assigned to a resource. A name can be reused after removal.
+
+**Resource reference**:
+An input that resolves to an existing resource. Depending on the resource, this can be a name, full ID, unique ID prefix or OCI image reference.
+
+**Operation**:
+An attempt to change one resource. A batch produces one operation per target.
+
+**Operation target**:
+The resource reference supplied by the caller or the name requested at creation. An unnamed creation has no target.
+
 ### Machines
 
 **Machine**:
@@ -82,10 +102,16 @@ The third-party binaries, libraries and supporting files required by the guest c
 
 ### Workload
 
+**Workload**:
+The main process inside a machine. The machine can remain running after the workload exits.
+
 **Workload environment**:
 The image-derived filesystem and execution context inside a **machine** where the developer runs tools and services.
 
 ### Storage
+
+**OCI image**:
+The source of a machine's initial filesystem and workload configuration.
 
 **Base disk**:
 The disk built from an OCI image and cached as the source for **root disks**.
