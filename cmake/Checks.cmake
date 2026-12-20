@@ -1,13 +1,12 @@
-if(NOT DEFINED CLANKERD_CHECK_SYSTEM)
-    set(CLANKERD_CHECK_SYSTEM "${CMAKE_HOST_SYSTEM_NAME}")
-endif()
 set(CLANKERD_COVERAGE_TOOLCHAIN nightly-2026-10-08 CACHE STRING "Rust branch coverage toolchain")
 set(check_env "CARGO_TARGET_DIR=${CLANKERD_CARGO_TARGET_DIR}")
-if(CLANKERD_CHECK_SYSTEM STREQUAL "Darwin")
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     list(APPEND check_env ${CLANKERD_HOST_ENV})
 endif()
-add_custom_target(test-build COMMAND "${Python3_EXECUTABLE}" -u -m unittest discover -v -s cmake/tests -p "test_*.py" WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
-if(CLANKERD_CHECK_SYSTEM STREQUAL "Darwin")
+add_custom_target(test-build
+    COMMAND "${Python3_EXECUTABLE}" -u -m unittest discover -q -s cmake/tests -p "test_*.py"
+    WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     add_custom_target(test-rust
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace --exclude clankerd-guestd --lib --bins
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p clankerd-proto --test spawn
@@ -19,7 +18,7 @@ if(CLANKERD_CHECK_SYSTEM STREQUAL "Darwin")
     add_custom_target(test-native
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}" "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p vmctl --test native_bind_semantics -- --ignored --test-threads=1
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
-elseif(CLANKERD_CHECK_SYSTEM STREQUAL "Linux")
+elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     set(linux_env ${check_env})
     if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND TARGET guest-management-environment)
         set(tools "${CLANKERD_WORK_DIR}/linux-test-tools")
@@ -41,7 +40,7 @@ else()
     endforeach()
 endif()
 add_custom_target(test DEPENDS test-build test-rust)
-if(CLANKERD_CHECK_SYSTEM MATCHES "^(Linux|Darwin)$")
+if(CMAKE_HOST_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
 find_program(CLANKERD_CLANG_FORMAT_EXECUTABLE NAMES clang-format)
 if(NOT CLANKERD_CLANG_FORMAT_EXECUTABLE)
     set(CLANKERD_CLANG_FORMAT_EXECUTABLE clang-format)
@@ -64,14 +63,14 @@ add_custom_target(lint
 else()
 add_custom_target(lint COMMAND "${CMAKE_COMMAND}" -E echo "Developer checks require Linux or macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 endif()
-if(CLANKERD_CHECK_SYSTEM STREQUAL "Linux")
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
 add_custom_target(coverage-setup COMMAND rustup toolchain install "${CLANKERD_COVERAGE_TOOLCHAIN}" --profile minimal --component llvm-tools-preview USES_TERMINAL VERBATIM)
 add_custom_target(coverage COMMAND "${CMAKE_COMMAND}" -E env ${linux_env} "RUST_COVERAGE_TOOLCHAIN=${CLANKERD_COVERAGE_TOOLCHAIN}" "${Python3_EXECUTABLE}" cmake/scripts/rust-coverage.py DEPENDS coverage-setup ${linux_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 else()
 add_custom_target(coverage-setup COMMAND "${CMAKE_COMMAND}" -E echo "Coverage requires Linux" COMMAND "${CMAKE_COMMAND}" -E false)
 add_custom_target(coverage COMMAND "${CMAKE_COMMAND}" -E echo "Coverage requires Linux" COMMAND "${CMAKE_COMMAND}" -E false)
 endif()
-if(CLANKERD_CHECK_SYSTEM STREQUAL "Darwin")
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     add_custom_target(verify-host-lifecycle
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}"
             "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p vmctl --test native_verification -- lifecycle_preserves_machine_after_workload_exit_and_disk_across_boots --exact --ignored --nocapture --test-threads=1

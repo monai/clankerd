@@ -29,6 +29,7 @@ class BinaryExtraction(unittest.TestCase):
             link.type = tarfile.SYMTYPE
             link.linkname = '/usr/sbin/example'
             install = tarfile.TarInfo('.post-install')
+            install.mode = 0o755
             marker = root / 'executed'
             result = self.extract(root, [(program, b'fixture program'), (link, b''),
                 (install, f'#!/bin/sh\ntouch {marker}\n'.encode())])
