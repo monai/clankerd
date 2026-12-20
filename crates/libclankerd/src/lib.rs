@@ -66,7 +66,7 @@ pub use engine::{Engine, EngineConfig, ROOT_DISK};
 pub use error::{Error, ErrorKind, Result};
 pub use events::{EventAction, Events, MachineEvent};
 pub use exec::{
-    Exec, ExecConfig, ExecOutput, ExecState, ExecStatus, ExecStdin, ExecStreams,
+    Exec, ExecCapture, ExecConfig, ExecOutput, ExecState, ExecStatus, ExecStdin, ExecStreams,
     INHERIT_WORKING_DIR,
 };
 pub use image_config::ImageConfig;

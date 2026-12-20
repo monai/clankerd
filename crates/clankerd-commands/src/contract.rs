@@ -1,5 +1,5 @@
 //! Authoritative CLI requests and command metadata. Parsing and help share these definitions.
-use crate::parse;
+use crate::{parse, results};
 use clap::{Args, Parser, Subcommand};
 use libclankerd::{
     DEFAULT_CPUS, DEFAULT_MEMORY, Ipv4Subnet, Mount, PullPolicy, RestartPolicy, SocketBinding,
@@ -9,6 +9,14 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(name = "vmctl", version, about = "Run Linux machines from OCI images")]
 pub struct Cli {
+    #[command(flatten)]
+    pub engine: EngineOptions,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Args, Default)]
+pub struct EngineOptions {
     /// Machine configuration and state directory.
     #[arg(long, env = "CLANKERD_STATE_DIR", value_name = "DIR")]
     pub state_dir: Option<PathBuf>,
@@ -44,8 +52,6 @@ pub struct Cli {
         value_name = "DIR"
     )]
     pub guest_management_environment_source: Option<PathBuf>,
-    #[command(subcommand)]
-    pub command: Command,
 }
 
 #[derive(Subcommand)]
@@ -347,9 +353,17 @@ impl UpdateArgs {
     }
 }
 
-pub fn invocation() -> (Cli, results::Output) {
-    use clap::FromArgMatches;
-    let mut args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+pub enum Invocation {
+    Describe,
+    Execute(Box<Cli>, results::Output),
+}
+
+pub struct InvocationError {
+    pub error: clap::Error,
+    pub json: bool,
+}
+
+pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation, InvocationError> {
     let root = definition();
     let mut i = 1;
     while i < args.len() {
@@ -385,21 +399,17 @@ pub fn invocation() -> (Cli, results::Output) {
     let mut definition = definition();
     definition.build();
     if args.len() == 2 && args[1] == "--describe-contract" {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&metadata(&definition)).unwrap()
-        );
-        std::process::exit(0);
+        return Ok(Invocation::Describe);
     }
     let mut json = false;
-    if let Some(index) =
-        validate_order(&definition, &args, &mut json).unwrap_or_else(|e| invocation_error(e, json))
+    if let Some(index) = validate_order(&definition, &args, &mut json)
+        .map_err(|error| InvocationError { error, json })?
     {
         args.insert(index, "--".into());
     }
     let matches = definition
         .try_get_matches_from(args)
-        .unwrap_or_else(|e| invocation_error(e, json));
+        .map_err(|error| InvocationError { error, json })?;
     let mut leaf = &matches;
     while let Some((_, child)) = leaf.subcommand() {
         leaf = child;
@@ -415,7 +425,27 @@ pub fn invocation() -> (Cli, results::Output) {
         None => results::Output::Default,
         Some(format) => unreachable!("unexpected output format: {format}"),
     };
-    let mut cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| invocation_error(e, json));
+    let cli = typed_invocation(&matches, leaf).map_err(|error| InvocationError { error, json })?;
+    if output == results::Output::Json
+        && matches!(&cli.command, Command::Machine(command) if matches!(command.as_ref(), MachineCommand::Run(a) if !a.detach))
+    {
+        return Err(InvocationError {
+            error: clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                "--output json requires detached run (--detach)",
+            ),
+            json,
+        });
+    }
+    Ok(Invocation::Execute(Box::new(cli), output))
+}
+
+fn typed_invocation(
+    matches: &clap::ArgMatches,
+    leaf: &clap::ArgMatches,
+) -> Result<Cli, clap::Error> {
+    use clap::FromArgMatches;
+    let mut cli = Cli::from_arg_matches(matches)?;
     if let Command::Machine(command) = &mut cli.command
         && let MachineCommand::Create(create) | MachineCommand::Run(RunArgs { create, .. }) =
             command.as_mut()
@@ -442,42 +472,111 @@ pub fn invocation() -> (Cli, results::Output) {
         && a.socket_add.is_empty()
         && a.socket_remove.is_empty()
     {
-        invocation_error(
-            clap::Error::raw(
-                clap::error::ErrorKind::MissingRequiredArgument,
-                "update requires at least one configuration change",
-            ),
-            json,
-        );
+        return Err(clap::Error::raw(
+            clap::error::ErrorKind::MissingRequiredArgument,
+            "update requires at least one configuration change",
+        ));
     }
     if let Command::Machine(command) = &cli.command
         && let MachineCommand::Run(a) = command.as_ref()
         && !a.detach
         && matches!(a.create.host.restart, Some(policy) if policy != RestartPolicy::No)
     {
-        invocation_error(
-            clap::Error::raw(
-                clap::error::ErrorKind::ArgumentConflict,
-                "--restart other than no requires detached run (--detach)",
-            ),
-            json,
-        );
+        return Err(clap::Error::raw(
+            clap::error::ErrorKind::ArgumentConflict,
+            "--restart other than no requires detached run (--detach)",
+        ));
     }
-    if output == results::Output::Json
-        && matches!(&cli.command, Command::Machine(command) if matches!(command.as_ref(), MachineCommand::Run(a) if !a.detach))
-    {
-        invocation_error(
-            clap::Error::raw(
-                clap::error::ErrorKind::ArgumentConflict,
-                "--output json requires detached run (--detach)",
-            ),
-            json,
-        );
-    }
-    (cli, output)
+    Ok(cli)
 }
 
-pub mod results;
+pub fn parse_command(
+    resource: &str,
+    action: &str,
+    arguments: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Command, String> {
+    use clap::CommandFactory;
+    use serde_json::Value;
+
+    let mut root = Cli::command();
+    root.build();
+    let leaf = root
+        .find_subcommand(resource)
+        .and_then(|resource| resource.find_subcommand(action))
+        .ok_or_else(|| format!("unknown command {resource} {action}"))?;
+    let fields: Vec<_> = leaf
+        .get_arguments()
+        .filter(|arg| arg.get_id() != "help")
+        .collect();
+    for name in arguments.keys() {
+        if !fields.iter().any(|arg| arg.get_id() == name.as_str()) {
+            return Err(format!("unknown argument {name}"));
+        }
+    }
+
+    let mut flags = Vec::new();
+    let mut operands = Vec::new();
+    for field in fields {
+        let name = field.get_id().as_str();
+        let Some(value) = arguments.get(name) else {
+            if field.is_required_set() {
+                return Err(format!("missing required argument {name}"));
+            }
+            continue;
+        };
+        let invalid = || format!("invalid value for {name}");
+        let option = field
+            .get_long()
+            .map(|long| format!("--{long}"))
+            .or_else(|| field.get_short().map(|short| format!("-{short}")));
+        if matches!(field.get_action(), clap::ArgAction::SetTrue) {
+            if value.as_bool().ok_or_else(invalid)? {
+                flags.push(option.expect("boolean option"));
+            }
+            continue;
+        }
+        let values = if matches!(field.get_action(), clap::ArgAction::Append) {
+            value.as_array().ok_or_else(invalid)?.as_slice()
+        } else {
+            std::slice::from_ref(value)
+        };
+        if field.is_required_set() && values.is_empty() {
+            return Err(invalid());
+        }
+        let input = input_contract(field);
+        for value in values {
+            let value = match value {
+                Value::String(value) if input["type"] != "integer" => value.clone(),
+                Value::Number(value)
+                    if value.is_u64()
+                        && matches!(input["type"].as_str(), Some("integer" | "size")) =>
+                {
+                    value.to_string()
+                }
+                _ => return Err(invalid()),
+            };
+            match &option {
+                Some(option) => flags.push(format!("{option}={value}")),
+                None => operands.push(value),
+            }
+        }
+    }
+    let argv = ["vmctl".to_owned(), resource.to_owned(), action.to_owned()]
+        .into_iter()
+        .chain(flags)
+        .chain((!operands.is_empty()).then(|| "--".to_owned()))
+        .chain(operands);
+    let matches = root
+        .try_get_matches_from(argv)
+        .map_err(|error| error.to_string())?;
+    let leaf = matches
+        .subcommand_matches(resource)
+        .and_then(|resource| resource.subcommand_matches(action))
+        .ok_or_else(|| format!("unknown command {resource} {action}"))?;
+    typed_invocation(&matches, leaf)
+        .map(|cli| cli.command)
+        .map_err(|error| error.to_string())
+}
 
 fn definition() -> clap::Command {
     use clap::CommandFactory;
@@ -671,6 +770,12 @@ fn validate_order(
     Ok(None)
 }
 
+pub fn describe_contract() -> serde_json::Value {
+    let mut command = definition();
+    command.build();
+    metadata(&command)
+}
+
 fn metadata(command: &clap::Command) -> serde_json::Value {
     use serde_json::json;
     fn node(root: &clap::Command, c: &clap::Command, resource: Option<&str>) -> serde_json::Value {
@@ -717,7 +822,7 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
         "schemas": {"machine": schemars::schema_for!(results::MachineRecord), "machine_summary": schemars::schema_for!(results::MachineSummaryRecord), "image": schemars::schema_for!(results::ImageRecord), "network": schemars::schema_for!(results::VirtualNetworkRecord), "volume": schemars::schema_for!(results::VolumeRecord), "operation": schemars::schema_for!(results::Operation), "diagnostic": schemars::schema_for!(results::Diagnostic)}})
 }
 
-fn binary_size(bytes: u64) -> String {
+pub(crate) fn binary_size(bytes: u64) -> String {
     for (shift, unit) in [(40, "T"), (30, "G"), (20, "M"), (10, "K")] {
         if bytes >= 1 << shift {
             return format!("{:.1}{unit}", bytes as f64 / (1u64 << shift) as f64);
@@ -749,22 +854,6 @@ pub struct ExecArgs {
     pub cmd: Vec<String>,
 }
 
-fn invocation_error(error: clap::Error, json: bool) -> ! {
-    if !json || !error.use_stderr() {
-        error.exit();
-    }
-    eprintln!(
-        "{}",
-        serde_json::to_string(&results::Diagnostic {
-            origin: "invocation",
-            target: None,
-            kind: "invalid_invocation".into(),
-            message: error.to_string()
-        })
-        .unwrap()
-    );
-    std::process::exit(2)
-}
 fn pull_parser() -> impl clap::builder::TypedValueParser<Value = PullPolicy> {
     use clap::builder::TypedValueParser;
     clap::builder::PossibleValuesParser::new(["missing", "always", "never"])

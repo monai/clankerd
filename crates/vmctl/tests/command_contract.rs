@@ -685,3 +685,21 @@ fn repeated_environment_entries_use_the_last_value_for_each_key_in_the_guest() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(out.stdout, b"last retained");
 }
+
+#[test]
+fn state_dir_scopes_runtime_and_image_cache() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_vmctl"))
+        .arg("--state-dir")
+        .arg(&state)
+        .args(["image", "ls", "--output", "json"])
+        .env_remove("CLANKERD_RUNTIME_DIR")
+        .env_remove("CLANKERD_CACHE_DIR")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    assert_eq!(output.stdout, b"[]\n");
+    assert!(state.join("runtime").is_dir());
+    assert!(state.join("cache").is_dir());
+}

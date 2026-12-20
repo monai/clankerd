@@ -405,115 +405,17 @@ pub enum Output {
     Table,
     Json,
 }
-impl Output {
-    pub fn json(&self, value: &impl Serialize) {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(value).expect("serialize CLI result")
-        );
-    }
-    pub fn diagnostic(&self, target: Option<&str>, error: &Error) {
-        let record = diagnostic(target, error);
-        if *self == Self::Json {
-            eprintln!("{}", serde_json::to_string(&record).unwrap());
-        } else {
-            eprintln!(
-                "Error: {}{}",
-                target.map(|t| format!("{t}: ")).unwrap_or_default(),
-                error
-            );
+impl Diagnostic {
+    pub fn operation(target: Option<&str>, error: &Error) -> Self {
+        Self {
+            origin: "operation",
+            target: target.map(str::to_owned),
+            kind: format!("{:?}", error.kind()),
+            message: error.to_string(),
         }
     }
-    pub fn batch(&self, names: &[String], mut f: impl FnMut(&str) -> Result<String, Error>) -> u8 {
-        let mut results = Vec::new();
-        let mut code = 0;
-        for target in names {
-            let (id, error) = match f(target) {
-                Ok(id) => {
-                    if *self == Self::Default {
-                        println!("{id}");
-                    }
-                    (Some(id), None)
-                }
-                Err(e) => {
-                    self.diagnostic(Some(target), &e);
-                    code = 1;
-                    (None, Some(diagnostic(Some(target), &e)))
-                }
-            };
-            results.push(Operation {
-                target: target.clone(),
-                success: error.is_none(),
-                id,
-                error,
-            });
-        }
-        if *self == Self::Json {
-            self.json(&results);
-        }
-        code
-    }
-    pub fn inspect<T: Serialize>(
-        &self,
-        names: &[String],
-        mut f: impl FnMut(&str) -> Result<T, Error>,
-    ) -> u8 {
-        let mut records = Vec::new();
-        let mut code = 0;
-        for name in names {
-            match f(name) {
-                Ok(r) => records.push(r),
-                Err(e) => {
-                    self.diagnostic(Some(name), &e);
-                    code = 1;
-                }
-            }
-        }
-        self.json(&records);
-        code
-    }
-    pub fn table<T: Serialize + TableRecord>(&self, records: &[T]) {
-        if *self == Self::Json {
-            self.json(&records);
-        } else {
-            Self::table_rows(T::COLUMNS, records.iter().map(TableRecord::cells));
-        }
-    }
+}
 
-    pub fn table_rows(columns: &[&str], rows: impl Iterator<Item = Vec<String>>) {
-        let rows: Vec<_> = rows.collect();
-        let widths: Vec<usize> = columns
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                rows.iter()
-                    .map(|r| r[i].len())
-                    .max()
-                    .unwrap_or(0)
-                    .max(c.len())
-                    + 2
-            })
-            .collect();
-        for row in std::iter::once(columns.iter().map(|s| s.to_string()).collect()).chain(rows) {
-            for (i, cell) in row.iter().enumerate() {
-                if i + 1 == row.len() {
-                    print!("{cell}");
-                } else {
-                    print!("{cell:<width$}", width = widths[i]);
-                }
-            }
-            println!();
-        }
-    }
-}
-fn diagnostic(target: Option<&str>, e: &Error) -> Diagnostic {
-    Diagnostic {
-        origin: "operation",
-        target: target.map(str::to_owned),
-        kind: format!("{:?}", e.kind()),
-        message: e.to_string(),
-    }
-}
 pub trait TableRecord {
     const COLUMNS: &'static [&'static str];
     fn cells(&self) -> Vec<String>;

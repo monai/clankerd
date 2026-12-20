@@ -503,6 +503,15 @@ impl MachineHandle {
 
     /// Registers a command to run inside the running machine (Docker's exec create).
     pub fn exec_create(&self, config: ExecConfig) -> Result<Exec> {
+        self.create_exec(config, None)
+    }
+
+    /// Registers a command with an absolute guest RPC deadline.
+    pub fn exec_create_before(&self, config: ExecConfig, deadline: Instant) -> Result<Exec> {
+        self.create_exec(config, Some(deadline))
+    }
+
+    fn create_exec(&self, config: ExecConfig, deadline: Option<Instant>) -> Result<Exec> {
         let (record, state) = self.inner.store.load(&self.id)?;
         if state.status != MachineStatus::Running {
             return Err(Error::conflict(format!(
@@ -510,7 +519,7 @@ impl MachineHandle {
                 record.name
             )));
         }
-        Exec::create(self.inner.socket_path(&self.id), config)
+        Exec::create(self.inner.socket_path(&self.id), config, deadline)
     }
 
     /// Attaches to the machine's main process, like `docker attach`: its

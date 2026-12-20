@@ -5,13 +5,13 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-pub(super) struct DeadlineStream {
+pub(crate) struct DeadlineStream {
     stream: UnixStream,
     deadline: Instant,
 }
 
 impl DeadlineStream {
-    pub(super) fn connect(path: &Path, deadline: Instant) -> io::Result<Self> {
+    pub(crate) fn connect(path: &Path, deadline: Instant) -> io::Result<Self> {
         let address = SockAddr::unix(path)?;
         let socket = Socket::new(Domain::UNIX, Type::STREAM, None)?;
         socket.set_nonblocking(true)?;

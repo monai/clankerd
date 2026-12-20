@@ -1,0 +1,186 @@
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+
+#[test]
+fn lists_canonical_tools_and_returns_structured_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"));
+    command.arg("--state-dir").arg(dir.path());
+    #[cfg(target_os = "linux")]
+    command
+        .arg("--dev-guestd")
+        .arg(test_support::build_binary("clankerd-guestd"));
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    fn send(input: &mut impl Write, msg: Value) {
+        writeln!(input, "{msg}").unwrap();
+    }
+    fn receive(output: &mut impl BufRead) -> Value {
+        let mut line = String::new();
+        assert_ne!(output.read_line(&mut line).unwrap(), 0);
+        serde_json::from_str(&line).unwrap()
+    }
+    send(
+        &mut input,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"tests","version":"1"}
+        }}),
+    );
+    assert_eq!(
+        receive(&mut output)["result"]["serverInfo"]["name"],
+        "clankerd-mcp"
+    );
+    send(
+        &mut input,
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+    );
+    send(
+        &mut input,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    );
+    let list = receive(&mut output);
+    let tools = list["result"]["tools"].as_array().unwrap();
+    let names = tools
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        names,
+        [
+            "image_ls",
+            "image_pull",
+            "image_rm",
+            "machine_create",
+            "machine_exec",
+            "machine_exec_result",
+            "machine_inspect",
+            "machine_kill",
+            "machine_logs",
+            "machine_ls",
+            "machine_reimage",
+            "machine_rm",
+            "machine_run",
+            "machine_start",
+            "machine_stop",
+            "machine_update",
+            "network_create",
+            "network_inspect",
+            "network_ls",
+            "network_rm",
+            "volume_create",
+            "volume_inspect",
+            "volume_ls",
+            "volume_rm",
+        ]
+        .into_iter()
+        .collect()
+    );
+    for tool in tools {
+        assert!(!tool["description"].as_str().unwrap().is_empty());
+        let schema = &tool["inputSchema"];
+        if tool["name"] == "machine_ls" {
+            assert_eq!(schema["properties"]["all"]["type"], "boolean");
+        }
+        if tool["name"] == "machine_inspect" {
+            assert_eq!(schema["properties"]["machines"]["type"], "array");
+            assert_eq!(schema["properties"]["machines"]["items"]["type"], "string");
+        }
+        assert_eq!(schema["additionalProperties"], false);
+        for disallowed in ["output", "state_dir", "interactive", "tty"] {
+            assert!(schema["properties"].get(disallowed).is_none());
+        }
+    }
+    send(
+        &mut input,
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+            "name":"machine_ls","arguments":{"all":true}
+        }}),
+    );
+    assert_eq!(
+        receive(&mut output)["result"]["structuredContent"]["result"],
+        json!([])
+    );
+    send(
+        &mut input,
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
+            "name":"machine_ls","arguments":{"all":"true"}
+        }}),
+    );
+    let invalid = receive(&mut output);
+    assert_eq!(invalid["result"]["isError"], true);
+    assert_eq!(
+        invalid["result"]["structuredContent"]["error"]["kind"],
+        "invalid_parameter"
+    );
+    #[cfg(target_os = "linux")]
+    {
+        let mut call = |name, args| {
+            send(
+                &mut input,
+                json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{
+                    "name":name,"arguments":args
+                }}),
+            );
+            receive(&mut output)["result"].clone()
+        };
+        let completed = call(
+            "machine_run",
+            json!({
+                "image":"test","name":"foreground","cmd":["/bin/sh","-c","printf output; printf error >&2; exit 7"]
+            }),
+        );
+        let result = &completed["structuredContent"];
+        assert_eq!(completed["isError"], true, "{completed}");
+        assert_eq!(result["exit_code"], 7, "{completed}");
+        assert_eq!(result["stdout"]["text"], "output");
+        assert_eq!(result["stderr"]["text"], "error");
+
+        let timed = call(
+            "machine_run",
+            json!({
+                "image":"test","name":"timeout","cmd":["/bin/sleep","30"],"timeout_seconds":1
+            }),
+        );
+        assert_eq!(timed["structuredContent"]["state"], "timed_out", "{timed}");
+        assert_eq!(
+            call("machine_ls", json!({"all":true}))["structuredContent"]["result"],
+            json!([])
+        );
+
+        let detached = call(
+            "machine_run",
+            json!({
+                "image":"test","name":"detached","cmd":["/bin/sh","-c","echo from-guest; exec sleep 30"],"detach":true
+            }),
+        );
+        assert_eq!(
+            detached["structuredContent"]["state"], "started",
+            "{detached}"
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let logs = call("machine_logs", json!({"machine":"detached"}));
+            if logs["structuredContent"]["output"]["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("from-guest"))
+            {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "{logs}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let removed = call("machine_rm", json!({"machines":["detached"],"force":true}));
+        assert_eq!(
+            removed["structuredContent"]["result"][0]["success"], true,
+            "{removed}"
+        );
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}

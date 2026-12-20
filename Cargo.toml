@@ -13,6 +13,7 @@ publish = false
 test-support = { path = "crates/test-support" }
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
 libclankerd = { path = "crates/libclankerd" }
+clankerd-commands = { path = "crates/clankerd-commands" }
 clankerd-proto = { path = "crates/clankerd-proto" }
 libkrun-sys = { path = "crates/libkrun-sys" }
 

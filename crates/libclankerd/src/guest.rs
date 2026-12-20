@@ -3,7 +3,7 @@
 use std::io::{BufReader, Read, Write};
 
 mod deadline;
-use deadline::DeadlineStream;
+pub(crate) use deadline::DeadlineStream;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Instant;
@@ -142,6 +142,21 @@ pub(crate) fn upgrade(
     params: &impl Serialize,
 ) -> Result<BufReader<UnixStream>> {
     Ok(send(socket, method, params, true)?.1)
+}
+
+pub(crate) fn upgrade_before(
+    socket: &Path,
+    method: &str,
+    params: &impl Serialize,
+    deadline: Instant,
+) -> Result<BufReader<DeadlineStream>> {
+    Ok(exchange(
+        DeadlineStream::connect(socket, deadline)?,
+        method,
+        params,
+        true,
+    )?
+    .1)
 }
 
 fn send(

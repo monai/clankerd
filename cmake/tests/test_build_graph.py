@@ -172,7 +172,7 @@ if os.environ.get('BLOCK_CARGO'):
  time.sleep(30)
 out=Path(os.environ['CARGO_TARGET_DIR'])/args[args.index('--target')+1]/'release'
 out.mkdir(parents=True,exist_ok=True)
-for name in (['clankerd-guestd'] if kind=='guest' else ['vmctl','clankerd-vmspawn','clankerd-network']):
+for name in (['clankerd-guestd'] if kind=='guest' else ['vmctl','clankerd-mcp','clankerd-vmspawn','clankerd-network']):
  if kind=='guest':
   data=b'compiled guest'+os.environ.get('GUEST_PAYLOAD','').encode()
  else:
@@ -286,11 +286,13 @@ include(cmake/Artifact.cmake)
         self.run_build()
         self.assertEqual(installed.stat().st_mode & 0o777, 0o600)
 
-    def test_host_artifact_contains_only_the_three_executables(self):
-        self.run_build()
+    def test_host_artifact_contains_the_signed_executables(self):
+        signing_log = self.root / 'signing.log'
+        self.run_build(env=dict(self.env, GRAPH_SIGN_LOG=str(signing_log)))
         host = self.root / 'build/artifact/darwin-arm64'
         self.assertEqual({path.name for path in host.iterdir()},
-                         {'vmctl', 'clankerd-vmspawn', 'clankerd-network'})
+                         {'vmctl', 'clankerd-mcp', 'clankerd-vmspawn', 'clankerd-network'})
+        self.assertIn('io.clankerd.clankerd-mcp', signing_log.read_text())
 
     def test_subsecond_cargo_update_is_installed_and_warm_build_does_not_sign(self):
         import time

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use libclankerd::{Engine, Error, ExecConfig, ExecStatus, ExecStreams, INHERIT_WORKING_DIR};
 
-use crate::contract::ExecArgs;
+use clankerd_commands::ExecArgs;
 
 pub fn run(engine: &Engine, args: ExecArgs) -> Result<u8, Error> {
     let stdin_is_tty = is_tty(libc::STDIN_FILENO);

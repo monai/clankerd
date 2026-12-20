@@ -1,7 +1,7 @@
 # clankerd
 
-A Rust library and CLI for running Linux virtual machines from OCI container
-images on Apple Silicon Macs. It uses libkrun and the stock libkrunfw kernel.
+A Rust library, CLI and MCP server for running Linux virtual machines from OCI
+container images on Apple Silicon Macs. It uses libkrun and the stock libkrunfw kernel.
 Each machine gets its own Linux kernel, root disk and guest init
 process. You can run commands, share Mac directories, attach persistent volumes
 and connect machines through virtual networks.
@@ -135,6 +135,47 @@ Machine and image actions also have shortcuts such as `vmctl create`,
 For scripts, `"$vmctl" machine ls --output json` returns structured output;
 `"$vmctl" --describe-contract` exports command metadata and result schemas.
 
+## Run the MCP server
+
+`clankerd-mcp` is part of the signed Mac bundle. Configure your MCP client to
+launch it over stdio with a dedicated state directory. Use a short absolute
+path because macOS limits Unix socket path lengths.
+
+```sh
+/absolute/path/to/build/artifact/darwin-arm64/clankerd-mcp --state-dir /tmp/clankerd-team
+```
+
+With `--state-dir`, machine state, runtime sockets and the image cache live
+under that directory. To manage the same machines from the CLI, point
+`vmctl` at the same state directory with no runtime or cache overrides.
+
+```sh
+"$vmctl" --state-dir /tmp/clankerd-team machine ls --all
+```
+
+For a remote Mac, use `ssh` as the client's executable and pass the server
+command as its arguments. The SSH session must leave stdio available for MCP
+JSON-RPC and run without a terminal.
+
+```sh
+ssh -T mac-host /absolute/path/to/build/artifact/darwin-arm64/clankerd-mcp --state-dir /tmp/clankerd-team
+```
+
+Give access only to clients you trust with the Mac account running the server.
+Clients can mount host paths accessible to that account and expose guest services
+on host ports. The state directory scopes machine resources and provides no
+host filesystem or network access controls.
+
+Use `tools/list` to discover command schemas. A detached `machine_run` starts
+a machine for later commands. `machine_exec` takes a command array and captures
+stdout, stderr and the exit status. Set `wait_seconds` to zero for a job ID
+immediately. A command that exceeds the wait window also returns a job ID.
+Pass it to `machine_exec_result` to poll or pass `cancel: true` to request
+cancellation. Use each stream's `next_offset` as its next input offset to
+receive only new retained bytes. The response includes a truncation flag.
+Use `timeout_seconds` to bound guest execution. Job IDs belong to the running
+server process and completed results expire.
+
 ## How it works
 
 ```mermaid
@@ -183,7 +224,9 @@ All Rust components live under `crates/`:
 
 | Path | Responsibility |
 | --- | --- |
-| `crates/vmctl/` | CLI parsing, output and calls to the library |
+| `crates/vmctl/` | CLI output and interactive command handling |
+| `crates/clankerd-commands/` | Shared command definitions and execution |
+| `crates/clankerd-mcp/` | MCP stdio tools, structured results and exec jobs |
 | `crates/libclankerd/` | Public `Engine` and `MachineHandle` APIs; lifecycle, images, disks, volumes, networks and exec |
 | `crates/clankerd-vmspawn/` | Per-machine host process; boots libkrun, relays guest traffic and owns forwarding |
 | `crates/clankerd-guestd/` | Linux PID 1; boot setup, workloads, exec sessions and shutdown |
@@ -229,5 +272,15 @@ macOS-only paths; unprivileged runs also omit mounted-filesystem tests.
 On a Mac, build the signed bundle and run `test-native` for bind semantics or
 `verify-host-lifecycle` for lifecycle assertions through CMake. See the
 [verification skill](.agents/skills/verify-clankerd/SKILL.md) for prerequisites and evidence.
+With the network helper running on the Mac, exercise the bundled MCP server
+with a fresh state directory, a real VM, an exec job and machine cleanup.
+
+```sh
+python3 cmake/scripts/smoke-mcp.py build/artifact/darwin-arm64/clankerd-mcp
+```
+
+The smoke test pulls `debian:trixie` by default. Pass `--image` to use another
+ARM64 image containing `/bin/sh` and `/bin/sleep`.
+
 For workloads that need Docker or Compose, see
 [the DinD image instructions](images/dind/README.md).

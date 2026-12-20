@@ -65,6 +65,13 @@ impl EngineConfig {
         }
     }
 
+    pub fn scoped(state_dir: impl Into<PathBuf>) -> Self {
+        let state_dir = state_dir.into();
+        let mut config = Self::new(&state_dir, state_dir.join("runtime"));
+        config.cache_dir = Some(state_dir.join("cache"));
+        config
+    }
+
     /// Per-user default image cache location (`~/Library/Caches/clankerd` on macOS).
     pub fn default_cache_dir() -> PathBuf {
         let home = std::env::var_os("HOME")

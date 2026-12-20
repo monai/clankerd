@@ -1,4 +1,4 @@
-foreach(program vmctl clankerd-vmspawn clankerd-network)
+foreach(program vmctl clankerd-mcp clankerd-vmspawn clankerd-network)
     set(path "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${program}")
     if(NOT EXISTS "${path}")
         message(FATAL_ERROR "Missing host executable: ${path}")

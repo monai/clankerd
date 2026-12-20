@@ -9,6 +9,7 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use clankerd_proto::frame::{self, Frame};
 use clankerd_proto::guest::{
@@ -53,7 +54,11 @@ pub struct Exec {
 }
 
 impl Exec {
-    pub(crate) fn create(socket: PathBuf, config: ExecConfig) -> Result<Exec> {
+    pub(crate) fn create(
+        socket: PathBuf,
+        config: ExecConfig,
+        deadline: Option<Instant>,
+    ) -> Result<Exec> {
         if config.cmd.is_empty() {
             return Err(Error::invalid_parameter("exec needs a command"));
         }
@@ -71,7 +76,7 @@ impl Exec {
             }),
         };
         let created: ExecCreated =
-            serde_json::from_value(guest::call(&socket, METHOD_EXEC_CREATE, &spec, None)?)?;
+            serde_json::from_value(guest::call(&socket, METHOD_EXEC_CREATE, &spec, deadline)?)?;
         Ok(Exec {
             socket,
             id: created.id,
@@ -95,6 +100,24 @@ impl Exec {
         ExecStreams::open(reader, self.attach_stdin)
     }
 
+    /// Starts a non-interactive exec and reads its frames directly with a deadline.
+    pub fn start_capture(&self, deadline: Instant) -> Result<ExecCapture> {
+        if self.attach_stdin {
+            return Err(Error::invalid_parameter(
+                "capture requires unattached stdin",
+            ));
+        }
+        let reader = guest::upgrade_before(
+            &self.socket,
+            METHOD_EXEC_START,
+            &ExecRef {
+                id: self.id.clone(),
+            },
+            deadline,
+        )?;
+        Ok(ExecCapture { reader })
+    }
+
     /// Sets the terminal size of a tty exec (TIOCSWINSZ in the guest).
     pub fn resize(&self, rows: u16, cols: u16) -> Result<()> {
         let p = ResizeParams {
@@ -107,11 +130,20 @@ impl Exec {
 
     /// Sends `signal` (a Linux signal number) to the exec's process group.
     pub fn kill(&self, signal: i32) -> Result<()> {
+        self.signal(signal, None)
+    }
+
+    /// Sends a signal with an absolute guest RPC deadline.
+    pub fn kill_before(&self, signal: i32, deadline: Instant) -> Result<()> {
+        self.signal(signal, Some(deadline))
+    }
+
+    fn signal(&self, signal: i32, deadline: Option<Instant>) -> Result<()> {
         let p = SignalParams {
             id: self.id.clone(),
             signal,
         };
-        guest::call(&self.socket, METHOD_EXEC_KILL, &p, None).map(drop)
+        guest::call(&self.socket, METHOD_EXEC_KILL, &p, deadline).map(drop)
     }
 
     pub fn inspect(&self) -> Result<ExecState> {
@@ -124,6 +156,40 @@ impl Exec {
             None,
         )?;
         Ok(serde_json::from_value(v)?)
+    }
+}
+
+/// Direct framed output for a non-interactive exec.
+pub struct ExecCapture {
+    reader: BufReader<guest::DeadlineStream>,
+}
+
+impl ExecCapture {
+    /// Delivers output as it arrives. Returns `None` if the deadline elapsed.
+    /// The caller can still signal the process before dropping a timed-out capture.
+    pub fn read(
+        &mut self,
+        mut stdout: impl FnMut(&[u8]),
+        mut stderr: impl FnMut(&[u8]),
+    ) -> Result<Option<ExecStatus>> {
+        loop {
+            let frame = match frame::read_frame(&mut self.reader) {
+                Ok(Some(frame)) => frame,
+                Ok(None) => {
+                    return Err(Error::unavailable(
+                        "lost the guest before the exec finished",
+                    ));
+                }
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+            match frame.channel {
+                frame::CHANNEL_STDOUT => stdout(&frame.payload),
+                frame::CHANNEL_STDERR => stderr(&frame.payload),
+                frame::CHANNEL_STATUS => return Ok(Some(serde_json::from_slice(&frame.payload)?)),
+                _ => {}
+            }
+        }
     }
 }
 
