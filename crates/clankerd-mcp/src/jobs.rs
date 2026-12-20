@@ -19,11 +19,11 @@ const SIGNAL_BUDGET: Duration = Duration::from_secs(1);
 pub fn exec_schema(mut base: Value) -> Value {
     base["properties"]["wait_seconds"] = json!({
         "type":"integer", "minimum":0, "maximum":MAX_TIMEOUT, "default":DEFAULT_WAIT,
-        "description":"Seconds to wait for an immediate result. Zero returns a job ID."
+        "description":"Wait this many seconds before returning a job ID. Use 0 to return one immediately."
     });
     base["properties"]["timeout_seconds"] = json!({
         "type":"integer", "minimum":1, "maximum":MAX_TIMEOUT, "default":DEFAULT_TIMEOUT,
-        "description":"Total seconds allowed for the guest command."
+        "description":"Stop the guest command after this many seconds."
     });
     base
 }
@@ -37,9 +37,9 @@ pub fn result_schema() -> Value {
             "stderr_offset":{"type":"integer","minimum":0,"default":0},
             "wait_seconds":{
                 "type":"integer","minimum":0,"maximum":MAX_TIMEOUT,"default":0,
-                "description":"Seconds to wait for new output or completion."
+                "description":"Wait up to this many seconds for output or completion. Use 0 to poll."
             },
-            "cancel":{"type":"boolean","default":false,"description":"Stop the guest process group."}
+            "cancel":{"type":"boolean","default":false,"description":"Request cancellation of the guest process group."}
         }
     })
 }

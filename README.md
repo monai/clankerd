@@ -138,8 +138,10 @@ For scripts, `"$vmctl" machine ls --output json` returns structured output;
 ## Run the MCP server
 
 `clankerd-mcp` is part of the signed Mac bundle. Configure your MCP client to
-launch it over stdio with a dedicated state directory. Use a short absolute
-path because macOS limits Unix socket path lengths.
+launch it over stdio. By default, it manages the same machines as `vmctl`.
+To use a separate workspace, set `CLANKERD_STATE_DIR` or pass `--state-dir`
+to override it. Use a short absolute path because macOS limits Unix socket
+path lengths.
 
 ```sh
 /absolute/path/to/build/artifact/darwin-arm64/clankerd-mcp --state-dir /tmp/clankerd-team
@@ -276,15 +278,27 @@ macOS-only paths; unprivileged runs also omit mounted-filesystem tests.
 On a Mac, build the signed bundle and run `test-native` for bind semantics or
 `verify-host-lifecycle` for lifecycle assertions through CMake. See the
 [verification skill](.agents/skills/verify-clankerd/SKILL.md) for prerequisites and evidence.
+
+## Test MCP on a Mac
+
 With the network helper running on the Mac, exercise the bundled MCP server
 with a fresh state directory, a real VM, an exec job and machine cleanup.
 
 ```sh
-python3 cmake/scripts/smoke-mcp.py build/artifact/darwin-arm64/clankerd-mcp
+mise exec -- cmake --build --preset homebrew --target verify-host-mcp
 ```
 
-The smoke test pulls `debian:trixie` by default. Pass `--image` to use another
+For host-only networking, use the `verify-host-mcp-host-only` target if
+`192.168.231.0/24` is free. To select a different subnet, configure the
+preset with `-DCLANKERD_MCP_HOST_ONLY_SUBNET=<unused-CIDR>`.
+
+The smoke test pulls `debian:trixie` by default. To use a different image,
+run the script directly with `--image` and the reference of an
 ARM64 image containing `/bin/sh` and `/bin/sleep`.
+
+```sh
+python3 cmake/scripts/smoke-mcp.py build/artifact/darwin-arm64/clankerd-mcp --image debian:trixie
+```
 
 For workloads that need Docker or Compose, see
 [the DinD image instructions](images/dind/README.md).

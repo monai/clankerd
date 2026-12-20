@@ -36,7 +36,7 @@ pub(crate) fn catalogue() -> Vec<Tool> {
             };
             match (name, action_name) {
                 ("machine", "run") => {
-                    description = "Run a machine and return bounded output, or leave it running in detached mode.".into();
+                    description = "Run a workload and remove the machine when it exits. Set detach to true to keep the machine running.".into();
                     schema["properties"]["timeout_seconds"] = crate::run::timeout_schema();
                 }
                 ("machine", "inspect") => {
@@ -51,7 +51,7 @@ pub(crate) fn catalogue() -> Vec<Tool> {
         "machine",
         "exec_result",
         Action::ExecResult,
-        "Read status and output from an exec job, or cancel it.",
+        "Read output, check status, or cancel a job using the job_id from machine_exec.",
         crate::jobs::result_schema(),
     ));
     tools

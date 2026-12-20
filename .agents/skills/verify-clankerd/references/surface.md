@@ -1,6 +1,10 @@
-# Product surface and verification selection
+# Choose verification checks
 
-The authoritative CLI request and metadata definitions are in `crates/clankerd-commands/src/contract.rs`. User instructions are in `README.md` and `images/dind/README.md`. Library callers use `Engine` and `Machine` in `crates/libclankerd/src/engine.rs` and `machine.rs`. Protocol and direct Linux guest tests prove those boundaries, not the native hypervisor.
+Check `crates/clankerd-commands/src/contract.rs` for the commands shared by
+`vmctl` and MCP. For the library API, see `Engine` in
+`crates/libclankerd/src/engine.rs` and `MachineHandle` in
+`crates/libclankerd/src/machine.rs`. Linux tests run guestd locally.
+Use a Mac to verify VM boot.
 
 ## Groups
 
@@ -10,7 +14,7 @@ These are the draft coverage boundaries. Execution coverage belongs to the lifec
 | --- | --- | --- |
 | Local checks | Linux, regular development | CLI grammar and results, protocol, library logic, local guest process behavior, Python build contracts, formatting and Clippy. |
 | Coverage | Linux, extended | Instrumented workspace behavior. Root-only filesystem, native and opt-in registry paths remain separate. |
-| Lifecycle | macOS, ordinary VM journey | Create saves stopped state. Start runs image command once per boot. Foreground run returns its exit status while VM remains running. Detached run returns. Workload exit ends exec sessions and blocks new exec requests. Inspect reports workload status and exit code separately. Stop preserves disk and configuration. Start reruns command. Kill ends machine. Removal retains named volumes. |
+| Lifecycle | macOS, ordinary VM journey | Create saves stopped state. Start runs image command once per boot. Foreground run removes the machine and returns the workload exit code. Detached run returns. Workload exit ends exec sessions and blocks new exec requests. Inspect reports workload status and exit code separately. Stop preserves disk and configuration. Start reruns command. Kill ends machine. Removal retains named volumes. |
 | Lifecycle, execution coverage | macOS, ordinary VM journey | Image defaults and explicit entrypoint, argv, environment, user and workdir. Separate stdout/stderr, stdin, exit status, interactive PTY. Logs expose console output. Management works independently of workload filesystem. |
 | Storage | macOS, ordinary VM journey | Bind reads/writes and read-only enforcement. Simplified and complete permission semantics. Named-volume data survives restart, machine replacement and reimage. Stopped update adds/removes mounts and sockets while retaining data and omitted configuration. |
 | Networking | macOS, ordinary multi-VM journey | Resource creation/inspection/removal. Shared Internet, host-only host/peer access, same-network peer connectivity. Persisted single membership changes only while stopped. Assigned network removal is rejected. Host TCP/UDP and Unix socket access follow documented library bindings. |
@@ -21,12 +25,15 @@ These are the draft coverage boundaries. Execution coverage belongs to the lifec
 
 For CLI/output changes select local checks plus the host group using the changed command. For guestd/protocol changes select local checks and lifecycle. For rootdisk/image changes select local checks and lifecycle/storage. For vmspawn or networking helper changes select lifecycle/networking and recovery when persistence or reconnection changes. For packaging changes select distribution. These selections may overlap.
 
-## CLI affordances
+For MCP changes, run the [Mac MCP checks](../../../../README.md#test-mcp-on-a-mac).
+Record which network mode passed. A host-only run does not test shared networking.
+
+## CLI commands
 
 | Resource | Actions |
 | --- | --- |
 | `machine` | `run`, `create`, `start`, `update`, `reimage`, `stop`, `kill`, `ls`, `inspect`, `logs`, `exec`, `rm` |
-| `image` | `pull`, `ls` |
+| `image` | `pull`, `ls`, `rm` |
 | `network` | `create`, `ls`, `inspect`, `rm` |
 | `volume` | `create`, `ls`, `inspect`, `rm` |
 
@@ -50,4 +57,4 @@ Capture stderr separately from stdout. Exit 0 means success, 1 means operation o
 
 ## Unclear promises
 
-Host sleep/wake, external IPv6 availability, registry authentication and exact recovery timing need an explicit documented contract and environment before becoming unconditional assertions. The presence of a script for a past failure does not define that contract. Public library forwarding may exceed CLI affordances; use library-level tests for that surface instead of inventing CLI flags.
+Host sleep/wake, external IPv6 availability, registry authentication and exact recovery timing need an explicit documented contract and environment before becoming unconditional assertions. The presence of a script for a past failure does not define that contract. Test forwarding options that lack CLI flags through the library.

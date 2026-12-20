@@ -44,14 +44,16 @@ set(CLANKERD_CARGO_EXECUTABLE "{cargo}")
 set(CLANKERD_CLANG_FORMAT_EXECUTABLE "{formatter}")
 set(CLANKERD_ARTIFACT_DIR "{self.root}/selected bundle")
 set(Python3_EXECUTABLE "{sys.executable}")
-add_custom_target(build COMMAND "${{CMAKE_COMMAND}}" -E make_directory "${{CLANKERD_ARTIFACT_DIR}}")
+add_custom_target(build
+    COMMAND "${{CMAKE_COMMAND}}" -E make_directory "${{CLANKERD_ARTIFACT_DIR}}/darwin-arm64"
+    COMMAND "${{CMAKE_COMMAND}}" -E touch "${{CLANKERD_ARTIFACT_DIR}}/darwin-arm64/clankerd-mcp")
 include("{ROOT}/cmake/Checks.cmake")
 '''
         (self.root / 'CMakeLists.txt').write_text(self.project)
 
-    def run_target(self, target, system):
+    def run_target(self, target, system, *cache_args):
         configured = subprocess.run(['cmake', '-S', str(self.root), '-B', str(self.root / 'configured'),
-            '-G', 'Ninja', f'-DCLANKERD_CHECK_SYSTEM={system}'], env=self.env,
+            '-G', 'Ninja', f'-DCLANKERD_CHECK_SYSTEM={system}', *cache_args], env=self.env,
             text=True, capture_output=True)
         self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
         return subprocess.run(['cmake', '--build', str(self.root / 'configured'), '--target', target],
@@ -111,6 +113,39 @@ include("{ROOT}/cmake/Checks.cmake")
         self.env['FAIL_FORMAT'] = '1'
         result = self.run_target('lint', 'Linux')
         self.assertNotEqual(result.returncode, 0)
+
+    def test_verify_host_mcp_builds_and_smokes_the_selected_bundle(self):
+        script = self.root / 'cmake' / 'scripts' / 'smoke-mcp.py'
+        script.parent.mkdir(parents=True)
+        script.write_text('''from pathlib import Path
+import json
+import sys
+
+binary, *options = sys.argv[1:]
+if not Path(binary).is_file():
+    sys.exit('MCP binary was not built')
+print(json.dumps([binary, *options]))
+''')
+        bundle = self.root / 'selected bundle'
+        binary = bundle / 'darwin-arm64' / 'clankerd-mcp'
+        for target in ['verify-host-mcp', 'verify-host-mcp-host-only']:
+            for system in ['Linux', 'FreeBSD']:
+                with self.subTest(target=target, system=system):
+                    result = self.run_target(target, system)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('requires Apple Silicon macOS', result.stdout)
+                    self.assertFalse(bundle.exists())
+        for target, cache_args, options in [
+            ('verify-host-mcp', [], []),
+            ('verify-host-mcp-host-only', [], ['--host-only-subnet', '192.168.231.0/24']),
+            ('verify-host-mcp-host-only', ['-DCLANKERD_MCP_HOST_ONLY_SUBNET=10.10.5.0/24'],
+             ['--host-only-subnet', '10.10.5.0/24']),
+        ]:
+            with self.subTest(target=target, cache_args=cache_args):
+                result = self.run_target(target, 'Darwin', *cache_args)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(json.dumps([str(binary), *options]), result.stdout.splitlines())
+                binary.unlink()
 
     def test_format_c_requests_in_place_formatting_without_running_cargo(self):
         result = self.run_target('format-c', 'Darwin')

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise the bundled MCP server using a fresh state directory and a real VM."""
+"""Boot a VM through MCP, run a guest command, and remove the VM."""
 import argparse
+from ipaddress import IPv4Network
 import itertools
 import json
 from pathlib import Path
@@ -20,7 +21,7 @@ def require(condition, value):
         raise RuntimeError(value)
 
 
-def smoke(server, state, image):
+def smoke(server, state, image, host_only_subnet=None):
     process = subprocess.Popen(
         [str(server.resolve()), "--state-dir", str(state)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8",
@@ -59,18 +60,51 @@ def smoke(server, state, image):
         require(info["serverInfo"]["name"] == "clankerd-mcp", info)
         send({"method": "notifications/initialized"})
         tools = {tool["name"] for tool in request("tools/list", {})["tools"]}
-        require(
-            {"machine_run", "machine_exec", "machine_exec_result", "machine_ls", "machine_rm"}
-            <= tools,
-            tools,
-        )
+        required_tools = {
+            "machine_run", "machine_exec", "machine_exec_result", "machine_ls", "machine_rm",
+        }
+        if host_only_subnet is not None:
+            required_tools.update({
+                "machine_inspect", "network_create", "network_inspect", "network_ls", "network_rm",
+            })
+        require(required_tools <= tools, tools)
 
+        network_name = "smoke-host-only"
+        run_args = {
+            "image": image, "name": "smoke", "detach": True,
+            "cmd": ["/bin/sleep", "600"],
+        }
         try:
-            started = call("machine_run", {
-                "image": image, "name": "smoke", "detach": True,
-                "cmd": ["/bin/sleep", "600"],
-            }, timeout_seconds=300)
+            if host_only_subnet is not None:
+                subnet = {
+                    "address": str(host_only_subnet.network_address),
+                    "prefix_len": host_only_subnet.prefixlen,
+                }
+                created = call("network_create", {
+                    "name": network_name, "mode": "host-only", "subnet": str(host_only_subnet),
+                })
+                require(created["result"][0]["success"], created)
+                inspection = call("network_inspect", {"names": [network_name]})
+                network, = inspection["result"]
+                require(
+                    network["name"] == network_name and network["mode"] == "host-only"
+                    and network["subnet"] == subnet and network["ipv6_prefix"] is None,
+                    inspection,
+                )
+                run_args["network"] = network_name
+
+            started = call("machine_run", run_args, timeout_seconds=300)
             require(started["state"] == "started", started)
+            if host_only_subnet is not None:
+                inspection = call("machine_inspect", {"machines": ["smoke"]})
+                machine, = inspection["result"]
+                config = machine["host_config"]
+                require(
+                    config["virtual_network"] == network_name
+                    and config["network_attachment_mode"] == "host-only"
+                    and config["subnet"] == subnet and config["ipv6_prefix"] is None,
+                    inspection,
+                )
             result = call("machine_exec", {
                 "machine": "smoke", "cmd": ["/bin/sh", "-c", "printf smoke-ok"],
                 "wait_seconds": 0, "timeout_seconds": 30,
@@ -92,6 +126,16 @@ def smoke(server, state, image):
                 require(removed["result"][0]["success"], removed)
             remaining = call("machine_ls", {"all": True})
             require(not remaining["result"], remaining)
+            if host_only_subnet is not None:
+                networks = call("network_ls", {})["result"]
+                if any(network["name"] == network_name for network in networks):
+                    removed = call("network_rm", {"names": [network_name]})
+                    require(removed["result"][0]["success"], removed)
+                remaining = call("network_ls", {})
+                require(
+                    not any(network["name"] == network_name for network in remaining["result"]),
+                    remaining,
+                )
     finally:
         try:
             process.stdin.close()
@@ -107,13 +151,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server", type=Path, help="path to bundled clankerd-mcp")
     parser.add_argument("--image", default="debian:trixie")
+    parser.add_argument(
+        "--host-only-subnet", type=IPv4Network, help="unused subnet for a named host-only network",
+    )
     args = parser.parse_args()
     signal.signal(signal.SIGALRM, timeout)
     state = Path(tempfile.mkdtemp(prefix="clkmcp-", dir="/tmp"))
     try:
-        smoke(args.server, state, args.image)
+        smoke(args.server, state, args.image, args.host_only_subnet)
     except BaseException:
-        print(f"Smoke failed. State directory retained at {state}.", flush=True)
+        print(f"MCP test failed. Inspect the saved state in {state}.", flush=True)
         raise
     shutil.rmtree(state)
     print("MCP smoke passed")

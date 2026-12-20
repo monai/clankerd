@@ -17,9 +17,8 @@ pub struct Cli {
 
 #[derive(Args, Default)]
 pub struct EngineOptions {
-    /// Machine configuration and state directory.
-    #[arg(long, env = "CLANKERD_STATE_DIR", value_name = "DIR")]
-    pub state_dir: Option<PathBuf>,
+    #[command(flatten)]
+    pub common: CommonEngineOptions,
     /// Runtime socket directory.
     #[arg(long, env = "CLANKERD_RUNTIME_DIR", value_name = "DIR")]
     pub runtime_dir: Option<PathBuf>,
@@ -30,14 +29,6 @@ pub struct EngineOptions {
     /// Image cache directory.
     #[arg(long, env = "CLANKERD_CACHE_DIR", value_name = "DIR")]
     pub cache_dir: Option<PathBuf>,
-    /// Use plain HTTP for this registry. Repeatable.
-    #[arg(
-        long = "insecure-registry",
-        env = "CLANKERD_INSECURE_REGISTRIES",
-        value_name = "HOST:PORT",
-        value_delimiter = ','
-    )]
-    pub insecure_registries: Vec<String>,
     /// Boot the machine's `boot/` directory as the guest root instead of an
     /// image's root disk.
     #[arg(long, env = "CLANKERD_BOOT_DIR_ROOT", hide = true)]
@@ -52,6 +43,21 @@ pub struct EngineOptions {
         value_name = "DIR"
     )]
     pub guest_management_environment_source: Option<PathBuf>,
+}
+
+#[derive(Args, Default)]
+pub struct CommonEngineOptions {
+    /// Use this directory for machine state instead of the user default.
+    #[arg(long, env = "CLANKERD_STATE_DIR", value_name = "DIR")]
+    pub state_dir: Option<PathBuf>,
+    /// Use plain HTTP for this registry. Repeat for each registry.
+    #[arg(
+        long = "insecure-registry",
+        env = "CLANKERD_INSECURE_REGISTRIES",
+        value_name = "HOST:PORT",
+        value_delimiter = ','
+    )]
+    pub insecure_registries: Vec<String>,
 }
 
 #[derive(Subcommand)]

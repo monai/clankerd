@@ -12,6 +12,74 @@ fn receive(output: &mut impl BufRead) -> Value {
 }
 
 #[test]
+fn state_directory_uses_per_user_defaults_then_environment_then_flag() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let data = dir.path().join("data");
+    let runtime = dir.path().join("run");
+    let cache = dir.path().join("cache");
+    let env_state = dir.path().join("env-state");
+    let flag_state = dir.path().join("flag-state");
+
+    let start = |env_state: Option<&std::path::Path>, flag_state: Option<&std::path::Path>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"));
+        command
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", &data)
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .env("XDG_CACHE_HOME", &cache)
+            .env_remove("CLANKERD_STATE_DIR");
+        if let Some(state) = env_state {
+            command.env("CLANKERD_STATE_DIR", state);
+        }
+        if let Some(state) = flag_state {
+            command.arg("--state-dir").arg(state);
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        send(
+            &mut input,
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"tests","version":"1"}
+            }}),
+        );
+        assert_eq!(
+            receive(&mut output)["result"]["serverInfo"]["name"],
+            "clankerd-mcp"
+        );
+        drop(input);
+        assert!(child.wait().unwrap().success());
+    };
+
+    start(None, None);
+    let (default_state, default_cache) = if cfg!(target_os = "macos") {
+        (
+            home.join("Library/Application Support/clankerd"),
+            home.join("Library/Caches/clankerd"),
+        )
+    } else {
+        (data.join("clankerd"), cache.join("clankerd"))
+    };
+    assert!(default_state.is_dir());
+    assert!(default_cache.is_dir());
+    assert!(runtime.join("clankerd").is_dir());
+
+    start(Some(&env_state), Some(&flag_state));
+    assert!(flag_state.join("runtime").is_dir());
+    assert!(flag_state.join("cache").is_dir());
+    assert!(!env_state.exists());
+
+    start(Some(&env_state), None);
+    assert!(env_state.join("runtime").is_dir());
+    assert!(env_state.join("cache").is_dir());
+}
+
+#[test]
 fn lists_canonical_tools_and_returns_structured_results() {
     let dir = tempfile::tempdir().unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"));

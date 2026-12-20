@@ -3,7 +3,8 @@ mod run;
 mod tools;
 
 use clankerd_commands::{
-    Command, CommandResult, EngineOptions, MachineCommand, execute, parse_command,
+    Command, CommandResult, CommonEngineOptions, EngineOptions, MachineCommand, execute,
+    parse_command,
 };
 use clap::Parser;
 use libclankerd::{Engine, Error, ErrorKind};
@@ -14,26 +15,17 @@ use rmcp::model::{
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData, ServerHandler, ServiceExt};
 use serde_json::{Value, json};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 #[derive(Parser)]
-#[command(version, about = "Serve clankerd tools over MCP stdio")]
+#[command(version, about = "Run the clankerd MCP server over stdio")]
 struct Options {
-    /// Dedicated machine state directory, including its runtime and image cache.
-    #[arg(long)]
-    state_dir: PathBuf,
-    /// Use the cacheless local guestd backend for Linux tests.
+    #[command(flatten)]
+    common: CommonEngineOptions,
+    /// Run guestd locally without an image cache for Linux tests.
     #[cfg(target_os = "linux")]
     #[arg(long, hide = true)]
-    dev_guestd: Option<PathBuf>,
-    /// Serve plain HTTP for the specified image registry. Repeatable.
-    #[arg(
-        long = "insecure-registry",
-        env = "CLANKERD_INSECURE_REGISTRIES",
-        value_delimiter = ','
-    )]
-    insecure_registries: Vec<String>,
+    dev_guestd: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone)]
@@ -155,9 +147,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dev_guestd = None;
     let dev_local = dev_guestd.is_some();
     let mut config = EngineOptions {
-        state_dir: Some(options.state_dir),
+        common: options.common,
         dev_guestd,
-        insecure_registries: options.insecure_registries,
         ..EngineOptions::default()
     }
     .config(true);

@@ -76,6 +76,16 @@ if(CLANKERD_CHECK_SYSTEM STREQUAL "Darwin")
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}"
             "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p vmctl --test native_verification -- lifecycle_preserves_machine_after_workload_exit_and_disk_across_boots --exact --ignored --nocapture --test-threads=1
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+    add_custom_target(verify-host-mcp
+        COMMAND "${Python3_EXECUTABLE}" cmake/scripts/smoke-mcp.py "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/clankerd-mcp"
+        DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+    set(CLANKERD_MCP_HOST_ONLY_SUBNET "192.168.231.0/24" CACHE STRING "Unused IPv4 subnet for the host-only MCP test")
+    add_custom_target(verify-host-mcp-host-only
+        COMMAND "${Python3_EXECUTABLE}" cmake/scripts/smoke-mcp.py "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/clankerd-mcp"
+            --host-only-subnet "${CLANKERD_MCP_HOST_ONLY_SUBNET}"
+        DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 else()
     add_custom_target(verify-host-lifecycle COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
+    add_custom_target(verify-host-mcp COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
+    add_custom_target(verify-host-mcp-host-only COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 endif()
