@@ -1,4 +1,3 @@
-//! Public result records; persistence records are mapped into these explicitly.
 use libclankerd::{
     BindSemantics, Error, ImageInfo, MachineInfo, MachineSummary, Mount, VirtualNetwork, VolumeInfo,
 };

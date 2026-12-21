@@ -1,5 +1,3 @@
-//! `vmctl exec [-it]`: run a command in a running machine.
-
 use std::io::{self, Read, Write};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,9 +37,6 @@ pub fn run(engine: &Engine, args: ExecArgs) -> Result<u8, Error> {
     Ok(status.exit_code as u8)
 }
 
-/// Connects the terminal (or stdio) to `streams` until the process ends:
-/// raw mode and resize forwarding for a tty, stdin forwarding, output copying.
-/// Shared by `exec` and `run -it`.
 pub fn drive(
     mut streams: ExecStreams,
     tty: bool,
@@ -75,8 +70,6 @@ fn empty_output() -> libclankerd::ExecOutput {
     libclankerd::ExecOutput::empty()
 }
 
-/// Copies until EOF, flushing each chunk (terminals must not wait for a newline).
-/// Write errors (a closed pipe) are ignored so the stream is still drained.
 fn copy(from: &mut impl Read, to: &mut impl Write) {
     let mut buf = [0u8; 16 * 1024];
     let mut writable = true;
@@ -113,7 +106,6 @@ extern "C" fn on_winch(_: libc::c_int) {
     WINCH.store(true, Ordering::Relaxed);
 }
 
-/// Forwards SIGWINCH as exec resizes.
 fn watch_resizes(resize: impl Fn(u16, u16) + Send + 'static) {
     unsafe { libc::signal(libc::SIGWINCH, on_winch as *const () as libc::sighandler_t) };
     std::thread::spawn(move || {
@@ -130,8 +122,6 @@ fn watch_resizes(resize: impl Fn(u16, u16) + Send + 'static) {
 
 static SAVED: OnceLock<libc::termios> = OnceLock::new();
 
-/// Puts the controlling terminal in raw mode; restores it on drop and when
-/// vmctl is terminated by SIGTERM, SIGHUP or SIGQUIT.
 pub(crate) struct RawMode;
 
 impl RawMode {

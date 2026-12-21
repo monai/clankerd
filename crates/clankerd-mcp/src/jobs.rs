@@ -19,7 +19,7 @@ const SIGNAL_BUDGET: Duration = Duration::from_secs(1);
 pub fn exec_schema(mut base: Value) -> Value {
     base["properties"]["wait_seconds"] = json!({
         "type":"integer", "minimum":0, "maximum":MAX_TIMEOUT, "default":DEFAULT_WAIT,
-        "description":"Wait this many seconds before returning a job ID. Use 0 to return one immediately."
+        "description":"Wait up to this many seconds for completion. If a job ID is returned, pass it to machine_exec_result. Use 0 to return a job ID immediately."
     });
     base["properties"]["timeout_seconds"] = json!({
         "type":"integer", "minimum":1, "maximum":MAX_TIMEOUT, "default":DEFAULT_TIMEOUT,

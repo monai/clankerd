@@ -1,4 +1,3 @@
-//! Value normalization shared by command definitions.
 use libclankerd::{BindSemantics, Mount, SocketBinding};
 use std::path::{Component, PathBuf};
 

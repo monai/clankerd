@@ -23,7 +23,10 @@ pub(crate) fn catalogue() -> Vec<Tool> {
         for action in children(resource) {
             let action_name = action["name"].as_str().expect("action name");
             let mut schema = input_schema(action);
-            let mut description = action["summary"].as_str().unwrap_or("").to_owned();
+            let description = action["summary"].as_str().unwrap_or("");
+            if (name, action_name) == ("machine", "run") {
+                schema["properties"]["timeout_seconds"] = crate::run::timeout_schema();
+            }
             let kind = match (name, action_name) {
                 ("machine", "exec") => {
                     schema = crate::jobs::exec_schema(schema);
@@ -34,17 +37,7 @@ pub(crate) fn catalogue() -> Vec<Tool> {
                     action: action.into(),
                 },
             };
-            match (name, action_name) {
-                ("machine", "run") => {
-                    description = "Run a workload and remove the machine when it exits. Set detach to true to keep the machine running.".into();
-                    schema["properties"]["timeout_seconds"] = crate::run::timeout_schema();
-                }
-                ("machine", "inspect") => {
-                    description = "Inspect machine configuration and state.".into();
-                }
-                _ => {}
-            }
-            tools.push(tool(name, action_name, kind, &description, schema));
+            tools.push(tool(name, action_name, kind, description, schema));
         }
     }
     tools.push(tool(
@@ -106,6 +99,9 @@ fn input_schema(action: &Value) -> Value {
             item
         };
         let mut description = arg["summary"].as_str().unwrap_or_default().to_owned();
+        if !description.is_empty() && !description.ends_with('.') {
+            description.push('.');
+        }
         match input["type"].as_str() {
             Some("mount") => {
                 let syntax = input["syntax"].as_str().expect("mount syntax");
@@ -113,13 +109,32 @@ fn input_schema(action: &Value) -> Value {
                 let source = input["bind_source"].as_str().expect("bind source");
                 let readonly = input["readonly"].as_str().expect("readonly scope");
                 description.push_str(&format!(
-                    " Format: {syntax}. Target: {target}. Bind source: {source}. Read-only: {readonly}."
+                    " Use {syntax}. The target must be an {target}. {source}. {readonly}."
                 ));
+                let semantics = &input["semantics"];
+                if name == "volume" {
+                    description.push_str(
+                        " Shorthand uses simplified bind semantics. Use mount for complete semantics.",
+                    );
+                } else {
+                    let default = semantics["default"]
+                        .as_str()
+                        .expect("default bind semantics");
+                    let simplified = semantics["simplified"]
+                        .as_str()
+                        .expect("simplified bind semantics");
+                    let complete = semantics["complete"]
+                        .as_str()
+                        .expect("complete bind semantics");
+                    description.push_str(&format!(
+                        " The semantics option is bind-only and defaults to {default}. {simplified}. {complete}."
+                    ));
+                }
             }
             Some("socket_binding") => {
                 let syntax = input["syntax"].as_str().expect("socket syntax");
                 let endpoints = input["endpoints"].as_str().expect("socket endpoints");
-                description.push_str(&format!(" Format: {syntax}. Endpoints: {endpoints}."));
+                description.push_str(&format!(" Use {syntax} with {endpoints}."));
             }
             Some("restart_policy") => {
                 let values = input["values"].as_array().expect("restart policies");
@@ -131,11 +146,11 @@ fn input_schema(action: &Value) -> Value {
                 let retry_count = input["retry_count"]
                     .as_str()
                     .expect("restart retry count type");
-                description.push_str(&format!(" Values: {values}. N is a {retry_count}."));
+                description.push_str(&format!(" Choose one of {values}. N is a {retry_count}."));
             }
             Some("IPv4 CIDR") => {
                 let constraints = input["constraints"].as_str().expect("subnet constraints");
-                description.push_str(&format!(" IPv4 CIDR constraints: {constraints}."));
+                description.push_str(&format!(" Use an IPv4 CIDR ({constraints})."));
             }
             _ => {}
         }

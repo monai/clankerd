@@ -13,7 +13,7 @@ pub(crate) fn timeout_schema() -> Value {
         "minimum":1,
         "maximum":MAX_TIMEOUT,
         "default":DEFAULT_TIMEOUT,
-        "description":"Limit foreground execution to this many seconds after the machine starts."
+        "description":"Limit execution to this many seconds after startup. For foreground runs only."
     })
 }
 

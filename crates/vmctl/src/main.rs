@@ -1,5 +1,3 @@
-//! vmctl: Docker-style CLI over libclankerd.
-
 use std::io::Write;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};

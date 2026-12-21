@@ -17,8 +17,9 @@ use rmcp::{ErrorData, ServerHandler, ServiceExt};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
+/// Run the clankerd MCP server over stdio.
 #[derive(Parser)]
-#[command(version, about = "Run the clankerd MCP server over stdio")]
+#[command(version)]
 struct Options {
     #[command(flatten)]
     common: CommonEngineOptions,

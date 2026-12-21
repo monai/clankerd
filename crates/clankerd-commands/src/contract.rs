@@ -1,4 +1,3 @@
-//! Authoritative CLI requests and command metadata. Parsing and help share these definitions.
 use crate::{parse, results};
 use clap::{Args, FromArgMatches, Parser, Subcommand};
 use libclankerd::{
@@ -8,7 +7,8 @@ use serde::Deserialize;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "vmctl", version, about = "Run Linux machines from OCI images")]
+/// Run Linux machines from OCI images.
+#[command(name = "vmctl", version)]
 struct Cli {
     #[command(flatten)]
     pub engine: EngineOptions,
@@ -23,18 +23,16 @@ pub struct EngineOptions {
     /// Runtime socket directory.
     #[arg(long, env = "CLANKERD_RUNTIME_DIR", value_name = "DIR")]
     pub runtime_dir: Option<PathBuf>,
-    /// Development: run clankerd-guestd from this path as a local process
-    /// instead of booting a VM.
+    /// Run clankerd-guestd as a local process.
     #[arg(long, env = "CLANKERD_DEV_GUESTD", hide = true)]
     pub dev_guestd: Option<PathBuf>,
     /// Image cache directory.
     #[arg(long, env = "CLANKERD_CACHE_DIR", value_name = "DIR")]
     pub cache_dir: Option<PathBuf>,
-    /// Boot the machine's `boot/` directory as the guest root instead of an
-    /// image's root disk.
+    /// Boot the machine's `boot/` directory as the guest root.
     #[arg(long, env = "CLANKERD_BOOT_DIR_ROOT", hide = true)]
     pub boot_dir_root: bool,
-    /// Machine launcher executable.
+    /// Path to the clankerd-vmspawn launcher.
     #[arg(long, env = "CLANKERD_VMSPAWN", value_name = "PATH")]
     pub vmspawn: Option<PathBuf>,
     /// Directory containing the packaged guest management environment.
@@ -48,7 +46,7 @@ pub struct EngineOptions {
 
 #[derive(Args, Default)]
 pub struct CommonEngineOptions {
-    /// Use this directory for machine state instead of the user default.
+    /// Machine state directory.
     #[arg(long, env = "CLANKERD_STATE_DIR", value_name = "DIR")]
     pub state_dir: Option<PathBuf>,
     /// Use plain HTTP for this registry. Repeat for each registry.
@@ -83,23 +81,25 @@ pub enum Command {
 pub enum OciImageCommand {
     /// Pull a linux/arm64 OCI image into the local cache.
     Pull {
+        /// OCI image reference to pull.
         #[arg(id = "image", value_name = "IMAGE")]
         #[serde(rename = "image")]
         reference: String,
     },
-    /// List cached images.
+    /// List cached OCI images.
     Ls {
         /// Show full image IDs.
         #[arg(long)]
         #[serde(default)]
         no_trunc: bool,
     },
-    /// Remove locally cached images or references.
+    /// Remove cached OCI images or references.
     Rm {
         /// Remove all references when targeting an image ID.
         #[arg(short, long)]
         #[serde(default)]
         force: bool,
+        /// Cached OCI image references, full IDs, or unique ID prefixes of at least six hex digits.
         #[arg(id = "images", value_name = "IMAGES", required = true)]
         #[serde(rename = "images")]
         references: Vec<String>,
@@ -109,7 +109,10 @@ pub enum OciImageCommand {
 #[derive(Subcommand, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MachineCommand {
-    #[command(about = "Run a command in an ephemeral machine, or keep it with --detach")]
+    /// Run a workload in a machine that is removed on exit unless detached.
+    ///
+    /// Foreground runs stream output and return the workload exit code. Use --detach to keep the machine after exit.
+    /// JSON output and restart policies other than `no` require --detach.
     Run(RunArgs),
     /// Create a machine without starting it.
     Create(CreateArgs),
@@ -118,15 +121,19 @@ pub enum MachineCommand {
         #[arg(required = true)]
         machines: Vec<String>,
     },
-    /// Patch saved host configuration of stopped machines.
+    /// Update host settings on stopped machines. Omitted settings keep their saved values.
     Update(UpdateArgs),
-    /// Replace a stopped machine's root disk using the specified image. Keep volumes and overrides.
-    Reimage { machine: String, image: String },
-    /// Stop machines gracefully: the workload gets its stop signal (SIGTERM unless the
-    /// image's StopSignal or --stop-signal says otherwise), the machine syncs,
-    /// unmounts and powers off; it is killed after the timeout.
+    /// Replace a stopped machine's root disk from an OCI image. Keep volumes and overrides.
+    Reimage {
+        machine: String,
+        /// OCI image reference for the replacement root disk.
+        image: String,
+    },
+    /// Stop machines gracefully. The workload receives its configured stop signal
+    /// (the image's StopSignal or SIGTERM by default). Each machine syncs, unmounts
+    /// and powers off. Machines still running at the timeout are killed.
     Stop {
-        /// Seconds to wait before killing.
+        /// Seconds to wait before forcibly killing a machine.
         #[arg(short = 't', long = "time", default_value_t = default_stop_time())]
         #[serde(default = "default_stop_time")]
         time: u64,
@@ -140,23 +147,23 @@ pub enum MachineCommand {
     },
     /// List machines.
     Ls {
-        /// Show all machines, not only running ones.
+        /// Include stopped machines.
         #[arg(short, long)]
         #[serde(default)]
         all: bool,
     },
-    /// Inspect machine configuration and state as JSON.
+    /// Inspect machine configuration and state.
     Inspect {
         #[arg(required = true)]
         machines: Vec<String>,
     },
-    /// Print the console output (kernel, guestd and workload) of a machine.
+    /// Print a machine's console output from the kernel, guestd and workload.
     Logs { machine: String },
     /// Run a command in a running machine.
     Exec(ExecArgs),
     /// Remove machines, retaining named volumes.
     Rm {
-        /// Remove running machines too.
+        /// Kill running machines before removal.
         #[arg(short, long)]
         #[serde(default)]
         force: bool,
@@ -174,19 +181,19 @@ pub enum VirtualNetworkCommand {
     Create {
         /// Name of the new virtual network.
         name: String,
-        /// Virtual network mode: shared or host-only.
+        /// Virtual network mode.
         #[arg(long, default_value = default_network_mode().as_str(), value_parser = virtual_network_mode_parser())]
         #[serde(
             default = "default_network_mode",
             deserialize_with = "crate::input::from_str"
         )]
         mode: libclankerd::VirtualNetworkMode,
-        /// Aligned RFC1918 IPv4 CIDR; omitted: allocate an unused /24.
+        /// Allocate an unused /24 if omitted.
         #[arg(long)]
         #[serde(default, deserialize_with = "crate::input::from_str_option")]
         subnet: Option<Ipv4Subnet>,
     },
-    /// Inspect virtual networks as JSON.
+    /// Inspect virtual network configuration and state.
     Inspect {
         /// Virtual network names, IDs, or unique ID prefixes.
         #[arg(id = "names", value_name = "NAMES", required = true)]
@@ -205,24 +212,24 @@ pub enum VirtualNetworkCommand {
 #[derive(Subcommand, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum VolumeCommand {
-    /// List volumes.
+    /// List named volumes.
     Ls,
     /// Create a named volume with a sparse backing disk.
     Create {
-        /// Volume disk size in bytes or integer K/M/G/T, optionally B/iB (powers of 1024); default 16G.
-        #[arg(long, value_parser = parse::size)]
+        #[arg(long, value_parser = parse::size,
+            help = format!("Volume disk size (default {}G)", libclankerd::DEFAULT_VOLUME_SIZE >> 30))]
         #[serde(default, deserialize_with = "crate::input::size_option")]
         size: Option<u64>,
         /// Name of the new volume.
         name: String,
     },
-    /// Inspect volumes as JSON.
+    /// Inspect named volumes.
     Inspect {
         /// Volume names.
         #[arg(required = true)]
         names: Vec<String>,
     },
-    /// Remove volumes and their data (not while a machine mounts them).
+    /// Remove named volumes and their data. Volumes attached to machines are protected.
     Rm {
         /// Volume names.
         #[arg(required = true)]
@@ -231,10 +238,24 @@ pub enum VolumeCommand {
 }
 
 const FOREGROUND_RESTART: RestartPolicy = RestartPolicy::No;
+const CPU_HELP: &str = "Virtual CPU count (positive integer)";
+const MEMORY_HELP: &str = "Guest memory size";
+const SIZE_FORMAT: &str = "Use bytes or an integer with K/M/G/T and optional B/iB (powers of 1024)";
+const OCI_IMAGE_REFERENCE: &str = "OCI image reference";
+const MACHINE_REFERENCE: &str = "Machine name, full ID, or unique ID prefix";
+const MOUNT_SYNTAX: &str = "type=bind|volume,source=SOURCE,target=/GUEST[,readonly[=true|false]][,semantics=simplified|complete]";
+const VOLUME_SYNTAX: &str = "SOURCE:/GUEST[:ro|rw]";
+const SOCKET_SYNTAX: &str = "host=/HOST,guest=/GUEST";
+const MOUNT_READONLY: &str = "Only bind mounts accept a readonly field, even when false";
+const VOLUME_READONLY: &str = "Only bind mounts accept :ro";
+const RESTART_VALUES: &[&str] = &["no", "always", "unless-stopped", "on-failure[:N]"];
+const BIND_SIMPLIFIED: &str = "In simplified mode, the guest caller appears to own files. chown does not persist ownership. chmod changes host permissions";
+const BIND_COMPLETE: &str =
+    "Complete mode stores guest ownership and permissions in host extended attributes";
 
 #[derive(Args, Deserialize)]
 pub struct RunArgs {
-    /// Print the machine identifier after startup, without waiting for the image command.
+    /// Return the machine ID after startup and retain the machine.
     #[arg(short = 'd', long)]
     #[serde(default)]
     pub detach: bool,
@@ -245,23 +266,23 @@ pub struct RunArgs {
 
 #[derive(Args, Clone, Deserialize)]
 pub struct CreateArgs {
-    /// Machine name; omitted: library-generated name.
+    /// Machine name (generated if omitted).
     #[arg(long)]
     pub name: Option<String>,
-    /// Environment variable, KEY=value.
+    /// Set an environment variable as KEY=value.
     #[arg(short = 'e', long = "env")]
     #[serde(default)]
     pub env: Vec<String>,
-    /// Guest user (image default when omitted).
+    /// Guest user (defaults to the image's user).
     #[arg(short = 'u', long)]
     pub user: Option<String>,
-    /// Guest working directory (image default when omitted).
+    /// Guest working directory (defaults to the image's working directory).
     #[arg(short = 'w', long)]
     pub workdir: Option<String>,
     /// Replace the image entrypoint executable.
     #[arg(long)]
     pub entrypoint: Option<String>,
-    /// Keep stdin open (attach it with `vmctl run -i`).
+    /// Keep workload stdin open.
     #[arg(short = 'i', long)]
     #[serde(default)]
     pub interactive: bool,
@@ -269,23 +290,23 @@ pub struct CreateArgs {
     #[arg(short = 't', long)]
     #[serde(default)]
     pub tty: bool,
-    /// Signal `vmctl stop` sends the main process (default: the image's StopSignal, else SIGTERM).
+    /// Signal to send the workload on stop. Defaults to the image's StopSignal or SIGTERM.
     #[arg(long = "stop-signal", value_name = "SIGNAL")]
     pub stop_signal: Option<String>,
     #[command(flatten)]
     #[serde(flatten)]
     pub host: HostArgs,
-    /// Typed mount: type=bind|volume,source=SOURCE,target=/GUEST[,readonly][,semantics=simplified|complete]. Bind semantics default to simplified (caller ownership; chmod changes host permissions); complete preserves guest metadata.
+    /// Bind a host directory or attach a named volume.
     #[arg(long, value_parser = parse::typed_mount)]
     #[serde(default, deserialize_with = "crate::input::mounts")]
     pub mount: Vec<Mount>,
-    /// Persist a host Unix socket binding: host=/HOST,guest=/GUEST.
+    /// Bind a host Unix socket to a guest endpoint.
     #[arg(long, value_parser = parse::socket)]
     #[serde(default, deserialize_with = "crate::input::sockets")]
     pub socket: Vec<SocketBinding>,
     #[arg(skip)]
     pub image: String,
-    /// Command and arguments.
+    /// Guest command and arguments.
     #[arg(required = true, trailing_var_arg = true, num_args = 1..)]
     #[serde(default)]
     pub cmd: Vec<String>,
@@ -293,7 +314,7 @@ pub struct CreateArgs {
 
 #[derive(Args, Default, Clone, PartialEq, Deserialize)]
 pub struct HostArgs {
-    /// Virtual network name or ID. Omitted on create: default shared network.
+    /// Virtual network name, full ID, or unique ID prefix.
     #[arg(
         id = "network",
         long = "network",
@@ -306,17 +327,17 @@ pub struct HostArgs {
     #[arg(long)]
     pub bridge_interface: Option<String>,
     #[arg(long, value_parser = clap::value_parser!(u32),
-        help = format!("Virtual CPU count (positive integer); create default: {DEFAULT_CPUS}"))]
+        help = format!("{CPU_HELP}. Defaults to {DEFAULT_CPUS}"))]
     pub cpus: Option<u32>,
     #[arg(short = 'm', long, value_parser = parse::size,
-        help = format!("Bytes or integer K/M/G/T, optionally B/iB (powers of 1024); create default: {}MiB", DEFAULT_MEMORY / (1 << 20)))]
+        help = format!("{MEMORY_HELP}. Defaults to {}MiB", DEFAULT_MEMORY / (1 << 20)))]
     #[serde(default, deserialize_with = "crate::input::size_option")]
     pub memory: Option<u64>,
-    /// Machine restart policy: no, always, on-failure[:N], unless-stopped. Create default: no.
+    /// Machine restart policy.
     #[arg(long)]
     #[serde(default, deserialize_with = "crate::input::from_str_option")]
     pub restart: Option<RestartPolicy>,
-    /// Image pull policy: missing, always, never. Create default: missing.
+    /// OCI image pull policy.
     #[arg(long, value_parser = pull_parser())]
     #[serde(default, deserialize_with = "crate::input::from_str_option")]
     pub pull: Option<PullPolicy>,
@@ -327,19 +348,19 @@ pub struct UpdateArgs {
     #[command(flatten)]
     #[serde(flatten)]
     pub host: HostArgs,
-    /// Add a typed mount: type=bind|volume,source=SOURCE,target=/GUEST[,readonly][,semantics=simplified|complete]. Bind semantics default to simplified; semantics and readonly are bind-only.
+    /// Add a bind mount or named volume.
     #[arg(long, value_parser = parse::typed_mount)]
     #[serde(default, deserialize_with = "crate::input::mounts")]
     pub mount_add: Vec<Mount>,
-    /// Ensure the mount at this absolute guest target is detached; absent targets succeed; data is retained.
+    /// Detach the mount at this absolute guest path. Absent targets succeed. Data is retained.
     #[arg(long, value_parser = parse::guest_mount_target)]
     #[serde(default, deserialize_with = "crate::input::guest_mount_targets")]
     pub mount_remove: Vec<PathBuf>,
-    /// Add a persisted socket binding: host=/HOST,guest=/GUEST.
+    /// Add a host Unix socket binding.
     #[arg(long, value_parser = parse::socket)]
     #[serde(default, deserialize_with = "crate::input::sockets")]
     pub socket_add: Vec<SocketBinding>,
-    /// Ensure the socket binding at this absolute guest endpoint is absent; absent targets succeed.
+    /// Remove the socket binding at this absolute guest endpoint. Absent endpoints succeed.
     #[arg(long, value_parser = parse::guest_socket_path)]
     #[serde(default, deserialize_with = "crate::input::guest_socket_paths")]
     pub socket_remove: Vec<PathBuf>,
@@ -349,18 +370,18 @@ pub struct UpdateArgs {
 
 #[derive(Args, Deserialize)]
 pub struct ExecArgs {
-    /// Keep stdin open and forward it.
+    /// Forward stdin to the guest command.
     #[arg(short = 'i', long)]
     #[serde(default)]
     pub interactive: bool,
-    /// Allocate a pseudo-terminal.
+    /// Allocate a pseudo-terminal and forward terminal input.
     #[arg(short = 't', long)]
     #[serde(default)]
     pub tty: bool,
-    /// Guest user (image default when omitted).
+    /// Guest user (defaults to the machine's configured workload user).
     #[arg(short = 'u', long)]
     pub user: Option<String>,
-    /// Guest working directory (image default when omitted).
+    /// Guest working directory (defaults to the machine's configured workload directory).
     #[arg(short = 'w', long)]
     pub workdir: Option<String>,
     /// Environment variable, KEY=value.
@@ -593,33 +614,42 @@ fn request_definition(definition: Definition) -> clap::Command {
             return resource;
         }
         resource.mut_subcommands(|mut action| {
-            let (id, operand, requires_command, help) = match action.get_name() {
+            let (id, operand, requires_command, operand_help, tail_help) = match action.get_name() {
                 "create" | "run" => (
                     "image",
                     "IMAGE",
                     false,
-                    "OCI image reference, optionally followed by the command and arguments.",
+                    OCI_IMAGE_REFERENCE,
+                    "optionally followed by the guest command and arguments",
                 ),
                 "exec" => (
                     "machine",
                     "MACHINE",
                     true,
-                    "Existing machine name or identifier, followed by the command and arguments.",
+                    MACHINE_REFERENCE,
+                    "followed by the guest command and arguments",
                 ),
                 _ => return action,
             };
             action = match definition {
                 Definition::Structured => action
-                    .arg(clap::Arg::new(id).value_name(operand).index(1).required(true))
+                    .arg(
+                        clap::Arg::new(id)
+                            .value_name(operand)
+                            .index(1)
+                            .required(true)
+                            .help(operand_help),
+                    )
                     .mut_arg("cmd", |arg| {
                         arg.index(2)
                             .required(requires_command)
                             .num_args(1..)
                             .trailing_var_arg(false)
                     }),
-                Definition::Cli => {
-                    action.mut_arg("cmd", |arg| arg.value_names([operand, "CMD"]).help(help))
-                }
+                Definition::Cli => action.mut_arg("cmd", |arg| {
+                    arg.value_names([operand, "CMD"])
+                        .help(format!("{operand_help}, {tail_help}."))
+                }),
             };
             if requires_command {
                 return action;
@@ -631,7 +661,7 @@ fn request_definition(definition: Definition) -> clap::Command {
                     .long("volume")
                     .action(clap::ArgAction::Append)
                     .value_parser(parse::parse_mount)
-                    .help("Mount SOURCE:/GUEST[:ro|rw]; bind semantics default to simplified. Use --mount for complete semantics; repeat to accumulate mounts."),
+                    .help("Bind a directory or attach a volume using shorthand."),
             )
         })
     })
@@ -646,15 +676,16 @@ fn definition(definition: Definition) -> clap::Command {
             .help("Print command metadata and result schemas as JSON")
             .exclusive(true),
     );
-    root = decorate(root, 0);
+    root = decorate(root, 0, definition);
     let shortcuts: Vec<_> = shortcuts(&root)
         .map(|(name, resource, action)| {
             let mut shortcut = action.clone();
             if definition == Definition::Cli
                 && let Some(about) = action.get_about()
             {
-                // Clap uses about for the root's command list and for action help by default.
-                // Keep the action description in its help while listing the shortcut at the root.
+                if let Some(long_about) = action.get_long_about() {
+                    shortcut = shortcut.before_long_help(long_about.clone());
+                }
                 shortcut = shortcut.before_help(about.clone()).help_template(
                     "{before-help}{usage-heading} {usage}\n\n{all-args}{after-help}",
                 );
@@ -668,7 +699,14 @@ fn definition(definition: Definition) -> clap::Command {
     for (index, action) in shortcuts.into_iter().enumerate() {
         root = root.subcommand(action.display_order(resource_count + index));
     }
-    root.after_help("Global options precede the resource or shortcut. Action options can appear before or after operands, except when passing guest arguments.\nCreate/run: IMAGE [COMMAND [ARG...]]; exec: MACHINE COMMAND [ARG...].\nAfter IMAGE or exec MACHINE all tokens belong to the guest, with no shell interpretation.\nUse -- before operands to end option parsing; a -- in the guest tail is passed literally.\nThe launcher and packaged guest management environment are located automatically when omitted.\nCLI values override environment values, which override documented defaults.")
+    root.after_help(concat!(
+        "Put global options before the resource or shortcut. Action options can appear before or after operands unless the action accepts guest arguments.\n",
+        "Create and run take IMAGE [COMMAND [ARG...]]. Exec takes MACHINE COMMAND [ARG...].\n",
+        "Everything after IMAGE or exec MACHINE is passed literally to the guest.\n",
+        "Use -- before operands to end option parsing. A -- among guest arguments is passed literally.\n",
+        "On macOS, vmctl automatically locates clankerd-vmspawn and the packaged guest management environment unless you override their paths.\n",
+        "CLI values override environment values, which override defaults.",
+    ))
 }
 
 fn shortcuts(root: &clap::Command) -> impl Iterator<Item = (&str, &str, &clap::Command)> {
@@ -697,7 +735,7 @@ fn resolve_shortcut<'a>(root: &'a clap::Command, name: &str) -> Option<(&'a str,
         .map(|(_, resource, action)| (resource, action.get_name()))
 }
 
-fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
+fn decorate(mut command: clap::Command, depth: usize, definition: Definition) -> clap::Command {
     let name = command.get_name().to_owned();
     if depth == 2
         && let Some(kind) = result_kind(&name)
@@ -705,14 +743,11 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
         let policy = kind.policy(None);
         if !policy.formats.is_empty() {
             let help = match kind {
-                ResultKind::Run => "Select JSON output for detached runs (--detach only)".into(),
+                ResultKind::Run => "Print JSON for detached runs only".into(),
                 _ if policy.formats.contains(&policy.default_stdout) => {
-                    format!("Result representation (default: {})", policy.default_stdout)
+                    format!("Output format (default: {})", policy.default_stdout)
                 }
-                _ => format!(
-                    "Result representation. When omitted, prints {}",
-                    policy.default_stdout
-                ),
+                _ => format!("Output format (default: one {})", policy.default_stdout),
             };
             command = command.arg(
                 clap::Arg::new("output")
@@ -735,27 +770,33 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
     }
     for (order, id) in ids.into_iter().enumerate() {
         command = command.mut_arg(id, |arg| {
-            let arg = if arg.get_help().is_none() {
-                let help = match arg.get_id().as_str() {
-                    "image" => "OCI image reference.",
-                    "images" => "Cached image ID or reference.",
-                    "machine" | "machines" => "Existing machine name or identifier.",
-                    "name" | "names" => "Resource name.",
-                    _ => "Command operand.",
-                };
-                arg.help(help)
-            } else {
-                arg
+            let create = matches!(name.as_str(), "create" | "run");
+            let arg = match arg.get_id().as_str() {
+                "machine" | "machines" if arg.get_help().is_none() => arg.help(MACHINE_REFERENCE),
+                "network" if create => append_help(
+                    arg,
+                    "Defaults to the shared network unless a bridge interface is set",
+                ),
+                "pull" if create => append_help(
+                    arg,
+                    &format!(
+                        "Defaults to {}",
+                        libclankerd::HostConfig::default().pull_policy
+                    ),
+                ),
+                "restart" if create => append_help(
+                    arg,
+                    &format!(
+                        "Defaults to {}",
+                        libclankerd::HostConfig::default().restart_policy
+                    ),
+                ),
+                "cpus" if name == "update" => arg.help(CPU_HELP),
+                "memory" if name == "update" => arg.help(MEMORY_HELP),
+                _ => arg,
             };
-            let arg = if name == "run" && arg.get_id() == "restart" {
-                let help = format!(
-                    "{}. Policies other than `{FOREGROUND_RESTART}` require `--detach`.",
-                    arg.get_help()
-                        .expect("restart policy help")
-                        .to_string()
-                        .trim_end_matches('.')
-                );
-                arg.long_help(help)
+            let arg = if definition == Definition::Cli {
+                cli_argument_help(arg, &name)
             } else {
                 arg
             };
@@ -793,9 +834,50 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
         .map(|c| c.get_name().to_owned())
         .collect();
     for (order, name) in children.into_iter().enumerate() {
-        command = command.mut_subcommand(name, |c| decorate(c, depth + 1).display_order(order));
+        command = command.mut_subcommand(name, |c| {
+            decorate(c, depth + 1, definition).display_order(order)
+        });
     }
     command
+}
+
+fn append_help(arg: clap::Arg, detail: &str) -> clap::Arg {
+    let summary = arg.get_help().expect("argument help").to_string();
+    arg.help(format!("{}. {detail}", summary.trim_end_matches('.')))
+}
+
+fn cli_argument_help(arg: clap::Arg, action: &str) -> clap::Arg {
+    match arg.get_id().as_str() {
+        "subnet" => append_help(arg, "Supply an aligned RFC1918 IPv4 CIDR"),
+        "memory" | "size" => append_help(arg, SIZE_FORMAT),
+        "interactive" if action == "run" => {
+            append_help(arg, "Forward local stdin during foreground runs")
+        }
+        "restart" => {
+            let mut detail = format!("Values are {}", RESTART_VALUES.join(", "));
+            if action == "run" {
+                detail.push_str(&format!(
+                    ". Policies other than {FOREGROUND_RESTART} require --detach"
+                ));
+            }
+            append_help(arg, &detail)
+        }
+        "mount" | "mount_add" => {
+            let arg = append_help(arg, &format!("Use {MOUNT_SYNTAX}. Repeat for each mount"));
+            let summary = arg.get_help().expect("mount help").to_string();
+            arg.long_help(format!(
+                "{summary}.\n\n{MOUNT_READONLY}. Only bind mounts accept semantics (default simplified). {BIND_SIMPLIFIED}. {BIND_COMPLETE}."
+            ))
+        }
+        "volume" => append_help(
+            arg,
+            &format!(
+                "Use {VOLUME_SYNTAX}. Repeat for each mount. {VOLUME_READONLY}. Bind mounts use simplified semantics. Use --mount for complete semantics."
+            ),
+        ),
+        "socket" | "socket_add" => append_help(arg, &format!("Use {SOCKET_SYNTAX}")),
+        _ => arg,
+    }
 }
 
 pub fn describe_contract() -> serde_json::Value {
@@ -977,30 +1059,30 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
         };
     }
     if t == TypeId::of::<Mount>() {
-        let syntax = if arg.get_id() == "volume" {
-            "SOURCE:/GUEST[:ro|rw]"
+        let (syntax, readonly) = if arg.get_id() == "volume" {
+            (VOLUME_SYNTAX, VOLUME_READONLY)
         } else {
-            "type=bind|volume,source=SOURCE,target=/GUEST[,readonly[=true|false]][,semantics=simplified|complete]"
+            (MOUNT_SYNTAX, MOUNT_READONLY)
         };
         return json!({
             "type": "mount", "syntax": syntax,
             "target": "absolute non-root guest path without dot components",
-            "bind_source": "host path; ~/ expands HOME; relative paths resolve against current directory",
-            "readonly": "bind only; explicit readonly fields are invalid for named volumes, including readonly=false; named-volume shorthand accepts :rw",
+            "bind_source": "For bind mounts, use a host path. ~/ expands HOME. Relative paths resolve against the current directory",
+            "readonly": readonly,
             "semantics": {
                 "scope": "bind only", "values": ["simplified", "complete"], "default": "simplified",
-                "simplified": "requesting guest ownership; chown does not persist ownership; chmod changes host permissions",
-                "complete": "guest ownership and permissions stored in host extended attributes",
+                "simplified": BIND_SIMPLIFIED,
+                "complete": BIND_COMPLETE,
                 "shorthand": "simplified; use --mount to select complete"
             },
             "shorthand_bind_prefixes": ["/", "./", "../", "~/"]
         });
     }
     if t == TypeId::of::<SocketBinding>() {
-        return json!({"type":"socket_binding", "syntax":"host=/HOST,guest=/GUEST", "endpoints":"absolute non-root paths without . or .. components"});
+        return json!({"type":"socket_binding", "syntax":SOCKET_SYNTAX, "endpoints":"absolute non-root paths without . or .. components"});
     }
     if t == TypeId::of::<RestartPolicy>() {
-        return json!({"type":"restart_policy", "values":["no","always","unless-stopped","on-failure[:N]"],"retry_count":"u32"});
+        return json!({"type":"restart_policy", "values":RESTART_VALUES,"retry_count":"u32"});
     }
     if t == TypeId::of::<PullPolicy>() {
         return json!({"type":"pull_policy"});
