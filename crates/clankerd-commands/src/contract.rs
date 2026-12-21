@@ -222,7 +222,8 @@ pub enum VolumeCommand {
     /// Create a named volume with a sparse backing disk.
     Create {
         #[arg(long, value_parser = parse::size,
-            help = format!("Volume disk size (default {}G)", libclankerd::DEFAULT_VOLUME_SIZE >> 30))]
+            help = format!("Volume disk size (minimum {}M, default {}G)",
+                libclankerd::MIN_VOLUME_SIZE >> 20, libclankerd::DEFAULT_VOLUME_SIZE >> 30))]
         #[serde(default, deserialize_with = "crate::input::size_option")]
         size: Option<u64>,
         /// Name of the new volume.
