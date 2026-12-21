@@ -416,7 +416,8 @@ pub fn parse_invocation(args: Vec<std::ffi::OsString>) -> Result<Invocation, cla
     if args.len() == 2 && args[1] == "--describe-contract" {
         return Ok(Invocation::Describe(describe_contract()));
     }
-    let matches = definition(Definition::Cli).try_get_matches_from(args)?;
+    let mut root = definition(Definition::Cli);
+    let matches = root.try_get_matches_from_mut(args)?;
     let (name, action) = matches.subcommand().expect("required command");
     let leaf = action.subcommand().map_or(action, |(_, leaf)| leaf);
     let output = match leaf
@@ -431,15 +432,15 @@ pub fn parse_invocation(args: Vec<std::ffi::OsString>) -> Result<Invocation, cla
         Some(format) => unreachable!("unexpected output format: {format}"),
     };
     let engine = EngineOptions::from_arg_matches(&matches)?;
-    let mut command = match name {
-        "machine" | "image" | "network" | "volume" => Command::from_arg_matches(&matches)?,
-        "ps" => Command::Machine(Box::new(MachineCommand::Ls {
+    let mut command = match resolve_shortcut(&root, name) {
+        None => Command::from_arg_matches(&matches)?,
+        Some(("machine", "ls")) => Command::Machine(Box::new(MachineCommand::Ls {
             all: leaf.get_flag("all"),
         })),
-        "images" => Command::Image(OciImageCommand::Ls {
+        Some(("image", "ls")) => Command::Image(OciImageCommand::Ls {
             no_trunc: leaf.get_flag("no_trunc"),
         }),
-        "rmi" => Command::Image(OciImageCommand::Rm {
+        Some(("image", "rm")) => Command::Image(OciImageCommand::Rm {
             force: leaf.get_flag("force"),
             references: leaf
                 .get_many::<String>("images")
@@ -447,7 +448,7 @@ pub fn parse_invocation(args: Vec<std::ffi::OsString>) -> Result<Invocation, cla
                 .cloned()
                 .collect(),
         }),
-        "pull" => Command::Image(OciImageCommand::from_arg_matches(&matches)?),
+        Some(("image", _)) => Command::Image(OciImageCommand::from_arg_matches(&matches)?),
         _ => Command::Machine(Box::new(MachineCommand::from_arg_matches(&matches)?)),
     };
     if let Some(create) = create_args(&mut command) {
@@ -469,7 +470,14 @@ pub fn parse_invocation(args: Vec<std::ffi::OsString>) -> Result<Invocation, cla
     {
         exec.machine = exec.cmd.remove(0);
     }
-    validate_command(&command, output)?;
+    validate_command(&command, output).map_err(|error| {
+        let invoked = root.find_subcommand_mut(name).expect("matched command");
+        let invoked = match action.subcommand_name() {
+            Some(action) => invoked.find_subcommand_mut(action).expect("matched action"),
+            None => invoked,
+        };
+        error.format(invoked)
+    })?;
     Ok(Invocation::Execute {
         engine: Box::new(engine),
         command,
@@ -1063,10 +1071,12 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
         return json!({"type":"integer", "minimum":1});
     }
     if t == TypeId::of::<u64>() {
-        return if matches!(arg.get_id().as_str(), "memory" | "size") {
-            json!({"type":"size", "grammar":SIZE_FORMAT})
-        } else {
-            json!({"type":"integer", "minimum":0})
+        return match arg.get_id().as_str() {
+            "memory" => json!({"type":"size", "grammar":SIZE_FORMAT, "minimum":0}),
+            "size" => {
+                json!({"type":"size", "grammar":SIZE_FORMAT, "minimum":libclankerd::MIN_VOLUME_SIZE})
+            }
+            _ => json!({"type":"integer", "minimum":0}),
         };
     }
     if t == TypeId::of::<Mount>() {

@@ -80,7 +80,7 @@ fn input_schema(action: &Value) -> Value {
             Some("integer" | "boolean") => input.clone(),
             Some("size") => json!({
                 "anyOf": [
-                    {"type":"integer","minimum":1},
+                    {"type":"integer","minimum":input["minimum"]},
                     {"type":"string","description":input["grammar"]}
                 ]
             }),

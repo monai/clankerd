@@ -79,7 +79,7 @@ pub use state::{MachineState, MachineStatus, WaitResult};
 pub use tunnel::GuestBinding;
 pub use vmm::Vmm;
 pub use vmspawn_populator::VmspawnPopulator;
-pub use volumes::{DEFAULT_SIZE as DEFAULT_VOLUME_SIZE, VolumeInfo};
+pub use volumes::{DEFAULT_SIZE as DEFAULT_VOLUME_SIZE, MIN_SIZE as MIN_VOLUME_SIZE, VolumeInfo};
 
 pub use networks::{VirtualNetwork, VirtualNetworkMode};
 

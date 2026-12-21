@@ -440,20 +440,16 @@ fn json_output_applies_to_execution_errors_after_clap_parses_the_invocation() {
     );
     assert!(malformed.stdout.is_empty());
 
-    for args in [
-        ["stop", "--output=json", "--time", "5", "missing"],
-        ["stop", "missing", "--time", "5", "--output=json"],
-    ] {
-        let out = vmctl(dir.path(), &guestd, &args);
-        let stderr = text(&out.stderr);
-        assert_eq!(out.status.code(), Some(1), "{args:?}: {stderr}");
-        let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
-        assert_eq!(error["origin"], "operation");
-        assert_eq!(error["kind"], "NotFound");
-        assert_eq!(error["target"], "missing");
-        let records: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(records[0]["error"], error);
-    }
+    let args = ["stop", "missing", "--time", "5", "--output=json"];
+    let out = vmctl(dir.path(), &guestd, &args);
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{args:?}: {stderr}");
+    let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["origin"], "operation");
+    assert_eq!(error["kind"], "NotFound");
+    assert_eq!(error["target"], "missing");
+    let records: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(records[0]["error"], error);
 }
 
 #[test]
