@@ -86,7 +86,7 @@ fn management_options_can_follow_operands() {
         let MachineCommand::Stop { time, machines } = *machine else {
             panic!("expected stop for {argv:?}");
         };
-        assert_eq!(time, 5);
-        assert_eq!(machines, ["demo"]);
+        assert_eq!(time, 5, "{argv:?}");
+        assert_eq!(machines, ["demo"], "{argv:?}");
     }
 }

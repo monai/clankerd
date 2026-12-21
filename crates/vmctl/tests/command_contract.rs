@@ -97,6 +97,7 @@ fn invalid_invocations_are_rejected_before_execution() {
         vec!["rm", "-v", "missing"],
         vec!["run", "--output", "json", "img", "true"],
         vec!["run", "--restart", "always", "img", "true"],
+        vec!["exec", "missing"],
         vec!["exec", "--output", "json", "missing", "true"],
     ] {
         let out = v(&args);
@@ -114,11 +115,7 @@ fn guest_tails_and_end_of_options_preserve_literal_arguments() {
     let dir = tempfile::tempdir().unwrap();
     let guestd = guestd();
     let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
-    let out = v(&[
-        "create",
-        "--name",
-        "literal",
-        "img",
+    let guest = [
         "--memory",
         "2G",
         "--help",
@@ -126,22 +123,14 @@ fn guest_tails_and_end_of_options_preserve_literal_arguments() {
         "",
         "--",
         "tail",
-    ]);
+    ];
+    let mut args = vec!["create", "--name", "literal", "img"];
+    args.extend(guest);
+    let out = v(&args);
     assert!(out.status.success(), "{}", text(&out.stderr));
     let info: serde_json::Value =
         serde_json::from_slice(&v(&["inspect", "literal"]).stdout).unwrap();
-    assert_eq!(
-        info[0]["config"]["cmd"],
-        serde_json::json!([
-            "--memory",
-            "2G",
-            "--help",
-            "--output=json",
-            "",
-            "--",
-            "tail"
-        ])
-    );
+    assert_eq!(info[0]["config"]["cmd"], serde_json::json!(guest));
     assert!(info[0]["host_config"]["memory"].is_null());
     let out = v(&[
         "create",
@@ -445,7 +434,10 @@ fn json_output_applies_to_execution_errors_after_clap_parses_the_invocation() {
     );
     let stderr = text(&malformed.stderr);
     assert_eq!(malformed.status.code(), Some(2), "{stderr}");
-    assert!(stderr.starts_with("error: invalid value"), "{stderr}");
+    assert!(
+        stderr.starts_with("error:") && stderr.contains("--time"),
+        "{stderr}"
+    );
     assert!(malformed.stdout.is_empty());
 
     for args in [

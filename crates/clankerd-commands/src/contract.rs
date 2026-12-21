@@ -387,7 +387,7 @@ pub fn parse_invocation(args: Vec<std::ffi::OsString>) -> Result<Invocation, cla
     if args.len() == 2 && args[1] == "--describe-contract" {
         return Ok(Invocation::Describe(describe_contract()));
     }
-    let matches = definition(false).try_get_matches_from(args)?;
+    let matches = definition(Definition::Cli).try_get_matches_from(args)?;
     let (name, action) = matches.subcommand().expect("required command");
     let leaf = action.subcommand().map_or(action, |(_, leaf)| leaf);
     let output = match leaf
@@ -527,7 +527,7 @@ pub fn parse_command(
 ) -> Result<Command, String> {
     use serde_json::Value;
 
-    let mut root = request_definition(true);
+    let mut root = request_definition(Definition::Structured);
     root.build();
     let leaf = root
         .find_subcommand(resource)
@@ -580,47 +580,47 @@ fn default_network_mode() -> libclankerd::VirtualNetworkMode {
     libclankerd::VirtualNetworkMode::Shared
 }
 
-fn guest_operand(action: &str) -> Option<(&'static str, &'static str, &'static str)> {
-    match action {
-        "create" | "run" => Some(("image", "IMAGE", "[CMD]...")),
-        "exec" => Some(("machine", "MACHINE", "<CMD>...")),
-        _ => None,
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Definition {
+    Cli,
+    Structured,
 }
 
-fn request_definition(structured: bool) -> clap::Command {
+fn request_definition(definition: Definition) -> clap::Command {
     use clap::CommandFactory;
     Cli::command().mut_subcommands(|resource| {
         if resource.get_name() != "machine" {
             return resource;
         }
         resource.mut_subcommands(|mut action| {
-            let Some((id, operand, _)) = guest_operand(action.get_name()) else {
-                return action;
+            let (id, operand, requires_command, help) = match action.get_name() {
+                "create" | "run" => (
+                    "image",
+                    "IMAGE",
+                    false,
+                    "OCI image reference, optionally followed by the command and arguments.",
+                ),
+                "exec" => (
+                    "machine",
+                    "MACHINE",
+                    true,
+                    "Existing machine name or identifier, followed by the command and arguments.",
+                ),
+                _ => return action,
             };
-            let requires_command = id == "machine";
-            if structured {
-                action = action
+            action = match definition {
+                Definition::Structured => action
                     .arg(clap::Arg::new(id).value_name(operand).index(1).required(true))
                     .mut_arg("cmd", |arg| {
                         arg.index(2)
                             .required(requires_command)
                             .num_args(1..)
                             .trailing_var_arg(false)
-                    });
-            } else {
-                action = action.mut_arg("cmd", |arg| {
-                    if requires_command {
-                        arg.value_names([operand, "CMD"]).help(
-                            "Existing machine name or identifier, followed by the command and arguments.",
-                        )
-                    } else {
-                        arg.value_name(operand).help(
-                            "OCI image reference, optionally followed by the command and arguments.",
-                        )
-                    }
-                });
-            }
+                    }),
+                Definition::Cli => {
+                    action.mut_arg("cmd", |arg| arg.value_names([operand, "CMD"]).help(help))
+                }
+            };
             if requires_command {
                 return action;
             }
@@ -637,16 +637,8 @@ fn request_definition(structured: bool) -> clap::Command {
     })
 }
 
-fn guest_usage(command: clap::Command, path: &str) -> clap::Command {
-    if let Some((_, operand, tail)) = guest_operand(command.get_name()) {
-        command.override_usage(format!("vmctl {path} [OPTIONS] <{operand}> {tail}"))
-    } else {
-        command
-    }
-}
-
-fn definition(structured: bool) -> clap::Command {
-    let mut root = request_definition(structured);
+fn definition(definition: Definition) -> clap::Command {
+    let mut root = request_definition(definition);
     root = root.arg(
         clap::Arg::new("describe-contract")
             .long("describe-contract")
@@ -658,27 +650,23 @@ fn definition(structured: bool) -> clap::Command {
     let shortcuts: Vec<_> = shortcuts(&root)
         .map(|(name, resource, action)| {
             let mut shortcut = action.clone();
-            shortcut = if structured {
-                shortcut.about(format!("Shortcut for {resource} {}", action.get_name()))
-            } else if resource == "machine" {
-                guest_usage(shortcut, name)
-            } else {
-                shortcut
-            };
-            shortcut.name(name.to_owned())
+            if definition == Definition::Cli
+                && let Some(about) = action.get_about()
+            {
+                // Clap uses about for the root's command list and for action help by default.
+                // Keep the action description in its help while listing the shortcut at the root.
+                shortcut = shortcut.before_help(about.clone()).help_template(
+                    "{before-help}{usage-heading} {usage}\n\n{all-args}{after-help}",
+                );
+            }
+            shortcut
+                .about(format!("Shortcut for {resource} {}", action.get_name()))
+                .name(name.to_owned())
         })
         .collect();
     let resource_count = root.get_subcommands().count();
     for (index, action) in shortcuts.into_iter().enumerate() {
         root = root.subcommand(action.display_order(resource_count + index));
-    }
-    if !structured {
-        root = root.mut_subcommand("machine", |machine| {
-            machine.mut_subcommands(|action| {
-                let path = format!("machine {}", action.get_name());
-                guest_usage(action, &path)
-            })
-        });
     }
     root.after_help("Global options precede the resource or shortcut. Action options can appear before or after operands, except when passing guest arguments.\nCreate/run: IMAGE [COMMAND [ARG...]]; exec: MACHINE COMMAND [ARG...].\nAfter IMAGE or exec MACHINE all tokens belong to the guest, with no shell interpretation.\nUse -- before operands to end option parsing; a -- in the guest tail is passed literally.\nThe launcher and packaged guest management environment are located automatically when omitted.\nCLI values override environment values, which override documented defaults.")
 }
@@ -811,7 +799,7 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
 }
 
 pub fn describe_contract() -> serde_json::Value {
-    let mut command = definition(true);
+    let mut command = definition(Definition::Structured);
     command.build();
     metadata(&command)
 }

@@ -56,14 +56,14 @@ fn every_shortcut_shares_help_and_invocation_errors_with_its_canonical_command()
         let alias = invoke(&[shortcut, "--help"]);
         assert!(canonical.status.success());
         assert!(alias.status.success());
-        let normalize = |bytes: &[u8]| {
+        let canonical_usage = |bytes: &[u8]| {
             text(bytes).replace(
                 &format!("Usage: vmctl {shortcut}"),
                 &format!("Usage: vmctl {resource} {action}"),
             )
         };
         assert_eq!(
-            normalize(&alias.stdout),
+            canonical_usage(&alias.stdout),
             text(&canonical.stdout),
             "{shortcut}"
         );
@@ -72,7 +72,7 @@ fn every_shortcut_shares_help_and_invocation_errors_with_its_canonical_command()
         assert_eq!(canonical.status.code(), Some(2));
         assert_eq!(alias.status.code(), Some(2));
         assert_eq!(
-            normalize(&alias.stderr),
+            canonical_usage(&alias.stderr),
             text(&canonical.stderr),
             "{shortcut}"
         );
