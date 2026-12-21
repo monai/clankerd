@@ -230,6 +230,8 @@ pub enum VolumeCommand {
     },
 }
 
+const FOREGROUND_RESTART: RestartPolicy = RestartPolicy::No;
+
 #[derive(Args, Deserialize)]
 pub struct RunArgs {
     /// Print the machine identifier after startup, without waiting for the image command.
@@ -288,7 +290,7 @@ pub struct CreateArgs {
     pub cmd: Vec<String>,
 }
 
-#[derive(Args, Default, Clone, Deserialize)]
+#[derive(Args, Default, Clone, PartialEq, Deserialize)]
 pub struct HostArgs {
     /// Virtual network name or ID. Omitted on create: default shared network.
     #[arg(
@@ -344,69 +346,34 @@ pub struct UpdateArgs {
     pub machines: Vec<String>,
 }
 
-impl HostArgs {
-    pub fn apply(
-        &self,
-        engine: &libclankerd::Engine,
-        host: &mut libclankerd::HostConfig,
-    ) -> Result<(), libclankerd::Error> {
-        if let Some(reference) = &self.virtual_network_reference {
-            engine
-                .inspect_virtual_network(reference)?
-                .configure_member(host);
-        }
-        if let Some(interface) = &self.bridge_interface {
-            host.virtual_network = None;
-            host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Bridged;
-            host.bridge_interface = Some(interface.clone());
-            host.subnet = Ipv4Subnet::default();
-            host.ipv6_prefix = None;
-        }
-        if let Some(value) = self.cpus {
-            host.cpus = Some(value);
-        }
-        if let Some(value) = self.memory {
-            host.memory = Some(value);
-        }
-        if let Some(value) = self.restart {
-            host.restart_policy = value;
-        }
-        if let Some(value) = self.pull {
-            host.pull_policy = value;
-        }
-        Ok(())
-    }
-    fn is_empty(&self) -> bool {
-        self.virtual_network_reference.is_none()
-            && self.bridge_interface.is_none()
-            && self.cpus.is_none()
-            && self.memory.is_none()
-            && self.restart.is_none()
-            && self.pull.is_none()
-    }
-}
-
-impl UpdateArgs {
-    pub fn apply(
-        &self,
-        engine: &libclankerd::Engine,
-        host: &mut libclankerd::HostConfig,
-    ) -> Result<(), libclankerd::Error> {
-        self.host.apply(engine, host)?;
-        for target in &self.mount_remove {
-            host.mounts.retain(|m| m.target() != target);
-        }
-        host.mounts.extend(self.mount_add.clone());
-        for target in &self.socket_remove {
-            host.socket_bindings.retain(|s| &s.guest_path != target);
-        }
-        host.socket_bindings.extend(self.socket_add.clone());
-        Ok(())
-    }
+#[derive(Args, Deserialize)]
+pub struct ExecArgs {
+    /// Keep stdin open and forward it.
+    #[arg(short = 'i', long)]
+    #[serde(default)]
+    pub interactive: bool,
+    /// Allocate a pseudo-terminal.
+    #[arg(short = 't', long)]
+    #[serde(default)]
+    pub tty: bool,
+    /// Guest user (image default when omitted).
+    #[arg(short = 'u', long)]
+    pub user: Option<String>,
+    /// Guest working directory (image default when omitted).
+    #[arg(short = 'w', long)]
+    pub workdir: Option<String>,
+    /// Environment variable, KEY=value.
+    #[arg(short = 'e', long = "env")]
+    #[serde(default)]
+    pub env: Vec<String>,
+    pub machine: String,
+    /// Command and arguments.
+    #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+    pub cmd: Vec<String>,
 }
 
 pub enum Invocation {
-    Describe,
+    Describe(serde_json::Value),
     Execute {
         engine: Box<EngineOptions>,
         command: Command,
@@ -439,22 +406,13 @@ pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation,
     }
     if i < args.len() {
         let name = args[i].to_string_lossy();
-        let canonical = definition
-            .get_subcommands()
-            .filter(|c| matches!(c.get_name(), "machine" | "image"))
-            .find_map(|resource| {
-                resource
-                    .get_subcommands()
-                    .find(|a| shortcut(resource.get_name(), a.get_name()) == name)
-                    .map(|a| (resource.get_name().to_owned(), a.get_name().to_owned()))
-            });
-        if let Some((resource, action)) = canonical {
+        if let Some((resource, action)) = resolve_shortcut(&definition, &name) {
             args.splice(i..=i, [resource.into(), action.into()]);
         }
     }
     definition.build();
     if args.len() == 2 && args[1] == "--describe-contract" {
-        return Ok(Invocation::Describe);
+        return Ok(Invocation::Describe(metadata(&definition)));
     }
     let mut json = false;
     if let Some(index) = validate_order(&definition, &args, &mut json)
@@ -496,18 +454,7 @@ pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation,
         mounts.sort_by_key(|(index, _)| *index);
         create.mount = mounts.into_iter().map(|(_, mount)| mount.clone()).collect();
     }
-    validate_command(&cli.command).map_err(|error| InvocationError { error, json })?;
-    if output == results::Output::Json
-        && matches!(&cli.command, Command::Machine(command) if matches!(command.as_ref(), MachineCommand::Run(a) if !a.detach))
-    {
-        return Err(InvocationError {
-            error: clap::Error::raw(
-                clap::error::ErrorKind::ArgumentConflict,
-                "--output json requires detached run (--detach)",
-            ),
-            json,
-        });
-    }
+    validate_command(&cli.command, output).map_err(|error| InvocationError { error, json })?;
     Ok(Invocation::Execute {
         engine: Box::new(cli.engine),
         command: cli.command,
@@ -527,7 +474,7 @@ fn create_args(command: &mut Command) -> Option<&mut CreateArgs> {
     }
 }
 
-fn validate_command(command: &Command) -> Result<(), clap::Error> {
+fn validate_command(command: &Command, output: results::Output) -> Result<(), clap::Error> {
     use clap::error::ErrorKind;
     let Command::Machine(command) = command else {
         return Ok(());
@@ -550,7 +497,7 @@ fn validate_command(command: &Command) -> Result<(), clap::Error> {
         ));
     }
     if let MachineCommand::Update(a) = command.as_ref()
-        && a.host.is_empty()
+        && a.host == HostArgs::default()
         && a.mount_add.is_empty()
         && a.mount_remove.is_empty()
         && a.socket_add.is_empty()
@@ -561,14 +508,28 @@ fn validate_command(command: &Command) -> Result<(), clap::Error> {
             "update requires at least one configuration change",
         ));
     }
-    if let MachineCommand::Run(a) = command.as_ref()
-        && !a.detach
-        && matches!(a.create.host.restart, Some(policy) if policy != RestartPolicy::No)
+    if let MachineCommand::Run(run) = command.as_ref()
+        && !run.detach
     {
-        return Err(clap::Error::raw(
-            clap::error::ErrorKind::ArgumentConflict,
-            "--restart other than no requires detached run (--detach)",
-        ));
+        if run
+            .create
+            .host
+            .restart
+            .is_some_and(|policy| policy != FOREGROUND_RESTART)
+        {
+            return Err(clap::Error::raw(
+                ErrorKind::ArgumentConflict,
+                format!(
+                    "--restart other than {FOREGROUND_RESTART} requires detached run (--detach)"
+                ),
+            ));
+        }
+        if output == results::Output::Json {
+            return Err(clap::Error::raw(
+                ErrorKind::ArgumentConflict,
+                "--output json requires detached run (--detach)",
+            ));
+        }
     }
     Ok(())
 }
@@ -609,25 +570,19 @@ pub fn parse_command(
         .map(crate::input::volume_mounts)
         .transpose()
         .map_err(|error| format!("invalid value for volume: {error}"))?;
-    let action_value = if fields().count() == 0 {
-        Value::String(action.to_owned())
+    let request = if fields().next().is_none() {
+        serde_json::json!({ (resource): action })
     } else {
-        Value::Object(
-            [(action.to_owned(), Value::Object(arguments))]
-                .into_iter()
-                .collect(),
-        )
+        serde_json::json!({ (resource): { (action): arguments } })
     };
-    let mut command = serde_json::from_value(Value::Object(
-        [(resource.to_owned(), action_value)].into_iter().collect(),
-    ))
-    .map_err(|error| error.to_string())?;
-    if let Some(shorthand) = shorthand
-        && let Some(create) = create_args(&mut command)
-    {
-        create.mount.extend(shorthand);
+    let mut command = serde_json::from_value(request).map_err(|error| error.to_string())?;
+    if let Some(shorthand) = shorthand {
+        create_args(&mut command)
+            .expect("volume belongs to create or run")
+            .mount
+            .extend(shorthand);
     }
-    validate_command(&command).map_err(|error| error.to_string())?;
+    validate_command(&command, results::Output::Default).map_err(|error| error.to_string())?;
     Ok(command)
 }
 
@@ -673,33 +628,47 @@ fn definition() -> clap::Command {
             .exclusive(true),
     );
     root = decorate(root, 0);
-    let mut shortcuts = Vec::new();
-    for resource in root.get_subcommands() {
-        if matches!(resource.get_name(), "machine" | "image") {
-            for action in resource.get_subcommands() {
-                let name = shortcut(resource.get_name(), action.get_name());
-                shortcuts.push(action.clone().name(name).about(format!(
-                    "Shortcut for {} {}",
-                    resource.get_name(),
-                    action.get_name()
-                )));
-            }
-        }
-    }
+    let shortcuts: Vec<_> = shortcuts(&root)
+        .map(|(name, resource, action)| {
+            action
+                .clone()
+                .name(name.to_owned())
+                .about(format!("Shortcut for {resource} {}", action.get_name()))
+        })
+        .collect();
     let resource_count = root.get_subcommands().count();
     for (index, action) in shortcuts.into_iter().enumerate() {
         root = root.subcommand(action.display_order(resource_count + index));
     }
     root.after_help("Global options precede the resource or shortcut. Action options precede operands.\nCreate/run: IMAGE [COMMAND [ARG...]]; exec: MACHINE COMMAND [ARG...].\nAfter IMAGE or exec MACHINE all tokens belong to the guest, with no shell interpretation.\nUse -- before operands to end option parsing; a -- in the guest tail is passed literally.\nThe launcher and packaged guest management environment are located automatically when omitted.\nCLI values override environment values, which override documented defaults.")
 }
-fn shortcut(resource: &str, action: &str) -> String {
-    match (resource, action) {
-        ("machine", "ls") => "ps".into(),
-        ("image", "ls") => "images".into(),
-        ("image", "rm") => "rmi".into(),
-        _ => action.into(),
-    }
+
+fn shortcuts(root: &clap::Command) -> impl Iterator<Item = (&str, &str, &clap::Command)> {
+    root.get_subcommands()
+        .filter(|r| matches!(r.get_name(), "machine" | "image"))
+        .flat_map(|resource| {
+            resource
+                .get_subcommands()
+                .filter(|a| a.get_name() != "help")
+                .map(move |action| {
+                    let resource = resource.get_name();
+                    let name = match (resource, action.get_name()) {
+                        ("machine", "ls") => "ps",
+                        ("image", "ls") => "images",
+                        ("image", "rm") => "rmi",
+                        (_, name) => name,
+                    };
+                    (name, resource, action)
+                })
+        })
 }
+
+fn resolve_shortcut<'a>(root: &'a clap::Command, name: &str) -> Option<(&'a str, &'a str)> {
+    shortcuts(root)
+        .find(|(shortcut, _, _)| *shortcut == name)
+        .map(|(_, resource, action)| (resource, action.get_name()))
+}
+
 fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
     let name = command.get_name().to_owned();
     if depth == 2
@@ -752,7 +721,7 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
             };
             let arg = if name == "run" && arg.get_id() == "restart" {
                 let help = format!(
-                    "{}. Policies other than `no` require `--detach`.",
+                    "{}. Policies other than `{FOREGROUND_RESTART}` require `--detach`.",
                     arg.get_help()
                         .expect("restart policy help")
                         .to_string()
@@ -883,39 +852,56 @@ pub fn describe_contract() -> serde_json::Value {
 
 fn metadata(command: &clap::Command) -> serde_json::Value {
     use serde_json::json;
-    fn node(root: &clap::Command, c: &clap::Command, resource: Option<&str>) -> serde_json::Value {
-        let canonical = resource.map(|r| (r, c.get_name())).or_else(|| {
-            root.get_subcommands()
-                .filter(|r| matches!(r.get_name(), "machine" | "image"))
-                .find_map(|r| {
-                    r.get_subcommands()
-                        .find(|a| shortcut(r.get_name(), a.get_name()) == c.get_name())
-                        .map(|a| (r.get_name(), a.get_name()))
+    fn node(
+        root: &clap::Command,
+        command: &clap::Command,
+        parent: Option<&str>,
+    ) -> serde_json::Value {
+        let name = command.get_name();
+        let canonical = match parent {
+            Some(resource) if resource != root.get_name() => Some((resource, name)),
+            Some(_) => resolve_shortcut(root, name),
+            None => None,
+        };
+        let (resource, action) = canonical.unzip();
+        let action = action.unwrap_or(name);
+        let arguments: Vec<_> = command.get_arguments()
+            .filter(|arg| arg.get_id() != "help")
+            .map(|arg| {
+                let field = arg.get_id().as_str();
+                let defaults: Vec<_> = arg.get_default_values().iter().map(|v| v.to_string_lossy()).collect();
+                let cardinality = arg.get_num_args().map(|range| {
+                    let max = range.max_values();
+                    json!({"min": range.min_values(), "max": (max != usize::MAX).then_some(max)})
+                });
+                json!({
+                    "name": field, "long": arg.get_long(), "short": arg.get_short(),
+                    "value_names": arg.get_value_names().map(|v| v.iter().map(|s| s.as_str()).collect::<Vec<_>>()),
+                    "summary": arg.get_help().map(|s| s.to_string()), "group": arg.get_help_heading(),
+                    "order": arg.get_display_order(), "operand": arg.is_positional(),
+                    "required": arg.is_required_set(), "cardinality": cardinality,
+                    "repetition": if matches!(arg.get_action(), clap::ArgAction::Append) { "accumulate" } else { "reject" },
+                    "input": input_contract(arg),
+                    "values": string_values(arg),
+                    "condition": argument_condition(action, field),
+                    "effective_default": effective_default(arg, resource, action, &defaults),
+                    "hidden": arg.is_hide_set(), "defaults": defaults,
+                    "environment": arg.get_env().map(|s| s.to_string_lossy()),
+                    "conflicts": argument_conflicts(command, arg)
                 })
-        });
-        let (resource, action) = canonical
-            .map(|(r, a)| (Some(r), a))
-            .unwrap_or((resource, c.get_name()));
-        json!({ "name": c.get_name(), "summary": c.get_about().map(|s| s.to_string()),
-            "arguments": c.get_arguments().filter(|a| a.get_id() != "help").map(|a| json!({
-                "name": a.get_id().as_str(), "long": a.get_long(), "short": a.get_short(),
-                "value_names": a.get_value_names().map(|v| v.iter().map(|s| s.as_str()).collect::<Vec<_>>()),
-                "summary": a.get_help().map(|s| s.to_string()), "group": a.get_help_heading(),
-                "order": a.get_display_order(), "operand": a.is_positional(), "required": a.is_required_set(),
-                "cardinality": a.get_num_args().map(|n| json!({"min": n.min_values(), "max": if n.max_values() == usize::MAX { None } else { Some(n.max_values()) }})),
-                "repetition": if matches!(a.get_action(), clap::ArgAction::Append) { "accumulate" } else { "reject" },
-                "input": input_contract(a),
-                "values": string_values(a),
-                "condition": argument_condition(action, a.get_id().as_str()),
-                "effective_default": effective_default(a, resource, action),
-                "hidden": a.is_hide_set(),
-                "defaults": a.get_default_values().iter().map(|v| v.to_string_lossy()).collect::<Vec<_>>(),
-                "environment": a.get_env().map(|s| s.to_string_lossy()),
-                "conflicts": argument_conflicts(c, a)
-            })).collect::<Vec<_>>(),
-            "result": result_contract(c, resource, action),
-            "commands": c.get_subcommands().filter(|c| c.get_name() != "help").map(|child| node(root, child, if matches!(c.get_name(), "machine" | "image" | "network" | "volume") { Some(c.get_name()) } else { resource })).collect::<Vec<_>>() })
+            }).collect();
+        let children: Vec<_> = command
+            .get_subcommands()
+            .filter(|child| child.get_name() != "help")
+            .map(|child| node(root, child, Some(name)))
+            .collect();
+        json!({
+            "name": name, "summary": command.get_about().map(|s| s.to_string()),
+            "arguments": arguments, "commands": children,
+            "result": result_contract(command, resource, action)
+        })
     }
+
     fn result_schema<T: schemars::JsonSchema>() -> schemars::Schema {
         schemars::generate::SchemaSettings::default()
             .for_serialize()
@@ -924,7 +910,9 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
     }
 
     json!({"version": 1, "command": node(command, command, None),
-    "aliases": command.get_subcommands().filter(|c| matches!(c.get_name(), "machine" | "image")).flat_map(|r| r.get_subcommands().filter(|a| a.get_name() != "help").map(move |a| json!({"shortcut":shortcut(r.get_name(),a.get_name()),"canonical":[r.get_name(),a.get_name()]}))).collect::<Vec<_>>(),
+    "aliases": shortcuts(command).map(|(name, resource, action)| json!({
+        "shortcut": name, "canonical": [resource, action.get_name()]
+    })).collect::<Vec<_>>(),
     "grammar": {"global_options": "before resource or shortcut", "action_options": "before operands", "guest_tail": "after create/run IMAGE or exec MACHINE; literal argv, including --", "end_of_options": "-- before operands ends management option parsing"},
     "precedence": ["CLI", "environment", "default"], "timestamps": "UTC milliseconds since Unix epoch; absent timestamps are null",
     "exit_codes": {"success":0,"operation_or_partial_failure":1,"invalid_invocation":2,"process":"foreground run/exec return process exit status when available"},
@@ -954,13 +942,14 @@ fn string_values(arg: &clap::Arg) -> Option<Vec<String>> {
 
 fn argument_condition(action: &str, name: &str) -> serde_json::Value {
     use serde_json::json;
-    match (action, name) {
-        ("run", "output") => json!({"requires":{"detach":true}}),
-        ("run", "restart") => json!({
-            "requires":{"detach":true}, "unless_value":RestartPolicy::No.to_string()
-        }),
-        _ => serde_json::Value::Null,
+    if action != "run" || !matches!(name, "output" | "restart") {
+        return serde_json::Value::Null;
     }
+    let mut condition = json!({"requires": {"detach": true}});
+    if name == "restart" {
+        condition["unless_value"] = json!(FOREGROUND_RESTART.to_string());
+    }
+    condition
 }
 
 fn argument_conflicts<'a>(command: &'a clap::Command, arg: &clap::Arg) -> Vec<&'a str> {
@@ -978,41 +967,6 @@ fn argument_conflicts<'a>(command: &'a clap::Command, arg: &clap::Arg) -> Vec<&'
         })
         .map(|other| other.get_id().as_str())
         .collect()
-}
-
-pub(crate) fn binary_size(bytes: u64) -> String {
-    for (shift, unit) in [(40, "T"), (30, "G"), (20, "M"), (10, "K")] {
-        if bytes >= 1 << shift {
-            return format!("{:.1}{unit}", bytes as f64 / (1u64 << shift) as f64);
-        }
-    }
-    format!("{bytes}B")
-}
-
-#[derive(Args, Deserialize)]
-pub struct ExecArgs {
-    /// Keep stdin open and forward it.
-    #[arg(short = 'i', long)]
-    #[serde(default)]
-    pub interactive: bool,
-    /// Allocate a pseudo-terminal.
-    #[arg(short = 't', long)]
-    #[serde(default)]
-    pub tty: bool,
-    /// Guest user (image default when omitted).
-    #[arg(short = 'u', long)]
-    pub user: Option<String>,
-    /// Guest working directory (image default when omitted).
-    #[arg(short = 'w', long)]
-    pub workdir: Option<String>,
-    /// Environment variable, KEY=value.
-    #[arg(short = 'e', long = "env")]
-    #[serde(default)]
-    pub env: Vec<String>,
-    pub machine: String,
-    /// Command and arguments.
-    #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
-    pub cmd: Vec<String>,
 }
 
 fn pull_parser() -> impl clap::builder::TypedValueParser<Value = PullPolicy> {
@@ -1042,14 +996,12 @@ enum ResultKind {
 }
 fn result_kind(action: &str) -> Option<ResultKind> {
     Some(match action {
-        "ls" | "ps" | "images" => ResultKind::List,
+        "ls" => ResultKind::List,
         "inspect" => ResultKind::Inspect,
         "pull" => ResultKind::OciImage,
         "logs" | "exec" => ResultKind::Stream,
         "run" => ResultKind::Run,
-        "create" | "start" | "stop" | "kill" | "update" | "reimage" | "rm" | "rmi" => {
-            ResultKind::Mutation
-        }
+        "create" | "start" | "stop" | "kill" | "update" | "reimage" | "rm" => ResultKind::Mutation,
         _ => return None,
     })
 }
@@ -1071,7 +1023,24 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
         };
     }
     if t == TypeId::of::<Mount>() {
-        return json!({"type":"mount", "syntax": if arg.get_id() == "volume" {"SOURCE:/GUEST[:ro|rw]"} else {"type=bind|volume,source=SOURCE,target=/GUEST[,readonly[=true|false]][,semantics=simplified|complete]"},"target":"absolute non-root guest path without dot components", "bind_source":"host path; ~/ expands HOME; relative paths resolve against current directory", "readonly":"bind only; explicit readonly fields are invalid for named volumes, including readonly=false; named-volume shorthand accepts :rw", "semantics":{"scope":"bind only", "values":["simplified","complete"], "default":"simplified", "simplified":"requesting guest ownership; chown does not persist ownership; chmod changes host permissions", "complete":"guest ownership and permissions stored in host extended attributes", "shorthand":"simplified; use --mount to select complete"}, "shorthand_bind_prefixes":["/","./","../","~/"]});
+        let syntax = if arg.get_id() == "volume" {
+            "SOURCE:/GUEST[:ro|rw]"
+        } else {
+            "type=bind|volume,source=SOURCE,target=/GUEST[,readonly[=true|false]][,semantics=simplified|complete]"
+        };
+        return json!({
+            "type": "mount", "syntax": syntax,
+            "target": "absolute non-root guest path without dot components",
+            "bind_source": "host path; ~/ expands HOME; relative paths resolve against current directory",
+            "readonly": "bind only; explicit readonly fields are invalid for named volumes, including readonly=false; named-volume shorthand accepts :rw",
+            "semantics": {
+                "scope": "bind only", "values": ["simplified", "complete"], "default": "simplified",
+                "simplified": "requesting guest ownership; chown does not persist ownership; chmod changes host permissions",
+                "complete": "guest ownership and permissions stored in host extended attributes",
+                "shorthand": "simplified; use --mount to select complete"
+            },
+            "shorthand_bind_prefixes": ["/", "./", "../", "~/"]
+        });
     }
     if t == TypeId::of::<SocketBinding>() {
         return json!({"type":"socket_binding", "syntax":"host=/HOST,guest=/GUEST", "endpoints":"absolute non-root paths without . or .. components"});
@@ -1091,7 +1060,12 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     if t == TypeId::of::<PathBuf>() {
         return json!({"type":"path"});
     }
-    json!({"type":"string", "reference": match arg.get_id().as_str() { "machine" | "machines" => Some("machine name, full ID, or unique ID prefix"), "network" => Some("virtual network name, full ID, or unique ID prefix"), _ => None }})
+    let reference = match arg.get_id().as_str() {
+        "machine" | "machines" => Some("machine name, full ID, or unique ID prefix"),
+        "network" => Some("virtual network name, full ID, or unique ID prefix"),
+        _ => None,
+    };
+    json!({"type": "string", "reference": reference})
 }
 
 fn result_contract(
@@ -1105,16 +1079,11 @@ fn result_contract(
         return serde_json::Value::Null;
     };
     let policy = kind.policy(resource);
-    let columns: &[&str] = match policy
-        .formats
-        .contains(&"table")
-        .then_some(resource)
-        .flatten()
-    {
-        Some("machine") => results::MachineSummaryRecord::COLUMNS,
-        Some("image") => results::OciImageRecord::COLUMNS,
-        Some("network") => results::VirtualNetworkRecord::COLUMNS,
-        Some("volume") => results::VolumeRecord::COLUMNS,
+    let columns: &[&str] = match (policy.formats.contains(&"table"), resource) {
+        (true, Some("machine")) => results::MachineSummaryRecord::COLUMNS,
+        (true, Some("image")) => results::OciImageRecord::COLUMNS,
+        (true, Some("network")) => results::VirtualNetworkRecord::COLUMNS,
+        (true, Some("volume")) => results::VolumeRecord::COLUMNS,
         _ => &[],
     };
     let batch = command
@@ -1123,9 +1092,17 @@ fn result_contract(
         .and_then(clap::Arg::get_num_args)
         .is_some_and(|count| count.max_values() > 1)
         .then_some("every independent supplied target attempted in input order; no rollback");
-    json!({"kind":kind,"default_stdout":policy.default_stdout,"json_shape":policy.shape,"schema":policy.schema,"allowed_output":policy.formats,"table_columns":columns,
-        "eligibility":match action { "update" | "reimage" => "stopped", "exec" => "running", _ => "library lifecycle rules" },
-        "batch":batch})
+    let eligibility = match action {
+        "update" | "reimage" => "stopped",
+        "exec" => "running",
+        _ => "library lifecycle rules",
+    };
+    json!({
+        "kind": kind, "default_stdout": policy.default_stdout,
+        "json_shape": policy.shape, "schema": policy.schema,
+        "allowed_output": policy.formats, "table_columns": columns,
+        "eligibility": eligibility, "batch": batch
+    })
 }
 
 struct ResultPolicy<'a> {
@@ -1173,18 +1150,23 @@ impl ResultKind {
         }
     }
 }
-fn effective_default(arg: &clap::Arg, resource: Option<&str>, action: &str) -> serde_json::Value {
+fn effective_default(
+    arg: &clap::Arg,
+    resource: Option<&str>,
+    action: &str,
+    defaults: &[std::borrow::Cow<'_, str>],
+) -> serde_json::Value {
     use serde_json::json;
     let field = arg.get_id().as_str();
     if action == "update"
         && matches!(
             field,
-            "cpus"
-                | "memory"
-                | "pull"
-                | "restart"
-                | "network"
+            "network"
                 | "bridge_interface"
+                | "cpus"
+                | "memory"
+                | "restart"
+                | "pull"
                 | "mount_add"
                 | "mount_remove"
                 | "socket_add"
@@ -1222,14 +1204,9 @@ fn effective_default(arg: &clap::Arg, resource: Option<&str>, action: &str) -> s
     if resource == Some("network") && action == "create" && field == "subnet" {
         return json!({"source":"library_allocation", "range":"unused /24 in 192.168.64.0/24 through 192.168.254.0/24, reserving 105 and 128"});
     }
-    let values: Vec<_> = arg
-        .get_default_values()
-        .iter()
-        .map(|v| v.to_string_lossy())
-        .collect();
-    if values.is_empty() {
+    if defaults.is_empty() {
         json!({"source":"absent"})
     } else {
-        json!({"source":"parser", "values":values})
+        json!({"source":"parser", "values":defaults})
     }
 }

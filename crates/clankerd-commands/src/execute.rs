@@ -1,6 +1,7 @@
 use crate::results::*;
 use crate::{
-    Command, CreateArgs, MachineCommand, OciImageCommand, VirtualNetworkCommand, VolumeCommand,
+    Command, CreateArgs, HostArgs, MachineCommand, OciImageCommand, UpdateArgs,
+    VirtualNetworkCommand, VolumeCommand,
 };
 use libclankerd::{Engine, Error, HostConfig, MachineConfig, MachineHandle};
 use serde::Serialize;
@@ -108,6 +109,51 @@ fn inspect<T>(
         }
     }
     result(records, diagnostics)
+}
+
+impl HostArgs {
+    fn apply(&self, engine: &Engine, host: &mut HostConfig) -> Result<(), Error> {
+        if let Some(reference) = &self.virtual_network_reference {
+            engine
+                .inspect_virtual_network(reference)?
+                .configure_member(host);
+        }
+        if let Some(interface) = &self.bridge_interface {
+            host.virtual_network = None;
+            host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Bridged;
+            host.bridge_interface = Some(interface.clone());
+            host.subnet = libclankerd::Ipv4Subnet::default();
+            host.ipv6_prefix = None;
+        }
+        if let Some(value) = self.cpus {
+            host.cpus = Some(value);
+        }
+        if let Some(value) = self.memory {
+            host.memory = Some(value);
+        }
+        if let Some(value) = self.restart {
+            host.restart_policy = value;
+        }
+        if let Some(value) = self.pull {
+            host.pull_policy = value;
+        }
+        Ok(())
+    }
+}
+
+impl UpdateArgs {
+    fn apply(&self, engine: &Engine, host: &mut HostConfig) -> Result<(), Error> {
+        self.host.apply(engine, host)?;
+        for target in &self.mount_remove {
+            host.mounts.retain(|m| m.target() != target);
+        }
+        host.mounts.extend(self.mount_add.clone());
+        for target in &self.socket_remove {
+            host.socket_bindings.retain(|s| &s.guest_path != target);
+        }
+        host.socket_bindings.extend(self.socket_add.clone());
+        Ok(())
+    }
 }
 
 pub fn create(engine: &Engine, a: CreateArgs) -> Result<MachineHandle, Error> {

@@ -21,8 +21,8 @@ fn main() -> ExitCode {
             command,
             output,
         }) => (*engine, command, output),
-        Ok(Invocation::Describe) => {
-            output::json(&describe_contract());
+        Ok(Invocation::Describe(contract)) => {
+            output::json(&contract);
             return ExitCode::SUCCESS;
         }
         Err(InvocationError { error, json }) => {

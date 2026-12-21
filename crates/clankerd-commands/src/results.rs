@@ -459,20 +459,26 @@ impl TableRecord for VirtualNetworkRecord {
         ]
     }
 }
+fn binary_size(bytes: u64) -> String {
+    for (shift, unit) in [(40, "T"), (30, "G"), (20, "M"), (10, "K")] {
+        if bytes >= 1 << shift {
+            return format!("{:.1}{unit}", bytes as f64 / (1u64 << shift) as f64);
+        }
+    }
+    format!("{bytes}B")
+}
+
 impl TableRecord for VolumeRecord {
     const COLUMNS: &'static [&'static str] = &["VOLUME NAME", "SIZE"];
     fn cells(&self) -> Vec<String> {
-        vec![
-            self.name.clone(),
-            crate::contract::binary_size(self.disk_size),
-        ]
+        vec![self.name.clone(), binary_size(self.disk_size)]
     }
 }
 impl OciImageRecord {
     pub const COLUMNS: &'static [&'static str] = &["IMAGE ID", "REFERENCE", "SIZE"];
 
     pub fn rows<'a>(&'a self, id: &'a str) -> impl Iterator<Item = Vec<String>> + 'a {
-        let size = crate::contract::binary_size(self.size);
+        let size = binary_size(self.size);
         self.references
             .iter()
             .map(String::as_str)
