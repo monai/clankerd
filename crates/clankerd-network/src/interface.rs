@@ -103,7 +103,9 @@ impl Interface {
             Some(value?)
         };
         if expected != actual {
-            return Err("vmnet did not acknowledge the requested IPv6 prefix".into());
+            return Err(format!(
+                "vmnet IPv6 prefix mismatch (requested {expected:?}, returned {actual:?})"
+            ));
         }
         if unsafe { clankerd_vmnet_watch(handle, interface.wake.as_raw_fd()) } != 0 {
             return Err("cannot subscribe to vmnet packet events".into());
