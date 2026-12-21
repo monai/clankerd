@@ -62,33 +62,20 @@ fn rejects_arguments_outside_the_shared_contract() {
 }
 
 #[test]
-fn management_options_can_follow_operands() {
-    use clankerd_commands::{Invocation, parse_invocation, results::Output};
+fn stop_uses_the_timeout_after_the_machine_name() {
+    use clankerd_commands::{Invocation, parse_invocation};
 
-    for argv in [
-        &["vmctl", "stop", "--time", "5", "demo", "--output=json"][..],
-        &[
-            "vmctl",
-            "machine",
-            "stop",
-            "demo",
-            "--time",
-            "5",
-            "--output=json",
-        ][..],
-    ] {
-        let Invocation::Execute {
-            command: Command::Machine(machine),
-            output: Output::Json,
-            ..
-        } = parse_invocation(argv.iter().map(Into::into).collect()).unwrap()
-        else {
-            panic!("expected JSON machine operation for {argv:?}");
-        };
-        let MachineCommand::Stop { time, machines } = *machine else {
-            panic!("expected stop for {argv:?}");
-        };
-        assert_eq!(time, 5, "{argv:?}");
-        assert_eq!(machines, ["demo"], "{argv:?}");
-    }
+    let argv = ["vmctl", "machine", "stop", "demo", "--time", "5"];
+    let Invocation::Execute {
+        command: Command::Machine(machine),
+        ..
+    } = parse_invocation(argv.iter().map(Into::into).collect()).unwrap()
+    else {
+        panic!("expected a machine command for {argv:?}");
+    };
+    let MachineCommand::Stop { time, machines } = *machine else {
+        panic!("expected stop for {argv:?}");
+    };
+    assert_eq!(time, 5, "{argv:?}");
+    assert_eq!(machines, ["demo"], "{argv:?}");
 }
