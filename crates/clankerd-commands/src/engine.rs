@@ -16,14 +16,13 @@ impl EngineOptions {
         }
         cfg.insecure_registries = self.common.insecure_registries.clone();
         let dev_local = std::env::var_os("CLANKERD_VMSPAWN_DEV_LOCAL").is_some_and(|v| v == "1");
-        let libkrun = self.dev_guestd.is_none()
-            && (cfg!(target_os = "macos") || self.vmspawn.is_some())
-            && !dev_local
-            && !self.boot_dir_root;
+        let use_vmspawn =
+            self.dev_guestd.is_none() && (cfg!(target_os = "macos") || self.vmspawn.is_some());
+        let vmspawn_uses_native_defaults = use_vmspawn && !dev_local && !self.boot_dir_root;
         cfg.cache_dir = if let Some(cache) = &self.cache_dir {
             Some(cache.clone())
         } else if wants_cache
-            || libkrun
+            || vmspawn_uses_native_defaults
             || (self.common.state_dir.is_some() && self.runtime_dir.is_none())
         {
             cfg.cache_dir
@@ -36,7 +35,7 @@ impl EngineOptions {
             if let Some(root) = &self.guest_management_environment_source {
                 cfg.populator = Some(Arc::new(LocalGuestdPopulator::new(guestd, root)));
             }
-        } else if cfg!(target_os = "macos") || self.vmspawn.is_some() {
+        } else if use_vmspawn {
             let vmspawn = self
                 .vmspawn
                 .clone()
@@ -54,7 +53,7 @@ impl EngineOptions {
             }
             cfg.vmm = Arc::new(vmm);
             cfg.populator = Some(Arc::new(populator));
-            if !dev_local && !self.boot_dir_root {
+            if vmspawn_uses_native_defaults {
                 cfg.network_attachment_manager =
                     Some(Arc::new(NetworkAttachmentManager::default()));
             }
