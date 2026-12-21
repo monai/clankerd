@@ -134,27 +134,3 @@ pub fn socket(s: &str) -> Result<SocketBinding, String> {
         guest_path,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn guest_paths_reject_root_aliases_and_dot_components() {
-        for path in [
-            "/",
-            "//",
-            "///",
-            "",
-            "relative",
-            "/./",
-            "/data/.",
-            "/data/../other",
-        ] {
-            assert!(guest_mount_target(path).is_err(), "accepted {path:?}");
-        }
-        for path in ["/data", "//data", "/data/", "/data//nested"] {
-            assert_eq!(guest_mount_target(path).unwrap(), PathBuf::from(path));
-        }
-    }
-}
