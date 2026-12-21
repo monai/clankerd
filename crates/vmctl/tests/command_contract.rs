@@ -84,7 +84,6 @@ fn invalid_invocations_are_rejected_before_execution() {
     let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
     for args in [
         vec!["machine", "ls", "--state-dir", "/tmp/invalid"],
-        vec!["network", "create", "team", "--mode", "shared"],
         vec!["create", "--name", "one", "--name", "two", "img"],
         vec![
             "create",
@@ -116,14 +115,32 @@ fn guest_tails_and_end_of_options_preserve_literal_arguments() {
     let guestd = guestd();
     let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
     let out = v(&[
-        "create", "--name", "literal", "img", "--memory", "2G", "--", "tail",
+        "create",
+        "--name",
+        "literal",
+        "img",
+        "--memory",
+        "2G",
+        "--help",
+        "--output=json",
+        "",
+        "--",
+        "tail",
     ]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     let info: serde_json::Value =
         serde_json::from_slice(&v(&["inspect", "literal"]).stdout).unwrap();
     assert_eq!(
         info[0]["config"]["cmd"],
-        serde_json::json!(["--memory", "2G", "--", "tail"])
+        serde_json::json!([
+            "--memory",
+            "2G",
+            "--help",
+            "--output=json",
+            "",
+            "--",
+            "tail"
+        ])
     );
     assert!(info[0]["host_config"]["memory"].is_null());
     let out = v(&[
@@ -418,20 +435,33 @@ fn action_help_groups_options_and_excludes_global_flags() {
 }
 
 #[test]
-fn json_invocation_errors_are_structured_before_any_mutation() {
+fn json_output_applies_to_execution_errors_after_clap_parses_the_invocation() {
     let dir = tempfile::tempdir().unwrap();
     let guestd = guestd();
-    let out = vmctl(
+    let malformed = vmctl(
         dir.path(),
         &guestd,
-        &[
-            "network", "create", "--output", "json", "--mode", "invalid", "team",
-        ],
+        &["stop", "--output=json", "--time", "invalid", "missing"],
     );
-    assert_eq!(out.status.code(), Some(2));
-    let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
-    assert_eq!(error["origin"], "invocation");
-    assert!(out.stdout.is_empty());
+    let stderr = text(&malformed.stderr);
+    assert_eq!(malformed.status.code(), Some(2), "{stderr}");
+    assert!(stderr.starts_with("error: invalid value"), "{stderr}");
+    assert!(malformed.stdout.is_empty());
+
+    for args in [
+        ["stop", "--output=json", "--time", "5", "missing"],
+        ["stop", "missing", "--time", "5", "--output=json"],
+    ] {
+        let out = vmctl(dir.path(), &guestd, &args);
+        let stderr = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {stderr}");
+        let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["origin"], "operation");
+        assert_eq!(error["kind"], "NotFound");
+        assert_eq!(error["target"], "missing");
+        let records: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(records[0]["error"], error);
+    }
 }
 
 #[test]

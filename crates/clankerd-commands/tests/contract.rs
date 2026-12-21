@@ -60,33 +60,33 @@ fn rejects_arguments_outside_the_shared_contract() {
 }
 
 #[test]
-fn selects_json_diagnostics_in_action_option_scope() {
-    for (argv, json) in [
-        (&["vmctl", "machine", "stop", "--output=json"][..], true),
-        (
-            &["vmctl", "machine", "stop", "sample", "--output=json"][..],
-            false,
-        ),
-        (&["vmctl", "--output=json", "machine", "stop"][..], false),
-        (&["vmctl", "machine", "--output=json", "stop"][..], false),
-        (&["vmctl", "exec", "--output=json"][..], false),
-        (
-            &["vmctl", "create", "--name", "--output=json", "alpine"][..],
-            true,
-        ),
-        (
-            &["vmctl", "create", "-e", "--output=json", "alpine"][..],
-            true,
-        ),
-        (
-            &["vmctl", "create", "--name", "--", "--output=json"][..],
-            false,
-        ),
+fn management_options_can_follow_operands() {
+    use clankerd_commands::{Invocation, parse_invocation, results::Output};
+
+    for argv in [
+        &["vmctl", "stop", "--time", "5", "demo", "--output=json"][..],
+        &[
+            "vmctl",
+            "machine",
+            "stop",
+            "demo",
+            "--time",
+            "5",
+            "--output=json",
+        ][..],
     ] {
-        let Err(error) = clankerd_commands::parse_invocation(argv.iter().map(Into::into).collect())
+        let Invocation::Execute {
+            command: Command::Machine(machine),
+            output: Output::Json,
+            ..
+        } = parse_invocation(argv.iter().map(Into::into).collect()).unwrap()
         else {
-            panic!("expected parse error for {argv:?}");
+            panic!("expected JSON machine operation for {argv:?}");
         };
-        assert_eq!(error.json, json, "{argv:?}");
+        let MachineCommand::Stop { time, machines } = *machine else {
+            panic!("expected stop for {argv:?}");
+        };
+        assert_eq!(time, 5);
+        assert_eq!(machines, ["demo"]);
     }
 }

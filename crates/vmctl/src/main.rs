@@ -25,22 +25,7 @@ fn main() -> ExitCode {
             output::json(&contract);
             return ExitCode::SUCCESS;
         }
-        Err(InvocationError { error, json }) => {
-            if !json || !error.use_stderr() {
-                error.exit();
-            }
-            eprintln!(
-                "{}",
-                serde_json::to_string(&Diagnostic {
-                    origin: "invocation",
-                    target: None,
-                    kind: "invalid_invocation".into(),
-                    message: error.to_string(),
-                })
-                .unwrap()
-            );
-            return ExitCode::from(2);
-        }
+        Err(error) => error.exit(),
     };
     let image_pull = matches!(command, Command::Image(OciImageCommand::Pull { .. }));
     match run(engine, command, output) {

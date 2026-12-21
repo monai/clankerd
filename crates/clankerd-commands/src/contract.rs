@@ -1,6 +1,6 @@
 //! Authoritative CLI requests and command metadata. Parsing and help share these definitions.
 use crate::{parse, results};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, FromArgMatches, Parser, Subcommand};
 use libclankerd::{
     DEFAULT_CPUS, DEFAULT_MEMORY, Ipv4Subnet, Mount, PullPolicy, RestartPolicy, SocketBinding,
 };
@@ -283,9 +283,10 @@ pub struct CreateArgs {
     #[arg(long, value_parser = parse::socket)]
     #[serde(default, deserialize_with = "crate::input::sockets")]
     pub socket: Vec<SocketBinding>,
+    #[arg(skip)]
     pub image: String,
     /// Command and arguments.
-    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    #[arg(required = true, trailing_var_arg = true, num_args = 1..)]
     #[serde(default)]
     pub cmd: Vec<String>,
 }
@@ -366,9 +367,10 @@ pub struct ExecArgs {
     #[arg(short = 'e', long = "env")]
     #[serde(default)]
     pub env: Vec<String>,
+    #[arg(skip)]
     pub machine: String,
     /// Command and arguments.
-    #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+    #[arg(required = true, trailing_var_arg = true, num_args = 2..)]
     pub cmd: Vec<String>,
 }
 
@@ -381,52 +383,13 @@ pub enum Invocation {
     },
 }
 
-pub struct InvocationError {
-    pub error: clap::Error,
-    pub json: bool,
-}
-
-pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation, InvocationError> {
-    let mut definition = definition();
-    let mut i = 1;
-    while i < args.len() {
-        let token = args[i].to_string_lossy();
-        if !token.starts_with('-') {
-            break;
-        }
-        let name = token.split('=').next().unwrap();
-        let option = definition
-            .get_arguments()
-            .find(|a| a.get_long().is_some_and(|long| name == format!("--{long}")));
-        i += if option.is_some_and(|a| a.get_action().takes_values()) && !token.contains('=') {
-            2
-        } else {
-            1
-        };
-    }
-    if i < args.len() {
-        let name = args[i].to_string_lossy();
-        if let Some((resource, action)) = resolve_shortcut(&definition, &name) {
-            args.splice(i..=i, [resource.into(), action.into()]);
-        }
-    }
-    definition.build();
+pub fn parse_invocation(args: Vec<std::ffi::OsString>) -> Result<Invocation, clap::Error> {
     if args.len() == 2 && args[1] == "--describe-contract" {
-        return Ok(Invocation::Describe(metadata(&definition)));
+        return Ok(Invocation::Describe(describe_contract()));
     }
-    let mut json = false;
-    if let Some(index) = validate_order(&definition, &args, &mut json)
-        .map_err(|error| InvocationError { error, json })?
-    {
-        args.insert(index, "--".into());
-    }
-    let matches = definition
-        .try_get_matches_from(args)
-        .map_err(|error| InvocationError { error, json })?;
-    let mut leaf = &matches;
-    while let Some((_, child)) = leaf.subcommand() {
-        leaf = child;
-    }
+    let matches = definition(false).try_get_matches_from(args)?;
+    let (name, action) = matches.subcommand().expect("required command");
+    let leaf = action.subcommand().map_or(action, |(_, leaf)| leaf);
     let output = match leaf
         .try_get_one::<String>("output")
         .ok()
@@ -438,10 +401,28 @@ pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation,
         None => results::Output::Default,
         Some(format) => unreachable!("unexpected output format: {format}"),
     };
-    use clap::FromArgMatches;
-    let mut cli =
-        Cli::from_arg_matches(&matches).map_err(|error| InvocationError { error, json })?;
-    if let Some(create) = create_args(&mut cli.command) {
+    let engine = EngineOptions::from_arg_matches(&matches)?;
+    let mut command = match name {
+        "machine" | "image" | "network" | "volume" => Command::from_arg_matches(&matches)?,
+        "ps" => Command::Machine(Box::new(MachineCommand::Ls {
+            all: leaf.get_flag("all"),
+        })),
+        "images" => Command::Image(OciImageCommand::Ls {
+            no_trunc: leaf.get_flag("no_trunc"),
+        }),
+        "rmi" => Command::Image(OciImageCommand::Rm {
+            force: leaf.get_flag("force"),
+            references: leaf
+                .get_many::<String>("images")
+                .expect("required images")
+                .cloned()
+                .collect(),
+        }),
+        "pull" => Command::Image(OciImageCommand::from_arg_matches(&matches)?),
+        _ => Command::Machine(Box::new(MachineCommand::from_arg_matches(&matches)?)),
+    };
+    if let Some(create) = create_args(&mut command) {
+        create.image = create.cmd.remove(0);
         let mut mounts: Vec<_> = ["mount", "volume"]
             .into_iter()
             .flat_map(|id| {
@@ -454,10 +435,15 @@ pub fn parse_invocation(mut args: Vec<std::ffi::OsString>) -> Result<Invocation,
         mounts.sort_by_key(|(index, _)| *index);
         create.mount = mounts.into_iter().map(|(_, mount)| mount.clone()).collect();
     }
-    validate_command(&cli.command, output).map_err(|error| InvocationError { error, json })?;
+    if let Command::Machine(machine) = &mut command
+        && let MachineCommand::Exec(exec) = machine.as_mut()
+    {
+        exec.machine = exec.cmd.remove(0);
+    }
+    validate_command(&command, output)?;
     Ok(Invocation::Execute {
-        engine: Box::new(cli.engine),
-        command: cli.command,
+        engine: Box::new(engine),
+        command,
         output,
     })
 }
@@ -541,7 +527,7 @@ pub fn parse_command(
 ) -> Result<Command, String> {
     use serde_json::Value;
 
-    let mut root = request_definition();
+    let mut root = request_definition(true);
     root.build();
     let leaf = root
         .find_subcommand(resource)
@@ -594,32 +580,73 @@ fn default_network_mode() -> libclankerd::VirtualNetworkMode {
     libclankerd::VirtualNetworkMode::Shared
 }
 
-fn request_definition() -> clap::Command {
+fn guest_operand(action: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match action {
+        "create" | "run" => Some(("image", "IMAGE", "[CMD]...")),
+        "exec" => Some(("machine", "MACHINE", "<CMD>...")),
+        _ => None,
+    }
+}
+
+fn request_definition(structured: bool) -> clap::Command {
     use clap::CommandFactory;
     Cli::command().mut_subcommands(|resource| {
         if resource.get_name() != "machine" {
             return resource;
         }
-        resource.mut_subcommands(|action| {
-            if !matches!(action.get_name(), "create" | "run") {
+        resource.mut_subcommands(|mut action| {
+            let Some((id, operand, _)) = guest_operand(action.get_name()) else {
+                return action;
+            };
+            let requires_command = id == "machine";
+            if structured {
+                action = action
+                    .arg(clap::Arg::new(id).value_name(operand).index(1).required(true))
+                    .mut_arg("cmd", |arg| {
+                        arg.index(2)
+                            .required(requires_command)
+                            .num_args(1..)
+                            .trailing_var_arg(false)
+                    });
+            } else {
+                action = action.mut_arg("cmd", |arg| {
+                    if requires_command {
+                        arg.value_names([operand, "CMD"]).help(
+                            "Existing machine name or identifier, followed by the command and arguments.",
+                        )
+                    } else {
+                        arg.value_name(operand).help(
+                            "OCI image reference, optionally followed by the command and arguments.",
+                        )
+                    }
+                });
+            }
+            if requires_command {
                 return action;
             }
-            action
-                .arg(
-                    clap::Arg::new("volume")
-                        .value_name("VOLUME")
-                        .short('v')
-                        .long("volume")
-                        .action(clap::ArgAction::Append)
-                        .value_parser(parse::parse_mount)
-                        .help("Mount SOURCE:/GUEST[:ro|rw]; bind semantics default to simplified. Use --mount for complete semantics; repeat to accumulate mounts."),
-                )
+            action.arg(
+                clap::Arg::new("volume")
+                    .value_name("VOLUME")
+                    .short('v')
+                    .long("volume")
+                    .action(clap::ArgAction::Append)
+                    .value_parser(parse::parse_mount)
+                    .help("Mount SOURCE:/GUEST[:ro|rw]; bind semantics default to simplified. Use --mount for complete semantics; repeat to accumulate mounts."),
+            )
         })
     })
 }
 
-fn definition() -> clap::Command {
-    let mut root = request_definition();
+fn guest_usage(command: clap::Command, path: &str) -> clap::Command {
+    if let Some((_, operand, tail)) = guest_operand(command.get_name()) {
+        command.override_usage(format!("vmctl {path} [OPTIONS] <{operand}> {tail}"))
+    } else {
+        command
+    }
+}
+
+fn definition(structured: bool) -> clap::Command {
+    let mut root = request_definition(structured);
     root = root.arg(
         clap::Arg::new("describe-contract")
             .long("describe-contract")
@@ -630,17 +657,30 @@ fn definition() -> clap::Command {
     root = decorate(root, 0);
     let shortcuts: Vec<_> = shortcuts(&root)
         .map(|(name, resource, action)| {
-            action
-                .clone()
-                .name(name.to_owned())
-                .about(format!("Shortcut for {resource} {}", action.get_name()))
+            let mut shortcut = action.clone();
+            shortcut = if structured {
+                shortcut.about(format!("Shortcut for {resource} {}", action.get_name()))
+            } else if resource == "machine" {
+                guest_usage(shortcut, name)
+            } else {
+                shortcut
+            };
+            shortcut.name(name.to_owned())
         })
         .collect();
     let resource_count = root.get_subcommands().count();
     for (index, action) in shortcuts.into_iter().enumerate() {
         root = root.subcommand(action.display_order(resource_count + index));
     }
-    root.after_help("Global options precede the resource or shortcut. Action options precede operands.\nCreate/run: IMAGE [COMMAND [ARG...]]; exec: MACHINE COMMAND [ARG...].\nAfter IMAGE or exec MACHINE all tokens belong to the guest, with no shell interpretation.\nUse -- before operands to end option parsing; a -- in the guest tail is passed literally.\nThe launcher and packaged guest management environment are located automatically when omitted.\nCLI values override environment values, which override documented defaults.")
+    if !structured {
+        root = root.mut_subcommand("machine", |machine| {
+            machine.mut_subcommands(|action| {
+                let path = format!("machine {}", action.get_name());
+                guest_usage(action, &path)
+            })
+        });
+    }
+    root.after_help("Global options precede the resource or shortcut. Action options can appear before or after operands, except when passing guest arguments.\nCreate/run: IMAGE [COMMAND [ARG...]]; exec: MACHINE COMMAND [ARG...].\nAfter IMAGE or exec MACHINE all tokens belong to the guest, with no shell interpretation.\nUse -- before operands to end option parsing; a -- in the guest tail is passed literally.\nThe launcher and packaged guest management environment are located automatically when omitted.\nCLI values override environment values, which override documented defaults.")
 }
 
 fn shortcuts(root: &clap::Command) -> impl Iterator<Item = (&str, &str, &clap::Command)> {
@@ -770,82 +810,8 @@ fn decorate(mut command: clap::Command, depth: usize) -> clap::Command {
     command
 }
 
-/// Enforce scopes before clap parses values. Insert `--` at the guest tail so even
-/// management-looking tokens immediately after the leading operand stay literal.
-fn validate_order(
-    command: &clap::Command,
-    args: &[std::ffi::OsString],
-    json: &mut bool,
-) -> Result<Option<usize>, clap::Error> {
-    let mut current = command;
-    let mut operands = false;
-    let mut ended = false;
-    let mut index = 1;
-    while index < args.len() {
-        let token = args[index].to_string_lossy();
-        if token == "--" {
-            ended = true;
-            index += 1;
-            continue;
-        }
-        if !ended && token.starts_with('-') && token != "-" {
-            if operands {
-                return Err(clap::Error::raw(
-                    clap::error::ErrorKind::UnknownArgument,
-                    "action options must precede operands",
-                ));
-            }
-            let takes_next_value = if token.starts_with("--") {
-                let name = token.trim_start_matches('-').split('=').next().unwrap();
-                if let Some(arg) = current.get_arguments().find(|a| a.get_long() == Some(name)) {
-                    if name == "output"
-                        && (token == "--output=json"
-                            || (token == "--output"
-                                && args.get(index + 1).is_some_and(|v| v == "json")))
-                    {
-                        *json = true;
-                    }
-                    arg.get_action().takes_values() && !token.contains('=')
-                } else {
-                    false
-                }
-            } else {
-                token[1..]
-                    .char_indices()
-                    .find(|&(_, short)| {
-                        current.get_arguments().any(|arg| {
-                            arg.get_short() == Some(short) && arg.get_action().takes_values()
-                        })
-                    })
-                    .is_some_and(|(offset, short)| offset + short.len_utf8() == token.len() - 1)
-            };
-            if takes_next_value
-                && args
-                    .get(index + 1)
-                    .is_some_and(|next| next == "-" || !next.to_string_lossy().starts_with('-'))
-            {
-                index += 1;
-            }
-        } else if !ended
-            && !operands
-            && let Some(child) = current.find_subcommand(token.as_ref())
-        {
-            current = child;
-        } else {
-            operands = true;
-            if matches!(current.get_name(), "run" | "create" | "exec")
-                && current.get_arguments().any(|a| a.get_id() == "cmd")
-            {
-                return Ok((!ended).then_some(index));
-            }
-        }
-        index += 1;
-    }
-    Ok(None)
-}
-
 pub fn describe_contract() -> serde_json::Value {
-    let mut command = definition();
+    let mut command = definition(true);
     command.build();
     metadata(&command)
 }
@@ -913,7 +879,7 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
     "aliases": shortcuts(command).map(|(name, resource, action)| json!({
         "shortcut": name, "canonical": [resource, action.get_name()]
     })).collect::<Vec<_>>(),
-    "grammar": {"global_options": "before resource or shortcut", "action_options": "before operands", "guest_tail": "after create/run IMAGE or exec MACHINE; literal argv, including --", "end_of_options": "-- before operands ends management option parsing"},
+    "grammar": {"global_options": "before resource or shortcut", "action_options": "before or after operands, except after create/run IMAGE or exec MACHINE", "guest_tail": "after create/run IMAGE or exec MACHINE; literal argv, including --", "end_of_options": "-- before operands ends management option parsing"},
     "precedence": ["CLI", "environment", "default"], "timestamps": "UTC milliseconds since Unix epoch; absent timestamps are null",
     "exit_codes": {"success":0,"operation_or_partial_failure":1,"invalid_invocation":2,"process":"foreground run/exec return process exit status when available"},
     "empty_operation_results":"[] on setup failure; image pull uses null when no image result exists",
