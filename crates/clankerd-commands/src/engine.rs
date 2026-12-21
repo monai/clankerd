@@ -18,7 +18,7 @@ impl EngineOptions {
         let dev_local = std::env::var_os("CLANKERD_VMSPAWN_DEV_LOCAL").is_some_and(|v| v == "1");
         let use_vmspawn =
             self.dev_guestd.is_none() && (cfg!(target_os = "macos") || self.vmspawn.is_some());
-        let vmspawn_uses_native_defaults = use_vmspawn && !dev_local && !self.boot_dir_root;
+        let vmspawn_uses_native_defaults = use_vmspawn && !dev_local;
         cfg.cache_dir = if let Some(cache) = &self.cache_dir {
             Some(cache.clone())
         } else if wants_cache

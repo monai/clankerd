@@ -25,8 +25,7 @@ fn a_competing_start_conflicts_before_readiness_and_after_the_winning_cli_exits(
         cmd.env_remove("CLANKERD_DEV_GUESTD")
             .env("CLANKERD_VMSPAWN", &helper)
             .env("CLANKERD_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE", &source)
-            .env("CLANKERD_VMSPAWN_DEV_LOCAL", "1")
-            .env("CLANKERD_BOOT_DIR_ROOT", "true");
+            .env("CLANKERD_VMSPAWN_DEV_LOCAL", "1");
         cmd
     };
     for name in ["winner", "contender"] {

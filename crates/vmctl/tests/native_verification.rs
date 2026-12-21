@@ -79,8 +79,7 @@ impl NativeVerification {
                 .env("CLANKERD_STATE_DIR", self.evidence.join("state"))
                 .env("CLANKERD_RUNTIME_DIR", self.evidence.join("run"))
                 .env_remove("CLANKERD_DEV_GUESTD")
-                .env_remove("CLANKERD_VMSPAWN_DEV_LOCAL")
-                .env_remove("CLANKERD_BOOT_DIR_ROOT"),
+                .env_remove("CLANKERD_VMSPAWN_DEV_LOCAL"),
             &prefix,
             Duration::from_secs(180),
         );

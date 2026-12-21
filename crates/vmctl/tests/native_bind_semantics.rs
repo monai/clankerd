@@ -84,7 +84,6 @@ impl NativeShare {
             .env("CLANKERD_RUNTIME_DIR", self.dir.path().join("run"))
             .env_remove("CLANKERD_DEV_GUESTD")
             .env_remove("CLANKERD_VMSPAWN_DEV_LOCAL")
-            .env_remove("CLANKERD_BOOT_DIR_ROOT")
             .output()
             .unwrap()
     }

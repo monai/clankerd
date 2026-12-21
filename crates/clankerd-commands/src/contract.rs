@@ -29,9 +29,6 @@ pub struct EngineOptions {
     /// Image cache directory.
     #[arg(long, env = "CLANKERD_CACHE_DIR", value_name = "DIR")]
     pub cache_dir: Option<PathBuf>,
-    /// Boot the machine's `boot/` directory as the guest root.
-    #[arg(long, env = "CLANKERD_BOOT_DIR_ROOT", hide = true)]
-    pub boot_dir_root: bool,
     /// Path to the clankerd-vmspawn launcher.
     #[arg(long, env = "CLANKERD_VMSPAWN", value_name = "PATH")]
     pub vmspawn: Option<PathBuf>,
