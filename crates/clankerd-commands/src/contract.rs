@@ -118,13 +118,15 @@ pub enum MachineCommand {
     Create(CreateArgs),
     /// Start created or exited machines.
     Start {
-        #[arg(required = true)]
+        #[arg(required = true, help = machine_operand_help())]
         machines: Vec<String>,
     },
-    /// Update host settings on stopped machines. Omitted settings keep their saved values.
+    /// Update stopped machines. Omitted settings keep their saved values.
+    /// Choosing a virtual network replaces the saved bridge interface and vice versa.
     Update(UpdateArgs),
     /// Replace a stopped machine's root disk from an OCI image. Keep volumes and overrides.
     Reimage {
+        #[arg(help = machine_operand_help())]
         machine: String,
         /// OCI image reference for the replacement root disk.
         image: String,
@@ -137,28 +139,31 @@ pub enum MachineCommand {
         #[arg(short = 't', long = "time", default_value_t = default_stop_time())]
         #[serde(default = "default_stop_time")]
         time: u64,
-        #[arg(required = true)]
+        #[arg(required = true, help = machine_operand_help())]
         machines: Vec<String>,
     },
     /// Forcibly terminate machines.
     Kill {
-        #[arg(required = true)]
+        #[arg(required = true, help = machine_operand_help())]
         machines: Vec<String>,
     },
     /// List machines.
     Ls {
-        /// Include stopped machines.
+        /// List machines in every state. By default, only running machines are listed.
         #[arg(short, long)]
         #[serde(default)]
         all: bool,
     },
     /// Inspect machine configuration and state.
     Inspect {
-        #[arg(required = true)]
+        #[arg(required = true, help = machine_operand_help())]
         machines: Vec<String>,
     },
     /// Print a machine's console output from the kernel, guestd and workload.
-    Logs { machine: String },
+    Logs {
+        #[arg(help = machine_operand_help())]
+        machine: String,
+    },
     /// Run a command in a running machine.
     Exec(ExecArgs),
     /// Remove machines, retaining named volumes.
@@ -167,7 +172,7 @@ pub enum MachineCommand {
         #[arg(short, long)]
         #[serde(default)]
         force: bool,
-        #[arg(required = true)]
+        #[arg(required = true, help = machine_operand_help())]
         machines: Vec<String>,
     },
 }
@@ -241,15 +246,18 @@ const FOREGROUND_RESTART: RestartPolicy = RestartPolicy::No;
 const CPU_HELP: &str = "Virtual CPU count (positive integer)";
 const MEMORY_HELP: &str = "Guest memory size";
 const SIZE_FORMAT: &str = "Use bytes or an integer with K/M/G/T and optional B/iB (powers of 1024)";
-const OCI_IMAGE_REFERENCE: &str = "OCI image reference";
-const MACHINE_REFERENCE: &str = "Machine name, full ID, or unique ID prefix";
+const MACHINE_REFERENCE: &str = "machine name, full ID, or unique ID prefix";
+
+const SUBNET_CONSTRAINTS: &str = "aligned RFC1918, prefix /8 through /30";
 const MOUNT_SYNTAX: &str = "type=bind|volume,source=SOURCE,target=/GUEST[,readonly[=true|false]][,semantics=simplified|complete]";
 const VOLUME_SYNTAX: &str = "SOURCE:/GUEST[:ro|rw]";
 const SOCKET_SYNTAX: &str = "host=/HOST,guest=/GUEST";
-const MOUNT_READONLY: &str = "Only bind mounts accept a readonly field, even when false";
+const MOUNT_READONLY: &str = "Only bind mounts accept semantics or readonly, even readonly=false";
+const BIND_DEFAULT: &str = "simplified";
+const BIND_SHORTHAND: &str = "Shorthand uses simplified bind semantics";
 const VOLUME_READONLY: &str = "Only bind mounts accept :ro";
 const RESTART_VALUES: &[&str] = &["no", "always", "unless-stopped", "on-failure[:N]"];
-const BIND_SIMPLIFIED: &str = "In simplified mode, the guest caller appears to own files. chown does not persist ownership. chmod changes host permissions";
+const BIND_SIMPLIFIED: &str = "In simplified mode, files appear owned by the guest user. chown does not persist ownership. chmod changes host permissions";
 const BIND_COMPLETE: &str =
     "Complete mode stores guest ownership and permissions in host extended attributes";
 
@@ -364,7 +372,7 @@ pub struct UpdateArgs {
     #[arg(long, value_parser = parse::guest_socket_path)]
     #[serde(default, deserialize_with = "crate::input::guest_socket_paths")]
     pub socket_remove: Vec<PathBuf>,
-    #[arg(required = true)]
+    #[arg(required = true, help = machine_operand_help())]
     pub machines: Vec<String>,
 }
 
@@ -593,6 +601,10 @@ pub fn parse_command(
     Ok(command)
 }
 
+fn machine_operand_help() -> String {
+    format!("Specify a {MACHINE_REFERENCE}")
+}
+
 fn default_stop_time() -> u64 {
     10
 }
@@ -619,14 +631,14 @@ fn request_definition(definition: Definition) -> clap::Command {
                     "image",
                     "IMAGE",
                     false,
-                    OCI_IMAGE_REFERENCE,
+                    "Specify an OCI image reference".to_owned(),
                     "optionally followed by the guest command and arguments",
                 ),
                 "exec" => (
                     "machine",
                     "MACHINE",
                     true,
-                    MACHINE_REFERENCE,
+                    machine_operand_help(),
                     "followed by the guest command and arguments",
                 ),
                 _ => return action,
@@ -772,7 +784,6 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
         command = command.mut_arg(id, |arg| {
             let create = matches!(name.as_str(), "create" | "run");
             let arg = match arg.get_id().as_str() {
-                "machine" | "machines" if arg.get_help().is_none() => arg.help(MACHINE_REFERENCE),
                 "network" if create => append_help(
                     arg,
                     "Defaults to the shared network unless a bridge interface is set",
@@ -848,7 +859,7 @@ fn append_help(arg: clap::Arg, detail: &str) -> clap::Arg {
 
 fn cli_argument_help(arg: clap::Arg, action: &str) -> clap::Arg {
     match arg.get_id().as_str() {
-        "subnet" => append_help(arg, "Supply an aligned RFC1918 IPv4 CIDR"),
+        "subnet" => append_help(arg, &format!("Use an IPv4 CIDR ({SUBNET_CONSTRAINTS})")),
         "memory" | "size" => append_help(arg, SIZE_FORMAT),
         "interactive" if action == "run" => {
             append_help(arg, "Forward local stdin during foreground runs")
@@ -866,13 +877,13 @@ fn cli_argument_help(arg: clap::Arg, action: &str) -> clap::Arg {
             let arg = append_help(arg, &format!("Use {MOUNT_SYNTAX}. Repeat for each mount"));
             let summary = arg.get_help().expect("mount help").to_string();
             arg.long_help(format!(
-                "{summary}.\n\n{MOUNT_READONLY}. Only bind mounts accept semantics (default simplified). {BIND_SIMPLIFIED}. {BIND_COMPLETE}."
+                "{summary}.\n\n{MOUNT_READONLY}. Bind semantics default to {BIND_DEFAULT}. {BIND_SIMPLIFIED}. {BIND_COMPLETE}."
             ))
         }
         "volume" => append_help(
             arg,
             &format!(
-                "Use {VOLUME_SYNTAX}. Repeat for each mount. {VOLUME_READONLY}. Bind mounts use simplified semantics. Use --mount for complete semantics."
+                "Use {VOLUME_SYNTAX}. Repeat for each mount. {VOLUME_READONLY}. {BIND_SHORTHAND}. Use --mount for complete semantics."
             ),
         ),
         "socket" | "socket_add" => append_help(arg, &format!("Use {SOCKET_SYNTAX}")),
@@ -1053,7 +1064,7 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     }
     if t == TypeId::of::<u64>() {
         return if matches!(arg.get_id().as_str(), "memory" | "size") {
-            json!({"type":"size", "grammar":"integer with optional K/M/G/T suffix, optionally B/iB; powers of 1024"})
+            json!({"type":"size", "grammar":SIZE_FORMAT})
         } else {
             json!({"type":"integer", "minimum":0})
         };
@@ -1070,10 +1081,10 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
             "bind_source": "For bind mounts, use a host path. ~/ expands HOME. Relative paths resolve against the current directory",
             "readonly": readonly,
             "semantics": {
-                "scope": "bind only", "values": ["simplified", "complete"], "default": "simplified",
+                "scope": "bind only", "values": ["simplified", "complete"], "default": BIND_DEFAULT,
                 "simplified": BIND_SIMPLIFIED,
                 "complete": BIND_COMPLETE,
-                "shorthand": "simplified; use --mount to select complete"
+                "shorthand": BIND_SHORTHAND
             },
             "shorthand_bind_prefixes": ["/", "./", "../", "~/"]
         });
@@ -1088,7 +1099,7 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
         return json!({"type":"pull_policy"});
     }
     if t == TypeId::of::<Ipv4Subnet>() {
-        return json!({"type":"IPv4 CIDR", "constraints":"aligned RFC1918, prefix /8 through /30"});
+        return json!({"type":"IPv4 CIDR", "constraints":SUBNET_CONSTRAINTS});
     }
     if t == TypeId::of::<libclankerd::VirtualNetworkMode>() {
         return json!({"type":"network_kind"});
@@ -1097,7 +1108,7 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
         return json!({"type":"path"});
     }
     let reference = match arg.get_id().as_str() {
-        "machine" | "machines" => Some("machine name, full ID, or unique ID prefix"),
+        "machine" | "machines" => Some(MACHINE_REFERENCE),
         "network" => Some("virtual network name, full ID, or unique ID prefix"),
         _ => None,
     };

@@ -113,9 +113,11 @@ fn input_schema(action: &Value) -> Value {
                 ));
                 let semantics = &input["semantics"];
                 if name == "volume" {
-                    description.push_str(
-                        " Shorthand uses simplified bind semantics. Use mount for complete semantics.",
-                    );
+                    let shorthand = semantics["shorthand"]
+                        .as_str()
+                        .expect("shorthand bind semantics");
+                    description
+                        .push_str(&format!(" {shorthand}. Use mount for complete semantics."));
                 } else {
                     let default = semantics["default"]
                         .as_str()
@@ -127,7 +129,7 @@ fn input_schema(action: &Value) -> Value {
                         .as_str()
                         .expect("complete bind semantics");
                     description.push_str(&format!(
-                        " The semantics option is bind-only and defaults to {default}. {simplified}. {complete}."
+                        " Bind semantics default to {default}. {simplified}. {complete}."
                     ));
                 }
             }
