@@ -60,6 +60,61 @@ graceful stop, timeout escalation, and machine removal.
 Each CLI command has a 180-second deadline. On timeout, the runner kills the
 command group. Check `cleanup.json` for the VM removal result.
 
+### Networking
+
+`verify-host-networking` builds the signed bundle and runs one ignored
+journey (`networking_check_reports_address_timing_reuse_and_idle_silence`
+in `crates/vmctl/tests/native_verification.rs`). It needs the network
+helper installed from the same bundle (see [Network helper](#network-helper);
+installation requires administrator authorization) and registry access for
+`IMAGE` (default `ghcr.io/monai/clankers:slim`). It uses a fresh
+evidence/state directory and removes only the machines and networks it
+registered (`net-shared`, `net-hostonly`, `net-dead`, `net-shared-check`,
+`net-host-check`). On Linux the target fails with a reason instead of
+running: Linux tests cannot show boot timing, DHCP behaviour or real
+traffic.
+
+```sh
+mise exec -- cmake --build --preset default --target verify-host-networking
+```
+
+Checks, each reported on one line and quiet otherwise:
+
+1. **Dead network.** Fixture, defined explicitly: no CLI seam creates a
+   permanently unanswered DHCP server at this base, so a machine on a
+   fresh shared network is started and `exec` runs immediately, with no
+   wait for any address. Boot and exec must not be gated on an address.
+2. **Address timing.** Polling `machine inspect` `network_status.address_details`
+   (eth0 only) from just before `machine run`. Shared requires an IPv4
+   address and a non-link-local IPv6 address within 60s and prints both
+   timings and addresses. Host-only requires IPv4 within 60s; a
+   non-link-local IPv6 address gets a 10s grace after IPv4, then the
+   result is a skip, not a failure — host-only networks have no
+   helper-chosen IPv6 yet (ticket 13), so only link-local may appear.
+   Link-local arrival is printed separately.
+3. **IPv4 reuse.** The shared machine's IPv4 address is recorded, the
+   machine is stopped and restarted, and the new IPv4 address is polled
+   (60s). The result reports `reused=true|false` with both addresses;
+   reuse is reported, not asserted, because macOS may hold a released
+   address.
+4. **Idle machine.** After a restart the guest workload is only `sleep`.
+   An exec waits 5s, then scans `/proc/net/tcp{,6}` for an ESTABLISHED
+   (state `01`) socket with a non-loopback, non-unspecified remote. That
+   is indirect proof for persistent TCP only; it does not assert UDP
+   (DHCP is the guest's own address setup) or ICMP, and it does not
+   rely on a probe field (there is none after ticket 04).
+5. **IPv6 when macOS omits the subnet.** No inspect/CLI seam distinguishes
+   macOS omitting the IPv6 subnet from reporting it: ticket 03 makes a
+   missing subnet granted and logs it only inside the helper daemon.
+   The shared IPv6 line therefore reports `ipv6-omitted-subnet: unknown`
+   and claims IPv6 works, without claiming the omitted case was
+   exercised. No field was added for this.
+
+A failure shows what failed, what was expected and what happened (the
+poll reports all three families' first-seen values). A skipped check
+says why. Return the Cargo exit status and the evidence directory, as
+for the lifecycle journey.
+
 Return the Cargo exit status and the printed `/tmp/clankerd-verification-*`
 directory for either test. It contains numbered commands, results, streams,
 console output, cleanup status, and source and artifact identity. The manifest

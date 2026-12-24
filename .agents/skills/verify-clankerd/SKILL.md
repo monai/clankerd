@@ -40,3 +40,15 @@ Unverified: The existing native target covers bind semantics only. Named-volume 
 ```
 
 Use exact revision identifiers and actual results in a real handoff. Read the checked-in verification scaffold before requesting its group commands. Do not invent a command for a planned group.
+
+## Networking check
+
+`verify-host-networking` is the one command for the networking journey (ticket 07). It builds the signed bundle and runs the ignored `networking_check_reports_address_timing_reuse_and_idle_silence` test in `crates/vmctl/tests/native_verification.rs`, using a fresh evidence/state directory and removing only the machines and networks it created:
+
+```sh
+mise exec -- cmake --build --preset default --target verify-host-networking
+```
+
+Prerequisites: Apple Silicon macOS, the network helper installed from the same bundle (`install-network-helper`, which requires administrator authorization), and registry access for `IMAGE` (default `ghcr.io/monai/clankers:slim`). On Linux the target fails with "Native verification requires Apple Silicon macOS"; it does not prove the journey.
+
+A passing run is quiet apart from one reported line per check: dead-network exec, shared IPv4/IPv6 timing with addresses, IPv4 reuse after a restart, idle silence, and host-only IPv4 timing. Host-only IPv6 is a skip, not a failure, until ticket 13 gives host-only networks a helper-chosen IPv6 address. The shared IPv6 line reports the omitted-subnet case as `unknown`, because no inspect seam distinguishes macOS omitting the subnet from reporting it. See [execution and evidence](references/execution.md) for the exact fixtures and seams.

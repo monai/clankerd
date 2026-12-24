@@ -10,6 +10,10 @@ struct NativeVerification {
     binary: PathBuf,
     sequence: std::cell::Cell<usize>,
     cleaned: std::cell::Cell<bool>,
+    // Only resources a journey registers here are removed by `cleanup`,
+    // so a run never touches machines or networks it did not create.
+    machines: std::cell::RefCell<Vec<String>>,
+    networks: std::cell::RefCell<Vec<String>>,
 }
 
 impl NativeVerification {
@@ -59,6 +63,8 @@ impl NativeVerification {
             evidence,
             binary,
             sequence: std::cell::Cell::new(0),
+            machines: std::cell::RefCell::new(Vec::new()),
+            networks: std::cell::RefCell::new(Vec::new()),
         }
     }
 
@@ -107,21 +113,63 @@ impl NativeVerification {
         .to_owned()
     }
 
+    fn remember_machine(&self, name: &str) {
+        let mut machines = self.machines.borrow_mut();
+        if !machines.iter().any(|owned| owned == name) {
+            machines.push(name.to_owned());
+        }
+    }
+
+    fn remember_network(&self, name: &str) {
+        let mut networks = self.networks.borrow_mut();
+        if !networks.iter().any(|owned| owned == name) {
+            networks.push(name.to_owned());
+        }
+    }
+
     fn cleanup(&self) -> bool {
-        self.run(&["machine", "logs", "example"]);
-        let success = self.run(&["machine", "rm", "-f", "example"]) == Some(0);
+        let machines = self.machines.borrow().clone();
+        let networks = self.networks.borrow().clone();
+        let mut success = true;
+        // Machines first: a network in use refuses removal. Logs are
+        // collected before removal, as before, but are best effort.
+        for machine in &machines {
+            self.run(&["machine", "logs", machine]);
+            if self.run(&["machine", "rm", "-f", machine]) != Some(0) {
+                success = false;
+            }
+        }
+        for network in &networks {
+            if self.run(&["network", "rm", network]) != Some(0) {
+                success = false;
+            }
+        }
         self.cleaned.set(success);
         let _ = fs::write(
             self.evidence.join("cleanup.json"),
-            format!("{{\"success\":{success}}}"),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "success": success, "machines": machines, "networks": networks
+            }))
+            .unwrap(),
         );
         if !success {
-            eprintln!(
-                "cleanup required:\nexport CLANKERD_STATE_DIR={}\nexport CLANKERD_RUNTIME_DIR={}\n{} machine rm -f example",
-                shell_quote(&self.evidence.join("state")),
-                shell_quote(&self.evidence.join("run")),
-                shell_quote(&self.binary)
-            );
+            let mut retry = String::from("cleanup required:\nexport CLANKERD_STATE_DIR=");
+            retry.push_str(&shell_quote(&self.evidence.join("state")));
+            retry.push_str("\nexport CLANKERD_RUNTIME_DIR=");
+            retry.push_str(&shell_quote(&self.evidence.join("run")));
+            for machine in &machines {
+                retry.push_str(&format!(
+                    "\n{} machine rm -f {machine}",
+                    shell_quote(&self.binary)
+                ));
+            }
+            for network in &networks {
+                retry.push_str(&format!(
+                    "\n{} network rm {network}",
+                    shell_quote(&self.binary)
+                ));
+            }
+            eprintln!("{retry}");
         }
         success
     }
@@ -140,9 +188,145 @@ impl Drop for NativeVerification {
 }
 
 fn inspect(native: &NativeVerification) -> serde_json::Value {
-    let output = native.ok(&["machine", "inspect", "example"]);
+    inspect_named(native, "example")
+}
+
+fn inspect_named(native: &NativeVerification, name: &str) -> serde_json::Value {
+    let output = native.ok(&["machine", "inspect", name]);
     let records: Vec<serde_json::Value> = serde_json::from_str(&output).unwrap();
-    records.into_iter().next().unwrap()
+    records.into_iter().next().unwrap_or_else(|| {
+        panic!(
+            "inspect {name:?} returned no record; evidence {}",
+            native.evidence.display()
+        )
+    })
+}
+
+/// First addresses seen on `eth0`, timed from `started` (just before the
+/// `machine run`/`start` that booted the machine). An IPv6 address of
+/// interest is non-link-local: link-local alone proves the interface is
+/// up, not that macOS assigned a routable subnet. Link-local arrival is
+/// recorded separately for the report.
+struct FirstAddresses {
+    ipv4: Option<(std::time::Duration, String)>,
+    ipv6: Option<(std::time::Duration, String)>,
+    ipv6_link_local: Option<(std::time::Duration, String)>,
+}
+
+/// Poll `machine inspect` until both required families appear, or the
+/// IPv4 address has been present for `ipv6_grace` (host-only, where no
+/// helper-chosen IPv6 exists yet: ticket 13). `require_ipv6` waits for a
+/// global/ULA IPv6 address; otherwise the grace bounds the wait.
+fn wait_for_addresses(
+    native: &NativeVerification,
+    name: &str,
+    started: std::time::Instant,
+    timeout: std::time::Duration,
+    require_ipv6: bool,
+    ipv6_grace: std::time::Duration,
+) -> FirstAddresses {
+    let mut found = FirstAddresses {
+        ipv4: None,
+        ipv6: None,
+        ipv6_link_local: None,
+    };
+    loop {
+        let elapsed = started.elapsed();
+        let record = inspect_named(native, name);
+        if let Some(details) = record["network_status"]["address_details"].as_array() {
+            for detail in details {
+                if detail["interface"].as_str() != Some("eth0") {
+                    continue;
+                }
+                let Some(text) = detail["address"].as_str() else {
+                    continue;
+                };
+                let Ok(address) = text.parse::<std::net::IpAddr>() else {
+                    continue;
+                };
+                let text = address.to_string();
+                if address.is_ipv4()
+                    && !address.is_loopback()
+                    && !address.is_unspecified()
+                    && found.ipv4.is_none()
+                {
+                    found.ipv4 = Some((elapsed, text.clone()));
+                } else if let std::net::IpAddr::V6(address) = address {
+                    if address.is_unicast_link_local() {
+                        if found.ipv6_link_local.is_none() {
+                            found.ipv6_link_local = Some((elapsed, text));
+                        }
+                    } else if !address.is_loopback()
+                        && !address.is_unspecified()
+                        && found.ipv6.is_none()
+                    {
+                        found.ipv6 = Some((elapsed, text));
+                    }
+                }
+            }
+        }
+        // Done with both families, or (when IPv6 is not required) once
+        // IPv4 has been present for the IPv6 grace period.
+        let done = found.ipv4.is_some()
+            && (found.ipv6.is_some()
+                || (!require_ipv6
+                    && found
+                        .ipv4
+                        .as_ref()
+                        .is_some_and(|(at, _)| elapsed.saturating_sub(*at) >= ipv6_grace)));
+        if done {
+            break;
+        }
+        // The grace case ends via `done` above, so the timeout caps the
+        // wait for IPv4 (and, when required, for IPv6) without cutting
+        // the host-only IPv6 grace short.
+        if elapsed >= timeout && (found.ipv4.is_none() || require_ipv6) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    found
+}
+
+/// Start a detached `sleep` workload and return the instant just before
+/// `machine run`, so address polling times from boot, not from after it.
+fn run_sleep_machine(
+    native: &NativeVerification,
+    name: &str,
+    network: &str,
+    image: &str,
+) -> std::time::Instant {
+    let started = std::time::Instant::now();
+    native.ok(&[
+        "machine",
+        "run",
+        "-d",
+        "--name",
+        name,
+        "--network",
+        network,
+        "--entrypoint",
+        "/bin/sh",
+        image,
+        "-c",
+        "exec sleep 3600",
+    ]);
+    native.remember_machine(name);
+    started
+}
+
+// Stop only: `cleanup` is the sole remover (logs, then `machine rm -f`
+// for each registered machine, then each registered network), so a
+// second removal here would make cleanup report a missing resource.
+fn stop_machine(native: &NativeVerification, name: &str) {
+    native.ok(&["machine", "stop", "-t", "15", name]);
+}
+
+fn format_first(found: &Option<(std::time::Duration, String)>) -> String {
+    found
+        .as_ref()
+        .map(|(elapsed, address)| format!("{:.3}s {address}", elapsed.as_secs_f64()))
+        .unwrap_or_else(|| "none".into())
 }
 
 #[test]
@@ -184,6 +368,7 @@ fn lifecycle_preserves_machine_after_workload_exit_and_disk_across_boots() {
         "-ec",
         workload,
     ]);
+    native.remember_machine("example");
     native.ok(&[
         "machine", "exec", "example", "sh", "-ec",
         &format!(
@@ -285,6 +470,7 @@ fn foreground_dockerd_runs_as_workload_pid_one_and_stops_cleanly() {
         "--firewall-backend=nftables",
     ]);
     native.ok(&run);
+    native.remember_machine("example");
     native.ok(&[
         "machine",
         "exec",
@@ -323,4 +509,170 @@ fn foreground_dockerd_runs_as_workload_pid_one_and_stops_cleanly() {
     assert_eq!(state["state"]["status"], "exited");
     assert_eq!(state["workload"]["exit_code"], 0);
     assert!(native.cleanup(), "owned machine removal succeeds");
+}
+
+#[test]
+#[ignore = "requires signed Apple Silicon artifact, network helper and registry access"]
+fn networking_check_reports_address_timing_reuse_and_idle_silence() {
+    // One Mac-only journey: boot/exec without addresses, address timing
+    // on shared and host-only, IPv4 reuse across a restart, and an idle
+    // machine making no outside connection. Linux cannot show any of
+    // these (local guest skips network setup); on Linux the CMake target
+    // fails with a reason instead of running this test.
+    let image = std::env::var("IMAGE").unwrap_or_else(|_| "ghcr.io/monai/clankers:slim".into());
+    let native = NativeVerification::new("networking", &image);
+    native.ok(&["--version"]);
+    native.ok(&["network", "create", "--mode", "shared", "net-shared"]);
+    native.remember_network("net-shared");
+    native.ok(&["network", "create", "--mode", "host-only", "net-hostonly"]);
+    native.remember_network("net-hostonly");
+
+    // (1) Dead network. Fixture, defined explicitly: there is no CLI seam
+    // for a permanently unanswered DHCP server at this base, so "dead"
+    // means start returns and exec succeeds immediately, with no wait
+    // for any address. That is what ticket 05 guarantees; an address may
+    // already have arrived by the time exec runs, which does not weaken
+    // the check that boot/exec were not gated on it.
+    run_sleep_machine(&native, "net-dead", "net-shared", &image);
+    assert_eq!(
+        native.ok(&[
+            "machine",
+            "exec",
+            "net-dead",
+            "sh",
+            "-ec",
+            "echo dead-exec-ok"
+        ]),
+        "dead-exec-ok",
+        "expected immediate exec on a machine whose addresses may not have arrived yet"
+    );
+    assert_eq!(
+        inspect_named(&native, "net-dead")["workload"]["status"],
+        "running"
+    );
+    eprintln!(
+        "networking dead: exec succeeded immediately after start, without waiting for an address"
+    );
+    stop_machine(&native, "net-dead");
+
+    // (2) Shared timing: time from just before `machine run` to the first
+    // IPv4 and first non-link-local IPv6 in `address_details`.
+    let started = run_sleep_machine(&native, "net-shared-check", "net-shared", &image);
+    let shared = wait_for_addresses(
+        &native,
+        "net-shared-check",
+        started,
+        Duration::from_secs(60),
+        true,
+        Duration::ZERO,
+    );
+    assert!(
+        shared.ipv4.is_some(),
+        "shared: expected an IPv4 address within 60s of boot, got ipv4={} ipv6={} ipv6-link-local={}",
+        format_first(&shared.ipv4),
+        format_first(&shared.ipv6),
+        format_first(&shared.ipv6_link_local)
+    );
+    assert!(
+        shared.ipv6.is_some(),
+        "shared: expected a non-link-local IPv6 address within 60s of boot, got ipv4={} ipv6={} ipv6-link-local={}",
+        format_first(&shared.ipv4),
+        format_first(&shared.ipv6),
+        format_first(&shared.ipv6_link_local)
+    );
+    // (5) Omitted IPv6 subnet: no CLI/inspect seam distinguishes macOS
+    // omitting the subnet from reporting it (ticket 03 logs it inside
+    // the helper daemon only). Report "unknown" rather than claiming
+    // the omitted case was exercised.
+    eprintln!(
+        "networking shared: ipv4 {} ; ipv6 {} ; ipv6-link-local {} ; ipv6-omitted-subnet: unknown (IPv6 works; no inspect seam distinguishes macOS omitting the subnet from reporting it)",
+        format_first(&shared.ipv4),
+        format_first(&shared.ipv6),
+        format_first(&shared.ipv6_link_local)
+    );
+    let first_ipv4 = shared.ipv4.unwrap().1;
+
+    // (3) IPv4 reuse: stop, restart, wait for IPv4 again, report whether
+    // it is the address released by the stop. Reported, not asserted:
+    // macOS may hold a released address (see spec, Known limits).
+    native.ok(&["machine", "stop", "-t", "15", "net-shared-check"]);
+    let restarted = std::time::Instant::now();
+    native.ok(&["machine", "start", "net-shared-check"]);
+    let after = wait_for_addresses(
+        &native,
+        "net-shared-check",
+        restarted,
+        Duration::from_secs(60),
+        false,
+        Duration::ZERO,
+    );
+    assert!(
+        after.ipv4.is_some(),
+        "shared restart: expected an IPv4 address within 60s of restart, got ipv4={}",
+        format_first(&after.ipv4)
+    );
+    let second_ipv4 = after.ipv4.unwrap().1;
+    eprintln!(
+        "networking reuse: ipv4 before={first_ipv4} after={second_ipv4} reused={}",
+        first_ipv4 == second_ipv4
+    );
+
+    // (4) Idle / no outside connection. Seam: guest /proc/net/tcp{,6}
+    // after 5s idle, asserting no ESTABLISHED (state 01) socket with a
+    // non-loopback, non-unspecified remote. The workload is only
+    // `sleep`, so any such socket would be Clankerd's own. This is
+    // indirect proof: it covers persistent TCP, not UDP/DHCP or ICMP.
+    native.ok(&[
+        "machine",
+        "exec",
+        "net-shared-check",
+        "sh",
+        "-ec",
+        r#"sleep 5
+           awk 'FNR>1 && $4=="01" && $3!="0100007F" && $3!="00000000" && $3!="00000000000000000000000000000001" && $3!="00000000000000000000000000000000" {print FILENAME": local="$2" remote="$3; bad=1} END {exit bad}' /proc/net/tcp /proc/net/tcp6"#,
+    ]);
+    eprintln!(
+        "networking idle: no non-loopback ESTABLISHED TCP socket after 5s idle (/proc/net/tcp{{,6}})"
+    );
+    stop_machine(&native, "net-shared-check");
+
+    // (2) Host-only timing. IPv4 is required; a non-link-local IPv6
+    // address is given a 10s grace after IPv4 and then reported as a
+    // skip, not a failure: host-only networks have no helper-chosen
+    // IPv6 yet (ticket 13), so only link-local may appear.
+    let started = run_sleep_machine(&native, "net-host-check", "net-hostonly", &image);
+    let host_only = wait_for_addresses(
+        &native,
+        "net-host-check",
+        started,
+        Duration::from_secs(60),
+        false,
+        Duration::from_secs(10),
+    );
+    assert!(
+        host_only.ipv4.is_some(),
+        "host-only: expected an IPv4 address within 60s of boot, got ipv4={} ipv6={} ipv6-link-local={}",
+        format_first(&host_only.ipv4),
+        format_first(&host_only.ipv6),
+        format_first(&host_only.ipv6_link_local)
+    );
+    if host_only.ipv6.is_some() {
+        eprintln!(
+            "networking host-only: ipv4 {} ; ipv6 {}",
+            format_first(&host_only.ipv4),
+            format_first(&host_only.ipv6)
+        );
+    } else {
+        eprintln!(
+            "networking host-only: ipv4 {} ; ipv6 skip: no non-link-local IPv6 within 10s after IPv4 (link-local {}) — no helper-chosen IPv6 yet (ticket 13)",
+            format_first(&host_only.ipv4),
+            format_first(&host_only.ipv6_link_local)
+        );
+    }
+    stop_machine(&native, "net-host-check");
+
+    assert!(
+        native.cleanup(),
+        "owned machines and networks removal succeeds"
+    );
 }

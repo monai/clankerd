@@ -280,8 +280,13 @@ For Linux coverage, run the `coverage` CMake target. Reports are written to
 `build/coverage/coverage.json` and `build/coverage/html/index.html`. This excludes
 macOS-only paths; unprivileged runs also omit mounted-filesystem tests.
 
-On a Mac, build the signed bundle and run `test-native` for bind semantics or
-`verify-host-lifecycle` for lifecycle assertions through CMake. See the
+On a Mac, build the signed bundle and run `test-native` for bind semantics,
+`verify-host-lifecycle` for lifecycle assertions, or `verify-host-networking`
+for the one-command networking check (dead-network boot, IPv4/IPv6 timing on
+shared and host-only networks, IPv4 reuse after a restart, and idle-machine
+silence) through CMake. The networking check needs the network helper
+installed from the same bundle (administrator authorization) and registry
+access; on Linux its target fails with a reason instead of running. See the
 [verification skill](.agents/skills/verify-clankerd/SKILL.md) for prerequisites and evidence.
 
 ## Test MCP on a Mac
