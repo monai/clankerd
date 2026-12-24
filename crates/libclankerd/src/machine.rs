@@ -142,7 +142,10 @@ impl MachineHandle {
         };
         if let (Some(network_status), Some(manager)) =
             (&mut network_status, &self.inner.network_attachment_manager)
-            && !manager.connected(&self.inner.network_attachment_spec(&self.id))
+            && !self
+                .inner
+                .network_attachment_spec(&self.id)
+                .is_ok_and(|spec| manager.connected(&spec))
         {
             for family in [&mut network_status.ipv4, &mut network_status.ipv6] {
                 family.local_available = false;
@@ -249,18 +252,24 @@ impl MachineHandle {
         )?;
         let mut argv = record.config.entrypoint.clone();
         argv.extend(record.config.cmd.iter().cloned());
-        let network_device = match &self.inner.network_attachment_manager {
-            Some(manager) => Some(
-                manager
-                    .prepare_device(&self.inner.network_attachment_spec(&self.id))
+        let attachment = match &self.inner.network_attachment_manager {
+            Some(manager) => {
+                let attachment_spec = self.inner.network_attachment_spec(&self.id)?;
+                let device = manager
+                    .prepare_device(&attachment_spec)
                     .inspect_err(|err| {
                         let _ = self
                             .inner
                             .update_state(&self.id, |s| s.error = err.message().to_owned());
-                    })?,
-            ),
+                    })?;
+                Some((attachment_spec, device))
+            }
             None => None,
         };
+        let guest_network = attachment
+            .as_ref()
+            .map(|(attachment_spec, _)| guest_network_config(attachment_spec));
+        let network_device = attachment.map(|(_, device)| device);
         let spec = BootSpec {
             forwarding: clankerd_proto::spawn::ForwardingConfig {
                 control_socket: socket.with_extension("tunnels"),
@@ -281,9 +290,7 @@ impl MachineHandle {
                 hostname: crate::short_generated_id(&self.id).to_owned(),
                 clock: Some(Clock::now()),
                 mounts: plan.guest,
-                network: network_device
-                    .as_ref()
-                    .map(|_| guest_network_config(&record.host_config)),
+                network: guest_network,
                 tty: record.config.tty,
                 open_stdin: record.config.open_stdin,
             },
@@ -960,14 +967,25 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
 }
 
 /// What the guest needs about the network: its attachment mode and
-/// which families it carries. Until networks carry explicit family
-/// switches (ticket 13), an IPv6 prefix is the only sign of IPv6 and
-/// every attached machine has an IPv4 subnet, so a prefix means both
-/// families and no prefix means IPv4 only.
-fn guest_network_config<Mounts>(host: &crate::config::HostConfiguration<Mounts>) -> NetworkConfig {
+/// which families it carries. The spec's network is resolved from the
+/// stored network ID, so its mode and IPv6 prefix are authoritative;
+/// a bridged machine has no network and uses its stored mode. Until
+/// networks carry explicit family switches (ticket 13), an IPv6 prefix
+/// is the only sign of IPv6 and every attached machine has an IPv4
+/// subnet, so a prefix means both families and no prefix means IPv4 only.
+fn guest_network_config(spec: &crate::network::NetworkAttachmentSpec) -> NetworkConfig {
     NetworkConfig {
-        mode: host.network_attachment_mode,
-        families: if host.ipv6_prefix.is_some() {
+        mode: spec
+            .network
+            .as_ref()
+            .map(|network| network.mode.network_attachment_mode())
+            .unwrap_or(spec.network_attachment_mode),
+        families: if spec
+            .network
+            .as_ref()
+            .and_then(|network| network.ipv6_prefix)
+            .is_some()
+        {
             clankerd_proto::guest::NetworkFamilies::Both
         } else {
             clankerd_proto::guest::NetworkFamilies::Ipv4Only
@@ -991,18 +1009,35 @@ mod tests {
 
     #[test]
     fn guest_network_config_uses_the_mode_and_ipv6_prefix_as_family_proxy() {
-        let mut host = HostConfig::default();
+        let mut spec = crate::network::NetworkAttachmentSpec {
+            machine_id: "machine".into(),
+            network: None,
+            network_attachment_mode: crate::NetworkAttachmentMode::Shared,
+            bridge_interface: None,
+            machine_dir: Path::new("/tmp/machine").into(),
+        };
         assert_eq!(
-            guest_network_config(&host),
+            guest_network_config(&spec),
             NetworkConfig {
                 mode: crate::NetworkAttachmentMode::Shared,
                 families: NetworkFamilies::Ipv4Only,
             }
         );
-        host.network_attachment_mode = crate::NetworkAttachmentMode::HostOnly;
-        host.ipv6_prefix = Some(Ipv6Addr::from(u128::from(u64::MAX) << 64));
+        // A resolved network's mode and IPv6 prefix win over the stored mode.
+        spec.network = Some(crate::VirtualNetwork {
+            id: "network".into(),
+            name: "default".into(),
+            mode: crate::VirtualNetworkMode::HostOnly,
+            subnet: crate::Ipv4Subnet {
+                address: std::net::Ipv4Addr::new(192, 168, 65, 0),
+                prefix_len: 24,
+            },
+            ipv6_prefix: Some(Ipv6Addr::from(u128::from(u64::MAX) << 64)),
+            created: SystemTime::now(),
+        });
+        spec.network_attachment_mode = crate::NetworkAttachmentMode::Shared;
         assert_eq!(
-            guest_network_config(&host),
+            guest_network_config(&spec),
             NetworkConfig {
                 mode: crate::NetworkAttachmentMode::HostOnly,
                 families: NetworkFamilies::Both,

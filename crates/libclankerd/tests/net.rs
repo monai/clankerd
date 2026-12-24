@@ -159,17 +159,57 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
 fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
     use libclankerd::NetworkAttachmentMode;
 
-    for (name, mode) in [
-        ("shared", NetworkAttachmentMode::Shared),
-        ("host-only", NetworkAttachmentMode::HostOnly),
-        ("bridged", NetworkAttachmentMode::Bridged),
+    // Shared and host-only come from named virtual networks now; only the
+    // bridged attachment is chosen directly on the machine.
+    for (name, mode, host) in [
+        (
+            "shared",
+            NetworkAttachmentMode::Shared,
+            HostConfig {
+                network: libclankerd::NetworkSelection::Reference("shared-net".into()),
+                ..Default::default()
+            },
+        ),
+        (
+            "host-only",
+            NetworkAttachmentMode::HostOnly,
+            HostConfig {
+                network: libclankerd::NetworkSelection::Reference("host-net".into()),
+                ..Default::default()
+            },
+        ),
+        (
+            "bridged",
+            NetworkAttachmentMode::Bridged,
+            HostConfig {
+                network_attachment_mode: NetworkAttachmentMode::Bridged,
+                bridge_interface: Some("en0".into()),
+                ..Default::default()
+            },
+        ),
     ] {
         let rig = rig();
-        let host = HostConfig {
-            network_attachment_mode: mode,
-            bridge_interface: (mode == NetworkAttachmentMode::Bridged).then(|| "en0".into()),
-            ..Default::default()
-        };
+        match mode {
+            NetworkAttachmentMode::Shared => {
+                rig.engine
+                    .create_virtual_network(
+                        "shared-net",
+                        libclankerd::VirtualNetworkMode::Shared,
+                        None,
+                    )
+                    .unwrap();
+            }
+            NetworkAttachmentMode::HostOnly => {
+                rig.engine
+                    .create_virtual_network(
+                        "host-net",
+                        libclankerd::VirtualNetworkMode::HostOnly,
+                        None,
+                    )
+                    .unwrap();
+            }
+            NetworkAttachmentMode::Bridged => {}
+        }
         let m = rig.engine.create(Some(name), sh("sleep 60"), host).unwrap();
         m.start().unwrap();
         let initial = rig.service.last();
@@ -243,7 +283,7 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
             Some("member"),
             sh("sleep 60"),
             HostConfig {
-                virtual_network: Some(a.name),
+                network: libclankerd::NetworkSelection::Reference(a.name),
                 ..Default::default()
             },
         )
@@ -255,7 +295,7 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
     );
     let info = m.inspect().unwrap();
     let next = HostConfig {
-        virtual_network: Some(b.name),
+        network: libclankerd::NetworkSelection::Reference(b.name),
         ..Default::default()
     };
     assert_eq!(
@@ -341,7 +381,6 @@ fn bridged_network_requires_an_explicit_physical_interface() {
         serde_json::json!({"network_attachment_mode":"bridged","bridge_interface":""}),
         serde_json::json!({"network_attachment_mode":"bridged","bridge_interface":"../en0"}),
         serde_json::json!({"network_attachment_mode":"shared","bridge_interface":"en0"}),
-        serde_json::json!({"network_attachment_mode":"bridged","bridge_interface":"en0","subnet":{"address":"192.168.109.0","prefix_len":24}}),
     ] {
         let host: HostConfig = serde_json::from_value(config).unwrap();
         let error = rig
@@ -379,7 +418,8 @@ fn an_unsupported_physical_interface_fails_before_the_workload_is_launched() {
 }
 
 #[test]
-fn invalid_subnet_selection_fails_before_creating_or_attaching_a_machine() {
+fn invalid_network_subnet_fails_before_the_network_is_stored() {
+    // Subnets are chosen on the network, not on the machine.
     let rig = rig();
     for (address, prefix_len) in [
         ("192.168.109.3", 24),
@@ -387,39 +427,40 @@ fn invalid_subnet_selection_fails_before_creating_or_attaching_a_machine() {
         ("10.0.0.0", 7),
         ("192.168.105.0", 31),
     ] {
-        let host = serde_json::from_value(
-            serde_json::json!({"subnet":{"address":address,"prefix_len":prefix_len}}),
-        )
-        .unwrap();
         let error = rig
             .engine
-            .create(Some("invalid-selection"), sh("exit 0"), host)
-            .err()
-            .expect("invalid network was accepted");
+            .create_virtual_network(
+                "invalid",
+                libclankerd::VirtualNetworkMode::Shared,
+                Some(libclankerd::Ipv4Subnet {
+                    address: address.parse().unwrap(),
+                    prefix_len,
+                }),
+            )
+            .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidParameter);
-        assert_eq!(
-            rig.engine.get("invalid-selection").err().unwrap().kind(),
-            ErrorKind::NotFound
-        );
-        assert!(rig.vmm.specs.lock().unwrap().is_empty());
+        assert!(rig.engine.inspect_virtual_network("invalid").is_err());
     }
 }
 
 #[test]
-fn host_only_members_share_the_same_virtual_network() {
+fn unnamed_members_share_the_default_network() {
     let rig = rig();
-    let host = HostConfig {
-        network_attachment_mode: libclankerd::NetworkAttachmentMode::HostOnly,
-        ..Default::default()
-    };
     let a = rig
         .engine
-        .create(Some("host-a"), sh("true"), host.clone())
+        .create(Some("host-a"), sh("true"), HostConfig::default())
         .unwrap();
-    let b = rig.engine.create(Some("host-b"), sh("true"), host).unwrap();
+    let b = rig
+        .engine
+        .create(Some("host-b"), sh("true"), HostConfig::default())
+        .unwrap();
     let a = a.inspect().unwrap().host_config;
     let b = b.inspect().unwrap().host_config;
-    assert_eq!(a.virtual_network, b.virtual_network);
+    assert_eq!(a.network, b.network);
+    assert!(matches!(
+        a.network,
+        libclankerd::NetworkSelection::Reference(_)
+    ));
 }
 
 #[test]

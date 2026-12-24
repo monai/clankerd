@@ -1189,7 +1189,7 @@ fn effective_default(
         match field {
             "pull" => return json!({"source":"library", "value":host.pull_policy.to_string()}),
             "network" => {
-                return json!({"source":"library", "value":format!("{}-{}-{}", host.network_attachment_mode.as_str(), host.subnet.address, host.subnet.prefix_len), "unless_explicit":"bridge_interface"});
+                return json!({"source":"library", "value":"default", "unless_explicit":"bridge_interface"});
             }
             "name" => return json!({"source":"generated_name"}),
             "cpus" => return json!({"source":"backend_default", "value":DEFAULT_CPUS}),
@@ -1208,7 +1208,7 @@ fn effective_default(
         return json!({"source":"library", "value":libclankerd::DEFAULT_VOLUME_SIZE});
     }
     if resource == Some("network") && action == "create" && field == "subnet" {
-        return json!({"source":"library_allocation", "range":"unused /24 in 192.168.64.0/24 through 192.168.254.0/24, reserving 105 and 128"});
+        return json!({"source":"library_allocation", "range":"unused /24 in 192.168.65.0/24 through 192.168.254.0/24"});
     }
     if defaults.is_empty() {
         json!({"source":"absent"})

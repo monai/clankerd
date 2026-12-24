@@ -112,18 +112,22 @@ fn inspect<T>(
 }
 
 impl HostArgs {
-    fn apply(&self, engine: &Engine, host: &mut HostConfig) -> Result<(), Error> {
+    // Only record the choice here. Whether a missing network is created
+    // (only `default`) or fails is the library's rule, in
+    // `VirtualNetworkStore::assign`, applied by `Engine::create`/`update`.
+    // An update that names no network leaves the saved one alone.
+    fn apply(&self, host: &mut HostConfig) -> Result<(), Error> {
         if let Some(reference) = &self.virtual_network_reference {
-            engine
-                .inspect_virtual_network(reference)?
-                .configure_member(host);
+            host.network = libclankerd::NetworkSelection::Reference(reference.clone());
+            // Joining a network replaces any physical attachment; assign
+            // then sets the mode from the network itself.
+            host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Shared;
+            host.bridge_interface = None;
         }
         if let Some(interface) = &self.bridge_interface {
-            host.virtual_network = None;
+            host.network = libclankerd::NetworkSelection::None;
             host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Bridged;
             host.bridge_interface = Some(interface.clone());
-            host.subnet = libclankerd::Ipv4Subnet::default();
-            host.ipv6_prefix = None;
         }
         if let Some(value) = self.cpus {
             host.cpus = Some(value);
@@ -139,8 +143,8 @@ impl HostArgs {
 }
 
 impl UpdateArgs {
-    fn apply(&self, engine: &Engine, host: &mut HostConfig) -> Result<(), Error> {
-        self.host.apply(engine, host)?;
+    fn apply(&self, host: &mut HostConfig) -> Result<(), Error> {
+        self.host.apply(host)?;
         for target in &self.mount_remove {
             host.mounts.retain(|m| m.target() != target);
         }
@@ -170,7 +174,7 @@ pub fn create(engine: &Engine, a: CreateArgs) -> Result<MachineHandle, Error> {
         socket_bindings: a.socket,
         ..Default::default()
     };
-    a.host.apply(engine, &mut host)?;
+    a.host.apply(&mut host)?;
     engine.create(a.name.as_deref(), config, host)
 }
 
@@ -227,7 +231,7 @@ fn machine(engine: &Engine, command: MachineCommand) -> Result<CommandResult, Er
         MachineCommand::Update(args) => Ok(machine_batch(engine, &args.machines, |machine| {
             let info = machine.inspect()?;
             let mut host = info.host_config;
-            args.apply(engine, &mut host)?;
+            args.apply(&mut host)?;
             machine.update(&info.config, host)
         })),
         MachineCommand::Reimage { machine, image } => {

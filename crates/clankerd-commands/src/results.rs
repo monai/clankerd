@@ -58,11 +58,12 @@ pub struct ConfigRecord {
 }
 #[derive(Serialize, JsonSchema)]
 pub struct HostRecord {
+    /// The virtual network's ID, or null when the machine has no network
+    /// (bridged, or no network once ticket 10 lands). Its subnet and IPv6
+    /// prefix are on the network record, not copied here.
     pub virtual_network: Option<String>,
     pub network_attachment_mode: String,
     pub bridge_interface: Option<String>,
-    pub subnet: SubnetRecord,
-    pub ipv6_prefix: Option<String>,
     pub cpus: Option<u32>,
     pub memory: Option<u64>,
     pub mounts: Vec<MountRecord>,
@@ -243,14 +244,13 @@ impl From<MachineSummary> for MachineSummaryRecord {
                 stop_signal: c.stop_signal,
             },
             host_config: HostRecord {
-                virtual_network: h.virtual_network,
+                virtual_network: match h.network {
+                    libclankerd::NetworkSelection::Reference(id) => Some(id),
+                    libclankerd::NetworkSelection::Default
+                    | libclankerd::NetworkSelection::None => None,
+                },
                 network_attachment_mode: h.network_attachment_mode.as_str().into(),
                 bridge_interface: h.bridge_interface,
-                subnet: SubnetRecord {
-                    address: h.subnet.address.to_string(),
-                    prefix_len: h.subnet.prefix_len,
-                },
-                ipv6_prefix: h.ipv6_prefix.map(|p| p.to_string()),
                 cpus: h.cpus,
                 memory: h.memory,
                 mounts: h

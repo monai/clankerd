@@ -121,9 +121,11 @@ Linux ownership and permissions in host extended attributes.
 "$vmctl" network inspect team
 ```
 
-Machines use shared networking by default. Choose `host-only` for host and peer
-access without built-in Internet access. Use `--bridge-interface en0` to join
-the physical LAN.
+Machines join the `default` network when no `--network` is given; Clankerd
+creates it, shared with both IP families, on first use. Networks are stored
+by ID, and a machine's record holds its network's ID. Choose `host-only`
+for host and peer access without built-in Internet access. Use
+`--bridge-interface en0` to join the physical LAN.
 
 Change network membership with `vmctl machine update --network NAME MACHINE`
 while the machine is stopped. Remove a virtual network after all machines leave it. Cross-network access

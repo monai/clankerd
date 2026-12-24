@@ -106,24 +106,32 @@ fn read_lease(dir: &Path) -> Option<NetworkAttachmentLease> {
 }
 impl NetworkAttachmentManager {
     pub(crate) fn prepare_device(&self, spec: &NetworkAttachmentSpec) -> Result<NetworkDeviceSpec> {
-        crate::config::validate_bridge_config(&spec.host_config)?;
-        super::validate_host_config(&spec.host_config)?;
-        let host = &spec.host_config;
-        if host.network_attachment_mode == NetworkAttachmentMode::Shared
-            && host.ipv6_prefix.is_none()
+        // The network's mode is authoritative; a bridged machine has no
+        // network, so fall back to the stored attachment mode.
+        let mode = spec
+            .network
+            .as_ref()
+            .map(|network| network.mode.network_attachment_mode())
+            .unwrap_or(spec.network_attachment_mode);
+        if mode == NetworkAttachmentMode::Shared
+            && spec
+                .network
+                .as_ref()
+                .and_then(|network| network.ipv6_prefix)
+                .is_none()
         {
             return Err(Error::invalid_parameter(
                 "shared attachment requires its virtual network's persisted IPv6 prefix",
             ));
         }
-        if host.network_attachment_mode == NetworkAttachmentMode::Bridged {
-            let interface = host.bridge_interface.as_deref().unwrap();
+        if mode == NetworkAttachmentMode::Bridged {
+            let interface = spec.bridge_interface.as_deref().unwrap();
             let supported = self.request(&Request::List {})?.interfaces;
             super::bridge::validate_interface(interface, &supported)?;
         }
         self.stop(spec)?;
         let key = spec.machine_dir.to_string_lossy().into_owned();
-        let settings = interface_settings(spec)?;
+        let settings = interface_settings(spec, mode)?;
         Ok(NetworkDeviceSpec {
             key,
             settings,
@@ -156,23 +164,42 @@ impl NetworkAttachmentManager {
         })
     }
 }
-fn interface_settings(spec: &NetworkAttachmentSpec) -> Result<NetworkInterfaceSettings> {
-    let host = &spec.host_config;
-    let bridged = host.network_attachment_mode == NetworkAttachmentMode::Bridged;
-    let (start, end, mask) = host.subnet.addresses()?;
+fn interface_settings(
+    spec: &NetworkAttachmentSpec,
+    mode: NetworkAttachmentMode,
+) -> Result<NetworkInterfaceSettings> {
+    let bridged = mode == NetworkAttachmentMode::Bridged;
+    // Bridged machines take their addresses from the LAN, so the subnet
+    // string is only a placeholder for the egress policy; the address
+    // range itself is left unset below.
+    let subnet = match &spec.network {
+        Some(network) => network.subnet.clone(),
+        None if bridged => crate::Ipv4Subnet {
+            address: std::net::Ipv4Addr::new(192, 168, 105, 0),
+            prefix_len: 24,
+        },
+        None => {
+            return Err(Error::invalid_parameter("machine has no network to attach"));
+        }
+    };
+    let (start, end, mask) = subnet.addresses()?;
     Ok(NetworkInterfaceSettings {
         interface_id: interface_identity(&format!(
             "{}:{}",
             unsafe { libc::getuid() },
             spec.machine_id
         )),
-        network_attachment_mode: host.network_attachment_mode,
+        network_attachment_mode: mode,
         start_address: (!bridged).then(|| start.to_string()),
         end_address: (!bridged).then(|| end.to_string()),
         subnet_mask: (!bridged).then(|| mask.to_string()),
-        ipv6_prefix: host.ipv6_prefix.map(|p| p.to_string()),
-        bridge_interface: host.bridge_interface.clone(),
-        subnet: format!("{}/{}", host.subnet.address, host.subnet.prefix_len),
+        ipv6_prefix: spec
+            .network
+            .as_ref()
+            .and_then(|network| network.ipv6_prefix)
+            .map(|p| p.to_string()),
+        bridge_interface: spec.bridge_interface.clone(),
+        subnet: format!("{}/{}", subnet.address, subnet.prefix_len),
     })
 }
 fn identity_bytes(id: &str) -> [u8; 32] {

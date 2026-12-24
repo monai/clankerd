@@ -93,14 +93,6 @@ pub struct Ipv4Subnet {
     pub address: std::net::Ipv4Addr,
     pub prefix_len: u8,
 }
-impl Default for Ipv4Subnet {
-    fn default() -> Self {
-        Self {
-            address: std::net::Ipv4Addr::new(192, 168, 105, 0),
-            prefix_len: 24,
-        }
-    }
-}
 impl Ipv4Subnet {
     pub(crate) fn addresses(
         &self,
@@ -147,68 +139,50 @@ impl std::str::FromStr for Ipv4Subnet {
     }
 }
 
-/// How the machine is hosted: resources, mounts, ports, policies.
-pub type HostConfig = HostConfiguration<Vec<Mount>>;
+/// How a create or update chooses a machine's network.
+///
+/// The saved record holds only the resolved network's ID (see
+/// `crate::store::StoredHostConfig`); inspection reports that ID as a
+/// [`NetworkSelection::Reference`], so a host config taken from inspection
+/// can be passed back to `update` unchanged.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkSelection {
+    /// Join the `default` network, creating it when a machine first needs it.
+    #[default]
+    Default,
+    /// Join an existing network by name, full ID, or unique ID prefix.
+    /// The name `default` also creates the network when it is missing.
+    Reference(String),
+    /// No network. Reserved for ticket 10; bridged machines use this with
+    /// [`HostConfig::network_attachment_mode`] set to bridged.
+    None,
+}
 
+/// How the machine is hosted: resources, mounts, ports, policies.
+///
+/// This is the input form. The subnet and IPv6 prefix are not copied here:
+/// they live only on the [`crate::VirtualNetwork`] and are resolved from
+/// its ID when the machine starts.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct HostConfiguration<Mounts> {
-    /// Canonical virtual network membership; bridged attachments have none.
-    pub virtual_network: Option<String>,
+pub struct HostConfig {
+    pub network: NetworkSelection,
     pub network_attachment_mode: NetworkAttachmentMode,
     /// Explicit physical interface for bridged networking; never follows the host default route.
     pub bridge_interface: Option<String>,
-    pub subnet: Ipv4Subnet,
-    /// Authoritative native shared ULA /64, copied from virtual-network membership.
-    pub ipv6_prefix: Option<std::net::Ipv6Addr>,
     pub cpus: Option<u32>,
     /// Bytes.
     pub memory: Option<u64>,
     /// Bind mounts and named volumes; each named volume may be mounted at most once per machine.
-    pub mounts: Mounts,
+    pub mounts: Vec<Mount>,
     /// Host unix sockets exposed at paths inside the guest.
     pub socket_bindings: Vec<SocketBinding>,
     /// Applies whenever the machine's image is resolved (create, image change).
     pub pull_policy: PullPolicy,
 }
 
-impl<Mounts> HostConfiguration<Mounts> {
-    pub(crate) fn map_mounts<T>(self, map: impl FnOnce(Mounts) -> T) -> HostConfiguration<T> {
-        let Self {
-            virtual_network,
-            network_attachment_mode,
-            bridge_interface,
-            subnet,
-            ipv6_prefix,
-            cpus,
-            memory,
-            mounts,
-            socket_bindings,
-            pull_policy,
-        } = self;
-        HostConfiguration {
-            virtual_network,
-            network_attachment_mode,
-            bridge_interface,
-            subnet,
-            ipv6_prefix,
-            cpus,
-            memory,
-            mounts: map(mounts),
-            socket_bindings,
-            pull_policy,
-        }
-    }
-}
-
 pub(crate) fn validate_bridge_config(host: &HostConfig) -> crate::error::Result<()> {
-    if host.network_attachment_mode == NetworkAttachmentMode::Bridged
-        && host.subnet != Ipv4Subnet::default()
-    {
-        return Err(crate::error::Error::invalid_parameter(
-            "IPv4 subnet selection does not apply to a bridged physical interface",
-        ));
-    }
     match (&host.network_attachment_mode, &host.bridge_interface) {
         (NetworkAttachmentMode::Bridged, Some(interface))
             if !interface.is_empty()

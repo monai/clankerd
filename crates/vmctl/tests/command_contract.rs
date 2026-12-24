@@ -611,7 +611,7 @@ fn stopped_attachment_switching_clears_the_previous_alternative() {
     let out = v(&["inspect", "saved"]);
     let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(info[0]["host_config"]["virtual_network"].is_null());
-    assert!(info[0]["host_config"]["ipv6_prefix"].is_null());
+    assert!(info[0]["host_config"].get("ipv6_prefix").is_none());
     assert_eq!(info[0]["host_config"]["network_attachment_mode"], "bridged");
     assert!(v(&["network", "rm", "team"]).status.success());
 }
@@ -700,7 +700,7 @@ fn metadata_declares_effective_defaults_separately_from_omitted_updates() {
             .unwrap();
         assert_eq!(
             arg(action, "network")["effective_default"]["value"],
-            "shared-192.168.105.0-24"
+            "default"
         );
     }
     let update = actions.iter().find(|c| c["name"] == "update").unwrap();

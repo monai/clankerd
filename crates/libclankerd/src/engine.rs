@@ -180,23 +180,27 @@ impl Inner {
         drop(removed);
     }
 
-    pub fn network_attachment_spec(&self, id: &str) -> NetworkAttachmentSpec {
-        let host_config = self
-            .store
-            .load(id)
-            .map(|(record, _)| record.host_config.into_public())
-            .unwrap_or_default();
-        NetworkAttachmentSpec {
+    pub fn network_attachment_spec(&self, id: &str) -> Result<NetworkAttachmentSpec> {
+        let (record, _) = self.store.load(id)?;
+        let network = match &record.host_config.network_id {
+            Some(network_id) => {
+                Some(crate::networks::VirtualNetworkStore::lock(&self.store)?.resolve(network_id)?)
+            }
+            None => None,
+        };
+        Ok(NetworkAttachmentSpec {
             machine_id: id.to_owned(),
-            host_config,
+            network,
+            network_attachment_mode: record.host_config.network_attachment_mode,
+            bridge_interface: record.host_config.bridge_interface,
             machine_dir: self.store.machine_dir(id),
-        }
+        })
     }
 
     /// Releases the machine’s native network attachment.
     pub fn stop_network_attachment(&self, id: &str) -> Result<()> {
         if let Some(manager) = &self.network_attachment_manager {
-            manager.stop(&self.network_attachment_spec(id))?;
+            manager.stop(&self.network_attachment_spec(id)?)?;
         }
         Ok(())
     }

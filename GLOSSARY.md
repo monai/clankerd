@@ -70,8 +70,8 @@ Another machine on the same virtual network.
 An IP address range assigned to a network, expressed using an address and prefix length. A subnet describes addressing, not an isolation guarantee.
 _Avoid_: IP address class when describing the network's address range.
 
-**Singleton network**:
-A virtual network containing exactly one machine.
+**Default network**:
+The virtual network named `default`. A machine that names no network joins it; Clankerd creates it, shared with both IP families, when a machine first needs it. It is an ordinary virtual network, stored by ID like any other.
 
 **Shared network**:
 A virtual network that supplies built-in Internet access in addition to connectivity with the host and peers.

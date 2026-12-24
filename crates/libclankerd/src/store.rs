@@ -11,11 +11,12 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{HostConfig, HostConfiguration, MachineConfig};
+use crate::config::{HostConfig, MachineConfig, NetworkSelection};
 use crate::error::{Error, Result};
 use crate::image_config::ImageConfig;
 use crate::mount::StoredMount;
 use crate::state::MachineState;
+use crate::{NetworkAttachmentMode, PullPolicy};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MachineRecord {
@@ -33,15 +34,68 @@ pub struct MachineRecord {
     pub image_config: Option<ImageConfig>,
 }
 
-pub(crate) type StoredHostConfig = HostConfiguration<Vec<StoredMount>>;
+/// The saved form of [`HostConfig`]. It holds only the resolved network's
+/// ID; the network's subnet and IPv6 prefix are read from the network
+/// record itself. `Default` in a public config is resolved to a reference
+/// by `VirtualNetworkStore::assign` before storage, so it never appears here.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct StoredHostConfig {
+    pub(crate) network_id: Option<String>,
+    pub(crate) network_attachment_mode: NetworkAttachmentMode,
+    pub(crate) bridge_interface: Option<String>,
+    pub(crate) cpus: Option<u32>,
+    pub(crate) memory: Option<u64>,
+    pub(crate) mounts: Vec<StoredMount>,
+    pub(crate) socket_bindings: Vec<clankerd_proto::tunnel::SocketBinding>,
+    pub(crate) pull_policy: PullPolicy,
+}
 
 impl StoredHostConfig {
     pub(crate) fn replace(&mut self, config: HostConfig) {
-        *self = config.map_mounts(|mounts| StoredMount::reconcile(mounts, &self.mounts));
+        let HostConfig {
+            network,
+            network_attachment_mode,
+            bridge_interface,
+            cpus,
+            memory,
+            mounts,
+            socket_bindings,
+            pull_policy,
+        } = config;
+        *self = Self {
+            network_id: match network {
+                NetworkSelection::Reference(id) => Some(id),
+                NetworkSelection::Default | NetworkSelection::None => None,
+            },
+            network_attachment_mode,
+            bridge_interface,
+            cpus,
+            memory,
+            mounts: StoredMount::reconcile(mounts, &self.mounts),
+            socket_bindings,
+            pull_policy,
+        };
     }
 
     pub(crate) fn into_public(self) -> HostConfig {
-        self.map_mounts(|mounts| mounts.into_iter().map(StoredMount::into_public).collect())
+        HostConfig {
+            network: match self.network_id {
+                Some(id) => NetworkSelection::Reference(id),
+                None => NetworkSelection::None,
+            },
+            network_attachment_mode: self.network_attachment_mode,
+            bridge_interface: self.bridge_interface,
+            cpus: self.cpus,
+            memory: self.memory,
+            mounts: self
+                .mounts
+                .into_iter()
+                .map(StoredMount::into_public)
+                .collect(),
+            socket_bindings: self.socket_bindings,
+            pull_policy: self.pull_policy,
+        }
     }
 }
 

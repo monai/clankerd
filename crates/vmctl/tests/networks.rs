@@ -1,6 +1,15 @@
 mod common;
 use common::{guestd, text, vmctl};
 
+fn network_id(dir: &std::path::Path, guestd: &std::path::Path, name: &str) -> String {
+    let output = vmctl(dir, guestd, &["network", "inspect", name]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
 #[test]
 fn network_cli_creates_assigns_inspects_and_removes_resources() {
     let dir = tempfile::tempdir().unwrap();
@@ -42,7 +51,8 @@ fn network_cli_creates_assigns_inspects_and_removes_resources() {
     assert!(created.status.success(), "{}", text(&created.stderr));
     let output = v(&["inspect", "member"]);
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(info[0]["host_config"]["virtual_network"], "team");
+    // Inspection holds the network's ID, not its name.
+    assert_eq!(info[0]["host_config"]["virtual_network"], id);
     assert_eq!(
         info[0]["host_config"]["network_attachment_mode"],
         "host-only"
@@ -143,15 +153,17 @@ fn update_network_preserves_workload_resources_and_created_state() {
     let mut after = inspect(dir.path(), &guestd, "member");
     assert_eq!(after["config"], before["config"]);
     assert_eq!(after["state"], before["state"]);
-    assert_eq!(after["host_config"]["virtual_network"], "second");
+    assert_eq!(
+        after["host_config"]["virtual_network"],
+        network_id(dir.path(), &guestd, "second")
+    );
     assert_eq!(after["host_config"]["network_attachment_mode"], "host-only");
-    assert!(after["host_config"]["ipv6_prefix"].is_null());
+    assert!(after["host_config"].get("subnet").is_none());
+    assert!(after["host_config"].get("ipv6_prefix").is_none());
     for field in [
         "virtual_network",
         "network_attachment_mode",
         "bridge_interface",
-        "subnet",
-        "ipv6_prefix",
     ] {
         after["host_config"][field] = before["host_config"][field].clone();
     }
@@ -200,7 +212,10 @@ fn update_network_requires_stopped_membership_and_persists_across_starts() {
         let changed = v(&["update", "--network", name, "member"]);
         assert!(changed.status.success(), "{}", text(&changed.stderr));
         let assigned = inspect(dir.path(), &guestd, "member")["host_config"].clone();
-        assert_eq!(assigned["virtual_network"], name);
+        assert_eq!(
+            assigned["virtual_network"],
+            network_id(dir.path(), &guestd, name)
+        );
         assert_eq!(assigned["network_attachment_mode"], mode);
         for _ in 0..2 {
             let started = v(&["start", "member"]);
@@ -289,7 +304,10 @@ fn update_network_clears_the_previous_physical_attachment() {
     let updated = v(&["update", "--network", "target", "member"]);
     assert!(updated.status.success(), "{}", text(&updated.stderr));
     let after = inspect(dir.path(), &guestd, "member");
-    assert_eq!(after["host_config"]["virtual_network"], "target");
+    assert_eq!(
+        after["host_config"]["virtual_network"],
+        network_id(dir.path(), &guestd, "target")
+    );
     assert_eq!(after["host_config"]["network_attachment_mode"], "host-only");
     assert!(after["host_config"]["bridge_interface"].is_null());
 }
@@ -327,9 +345,68 @@ fn update_network_reports_each_machine_and_continues_after_a_missing_member() {
     for name in ["first", "second"] {
         assert_eq!(
             inspect(dir.path(), &guestd, name)["host_config"]["virtual_network"],
-            "target"
+            network_id(dir.path(), &guestd, "target")
         );
     }
+}
+
+#[test]
+fn unnamed_machines_create_and_share_one_default_network() {
+    let dir = tempfile::tempdir().unwrap();
+    let guestd = guestd();
+    let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
+    for name in ["one", "two"] {
+        assert!(
+            v(&["create", "--name", name, "img", "true"])
+                .status
+                .success()
+        );
+    }
+    let one = inspect(dir.path(), &guestd, "one");
+    let two = inspect(dir.path(), &guestd, "two");
+    assert_eq!(
+        one["host_config"]["virtual_network"],
+        two["host_config"]["virtual_network"]
+    );
+    let id = one["host_config"]["virtual_network"].as_str().unwrap();
+    assert!(!id.is_empty());
+    assert_eq!(one["host_config"]["network_attachment_mode"], "shared");
+    assert!(one["host_config"].get("subnet").is_none());
+    assert!(one["host_config"].get("ipv6_prefix").is_none());
+    let networks: serde_json::Value =
+        serde_json::from_slice(&v(&["network", "ls", "--output", "json"]).stdout).unwrap();
+    assert_eq!(networks.as_array().unwrap().len(), 1);
+    assert_eq!(networks[0]["name"], "default");
+    assert_eq!(networks[0]["id"], id);
+    assert_eq!(networks[0]["mode"], "shared");
+    assert!(networks[0]["ipv6_prefix"].is_string());
+    // Naming default explicitly also creates it; other missing names fail.
+    assert!(
+        v(&[
+            "create",
+            "--name",
+            "three",
+            "--network",
+            "default",
+            "img",
+            "true"
+        ])
+        .status
+        .success()
+    );
+    assert!(
+        !v(&[
+            "create",
+            "--name",
+            "four",
+            "--network",
+            "nope",
+            "img",
+            "true"
+        ])
+        .status
+        .success()
+    );
 }
 
 #[test]
@@ -361,14 +438,16 @@ fn selecting_a_network_by_id_keeps_its_canonical_name_on_update() {
         "true",
     ]);
     assert!(created.status.success(), "{}", text(&created.stderr));
+    // Stored by ID: selecting by ID keeps that ID, and an update that does
+    // not mention the network leaves it alone.
     assert_eq!(
         inspect(dir.path(), &guestd, "member")["host_config"]["virtual_network"],
-        first_id
+        second_id
     );
     assert!(v(&["update", "--cpus", "2", "member"]).status.success());
     assert_eq!(
         inspect(dir.path(), &guestd, "member")["host_config"]["virtual_network"],
-        first_id
+        second_id
     );
     assert_eq!(network_id(&first_id), first_id);
 }
