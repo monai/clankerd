@@ -7,12 +7,11 @@ use libclankerd::network::NetworkAttachmentManager;
 use libclankerd::vmm::{BootHandle, BootSpec, LocalProcessVmm};
 use libclankerd::{Engine, ErrorKind, HostConfig, MachineStatus, Vmm};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 struct Recording {
     inner: LocalProcessVmm,
     specs: Mutex<Vec<BootSpec>>,
-    probe_endpoints: Option<serde_json::Value>,
     service: Arc<network::Service>,
 }
 impl Vmm for Recording {
@@ -21,12 +20,6 @@ impl Vmm for Recording {
         spec: &BootSpec,
         locks: &libclankerd::vmm::VolumeLocks,
     ) -> libclankerd::Result<BootHandle> {
-        let mut spec = spec.clone();
-        if let Some(endpoints) = &self.probe_endpoints {
-            let mut config = serde_json::to_value(spec.workload.network.as_ref().unwrap()).unwrap();
-            config["probe_endpoints"] = endpoints.clone();
-            spec.workload.network = Some(serde_json::from_value(config).unwrap());
-        }
         if let Some(device) = &spec.network_device {
             assert!(
                 !self
@@ -64,7 +57,7 @@ impl Vmm for Recording {
             .unwrap();
         }
         self.specs.lock().unwrap().push(spec.clone());
-        self.inner.boot(&spec, locks)
+        self.inner.boot(spec, locks)
     }
 }
 struct Rig {
@@ -74,20 +67,13 @@ struct Rig {
     service: Arc<network::Service>,
 }
 fn rig() -> Rig {
-    rig_with_probes(None)
+    rig_with_service(Arc::default())
 }
-fn rig_with_probes(probe_endpoints: Option<serde_json::Value>) -> Rig {
-    rig_with_service(Arc::default(), probe_endpoints)
-}
-fn rig_with_service(
-    service: Arc<network::Service>,
-    probe_endpoints: Option<serde_json::Value>,
-) -> Rig {
+fn rig_with_service(service: Arc<network::Service>) -> Rig {
     let env = Env::new();
     let vmm = Arc::new(Recording {
         inner: LocalProcessVmm::new(guestd_path()),
         specs: Mutex::default(),
-        probe_endpoints,
         service: service.clone(),
     });
     let mut cfg = env.config(vmm.clone());
@@ -159,7 +145,9 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
     rig.service.entries.lock().unwrap().clear();
     let info = m.inspect().unwrap();
     assert_eq!(info.state.status, MachineStatus::Running);
-    assert!(!info.network_status.unwrap().ready);
+    let status = info.network_status.unwrap();
+    assert!(!status.ipv4.local_available && !status.ipv4.default_route);
+    assert!(!status.ipv6.local_available && !status.ipv6.default_route);
     assert_eq!(rig.service.history.lock().unwrap().len(), 1);
     m.stop(Duration::from_secs(10)).unwrap();
     m.start().unwrap();
@@ -207,13 +195,10 @@ fn typed_settings_preserve_network_modes_addresses_and_prefixes() {
 }
 #[test]
 fn wrong_prefix_rolls_back_interface_before_vm_boot() {
-    let rig = rig_with_service(
-        Arc::new(network::Service {
-            wrong_prefix: true,
-            ..Default::default()
-        }),
-        None,
-    );
+    let rig = rig_with_service(Arc::new(network::Service {
+        wrong_prefix: true,
+        ..Default::default()
+    }));
     let m = long_running(&rig.engine, "prefix");
     assert!(m.start().is_err());
     assert_eq!(rig.service.count(), 0);
@@ -221,13 +206,10 @@ fn wrong_prefix_rolls_back_interface_before_vm_boot() {
 }
 #[test]
 fn missing_prefix_starts_successfully() {
-    let rig = rig_with_service(
-        Arc::new(network::Service {
-            missing_prefix: true,
-            ..Default::default()
-        }),
-        None,
-    );
+    let rig = rig_with_service(Arc::new(network::Service {
+        missing_prefix: true,
+        ..Default::default()
+    }));
     let m = long_running(&rig.engine, "missing-prefix");
     m.start().unwrap();
     assert_eq!(rig.service.count(), 1);
@@ -295,7 +277,6 @@ fn without_networking_machines_boot_without_a_nic() {
     let vmm = Arc::new(Recording {
         inner: LocalProcessVmm::new(guestd_path()),
         specs: Mutex::default(),
-        probe_endpoints: None,
         service: Arc::default(),
     });
     let engine = Engine::new(env.config(vmm.clone())).unwrap();
@@ -338,79 +319,18 @@ fn inspection_reports_both_families_without_claiming_an_unconfigured_network_is_
     let info = serde_json::to_value(machine.inspect().unwrap()).unwrap();
     assert_eq!(info["network_status"]["ipv4"]["local_available"], false);
     assert_eq!(info["network_status"]["ipv6"]["local_available"], false);
-    assert_eq!(info["network_status"]["ipv4"]["external"], "unavailable");
-    assert_eq!(info["network_status"]["ipv6"]["external"], "unavailable");
-    assert_eq!(info["network_status"]["ready"], false);
-    machine.stop(Duration::from_secs(10)).unwrap();
-}
-
-#[test]
-fn external_observations_report_actual_family_specific_endpoint_success_and_failure() {
-    for ipv4_connected in [true, false] {
-        let ipv4 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let ipv6 = std::net::TcpListener::bind("[::1]:0").unwrap();
-        let destination4 = ipv4.local_addr().unwrap();
-        let destination6 = ipv6.local_addr().unwrap();
-        let _listener = if ipv4_connected {
-            drop(ipv6);
-            ipv4
-        } else {
-            drop(ipv4);
-            ipv6
-        };
-        let rig = rig_with_probes(Some(serde_json::json!({
-            "ipv4":destination4.to_string(), "ipv6":destination6.to_string()
-        })));
-        let machine = long_running(&rig.engine, "observed-endpoints");
-        machine.start().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            let info = serde_json::to_value(machine.inspect().unwrap()).unwrap();
-            if !info["network_status"]["ipv4"]["probe"].is_null()
-                && !info["network_status"]["ipv6"]["probe"].is_null()
-            {
-                for (family, destination, connected) in [
-                    ("ipv4", destination4, ipv4_connected),
-                    ("ipv6", destination6, !ipv4_connected),
-                ] {
-                    assert_eq!(
-                        info["network_status"][family]["external"],
-                        if connected {
-                            "available"
-                        } else {
-                            "unavailable"
-                        }
-                    );
-                    assert_eq!(
-                        info["network_status"][family]["probe"]["connected"],
-                        connected
-                    );
-                    assert_eq!(
-                        info["network_status"][family]["probe"]["destination"],
-                        destination.to_string()
-                    );
-                    let diagnostic = info["network_status"][family]["probe"]["diagnostic"]
-                        .as_str()
-                        .unwrap();
-                    assert!(diagnostic.contains(&destination.to_string()));
-                    assert!(diagnostic.contains("other destinations are unverified"));
-                    assert!(
-                        info["network_status"][family]["probe"]["checked_at_unix_seconds"]
-                            .as_u64()
-                            .unwrap()
-                            > 0
-                    );
-                }
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "no observed probe result: {info}"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        machine.stop(Duration::from_secs(10)).unwrap();
+    assert!(info["network_status"].get("ready").is_none(), "{info}");
+    for family in ["ipv4", "ipv6"] {
+        assert!(
+            info["network_status"][family].get("external").is_none(),
+            "{info}"
+        );
+        assert!(
+            info["network_status"][family].get("probe").is_none(),
+            "{info}"
+        );
     }
+    machine.stop(Duration::from_secs(10)).unwrap();
 }
 
 #[test]

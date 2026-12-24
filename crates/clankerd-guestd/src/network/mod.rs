@@ -2,7 +2,6 @@
 pub mod files;
 pub mod hook;
 mod iface;
-pub mod probe;
 mod snapshot;
 
 use clankerd_proto::guest::{NetworkConfig, NetworkStatus};
@@ -18,7 +17,6 @@ use std::time::{Duration, Instant};
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 static CLIENT_SPAWN: Mutex<()> = Mutex::new(());
 static CLIENT_RUNNING: AtomicBool = AtomicBool::new(false);
-static IPV6_LINK_REACHABLE: AtomicBool = AtomicBool::new(false);
 const INITIAL_WAIT: Duration = Duration::from_secs(20);
 
 pub fn prepare() {
@@ -77,17 +75,8 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
             Ok(None) => {}
         }
         let state = status(&config.interface);
-        if state.ready {
+        if state.ipv4.local_available || state.ipv6.local_available {
             break;
-        }
-        if !IPV6_LINK_REACHABLE.load(Ordering::Relaxed)
-            && state.address_details.iter().any(|address| {
-                address.address.is_ipv6() && !address.tentative && !address.dad_failed
-            })
-            && probe::ipv6_link_reachable(&config.interface).unwrap_or(false)
-        {
-            IPV6_LINK_REACHABLE.store(true, Ordering::Relaxed);
-            continue;
         }
         if Instant::now() >= deadline {
             return stop_failed(
@@ -104,11 +93,6 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
         "clankerd-guestd: network ready: {}",
         serde_json::to_string(&status(&config.interface)).unwrap()
     );
-    probe::start_on_interface(
-        config.interface.clone(),
-        config.probe_endpoints.clone().unwrap_or_default(),
-    );
-    let interface = config.interface.clone();
     std::thread::spawn(move || {
         let mut delay = Duration::from_secs(1);
         loop {
@@ -118,8 +102,6 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
                 libc::kill(-(child.id() as i32), libc::SIGKILL);
             }
             CLIENT_RUNNING.store(false, Ordering::Relaxed);
-            IPV6_LINK_REACHABLE.store(false, Ordering::Relaxed);
-            probe::invalidate();
             crate::power::release(child.id());
             if let Err(error) = hook::clear() {
                 eprintln!("clankerd-guestd: clearing client evidence: {error}");
@@ -154,14 +136,6 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
                 delay = (delay * 2).min(Duration::from_secs(30));
             }
             delay = (delay * 2).min(Duration::from_secs(30));
-        }
-    });
-    std::thread::spawn(move || {
-        loop {
-            let reachable =
-                client_running() && probe::ipv6_link_reachable(&interface).unwrap_or(false);
-            IPV6_LINK_REACHABLE.store(reachable, Ordering::Relaxed);
-            std::thread::sleep(Duration::from_secs(1));
         }
     });
     std::thread::spawn(|| {
@@ -201,13 +175,8 @@ fn stop_failed(child: &mut std::process::Child, message: String) -> Result<(), S
 }
 
 pub fn status(interface: &str) -> NetworkStatus {
-    let mut status = snapshot::read(interface);
-    probe::apply(&mut status);
-    status
+    snapshot::read(interface)
 }
 fn client_running() -> bool {
     CLIENT_RUNNING.load(Ordering::Relaxed)
-}
-fn ipv6_link_reachable() -> bool {
-    IPV6_LINK_REACHABLE.load(Ordering::Relaxed)
 }

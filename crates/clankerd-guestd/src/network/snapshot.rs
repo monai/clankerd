@@ -2,9 +2,7 @@ use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
-use clankerd_proto::guest::{
-    ExternalConnectivity, FamilyConnectivity, NetworkAddress, NetworkRoute, NetworkStatus,
-};
+use clankerd_proto::guest::{FamilyConnectivity, NetworkAddress, NetworkRoute, NetworkStatus};
 
 pub fn read(interface: &str) -> NetworkStatus {
     let mut status = NetworkStatus::default();
@@ -151,14 +149,8 @@ pub fn read(interface: &str) -> NetworkStatus {
     let carrier = fs::read_to_string(Path::new("/sys/class/net").join(interface).join("carrier"))
         .is_ok_and(|value| value.trim() == "1");
     let running = super::client_running();
-    let evidence4 = super::hook::evidence("dhcp");
-    let evidence6 = super::hook::evidence("dhcp6")
-        || super::hook::evidence("ra")
-        || super::ipv6_link_reachable();
-    let family = |v4: bool, evidence: bool| {
-        let local_available = running
-            && carrier
-            && evidence
+    let family = |v4: bool| {
+        let local_available = carrier
             && status.address_details.iter().any(|a| {
                 a.address.is_ipv4() == v4
                     && !a.tentative
@@ -171,30 +163,20 @@ pub fn read(interface: &str) -> NetworkStatus {
             .iter()
             .any(|r| r.destination.is_ipv4() == v4 && r.prefix_len == 0);
         FamilyConnectivity {
-            probe: None,
             local_available,
             default_route,
-            external: if local_available && default_route {
-                ExternalConnectivity::Unverified
-            } else {
-                ExternalConnectivity::Unavailable
-            },
         }
     };
-    status.ipv4 = family(true, evidence4);
-    status.ipv6 = family(false, evidence6);
-    status.ready = (status.ipv4.local_available || status.ipv6.local_available)
-        && super::hook::resolver_healthy();
+    status.ipv4 = family(true);
+    status.ipv6 = family(false);
     status.diagnostic = if !running {
         "automatic configuration client is not running"
     } else if !carrier {
         "interface carrier is down"
-    } else if !super::hook::resolver_healthy() {
-        "automatic resolver update failed"
-    } else if !status.ready {
-        "waiting for a usable address and network configuration or link reachability"
+    } else if !status.ipv4.local_available && !status.ipv6.local_available {
+        "waiting for a usable address"
     } else {
-        "local connectivity configured; external status reports independent endpoint observations"
+        ""
     }
     .into();
     status
@@ -209,8 +191,4 @@ fn ipv6_hex(text: &str) -> Option<Ipv6Addr> {
         *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).ok()?;
     }
     Some(Ipv6Addr::from(bytes))
-}
-
-pub fn read_addresses(interface: &str) -> Vec<IpAddr> {
-    read(interface).addresses
 }

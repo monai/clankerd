@@ -146,10 +146,8 @@ impl MachineHandle {
         {
             for family in [&mut network_status.ipv4, &mut network_status.ipv6] {
                 family.local_available = false;
-                family.external = clankerd_proto::guest::ExternalConnectivity::Unavailable;
-                family.probe = None;
+                family.default_route = false;
             }
-            network_status.ready = false;
             network_status.diagnostic = "native Ethernet attachment is unavailable; restart the VM to restore networking; vsock management remains independent".into();
         }
         Ok(MachineSummary {
@@ -285,7 +283,6 @@ impl MachineHandle {
                 network: network_device.as_ref().map(|_| NetworkConfig {
                     interface: "eth0".into(),
                     hostname: crate::short_generated_id(&self.id).to_owned(),
-                    probe_endpoints: None,
                 }),
                 tty: record.config.tty,
                 open_stdin: record.config.open_stdin,

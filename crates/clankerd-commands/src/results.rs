@@ -112,7 +112,6 @@ pub struct NetworkStatusRecord {
     pub search: Vec<String>,
     pub ipv4: FamilyRecord,
     pub ipv6: FamilyRecord,
-    pub ready: bool,
     pub diagnostic: String,
 }
 #[derive(Serialize, JsonSchema)]
@@ -137,34 +136,12 @@ pub struct RouteRecord {
 pub struct FamilyRecord {
     pub local_available: bool,
     pub default_route: bool,
-    pub external: String,
-    pub probe: Option<ProbeRecord>,
-}
-#[derive(Serialize, JsonSchema)]
-pub struct ProbeRecord {
-    pub destination: String,
-    pub connected: bool,
-    /// Milliseconds since Unix epoch (UTC).
-    pub checked_at: EpochMillis,
-    pub diagnostic: String,
 }
 impl From<clankerd_proto::guest::FamilyConnectivity> for FamilyRecord {
     fn from(f: clankerd_proto::guest::FamilyConnectivity) -> Self {
         Self {
             local_available: f.local_available,
             default_route: f.default_route,
-            external: match f.external {
-                clankerd_proto::guest::ExternalConnectivity::Unavailable => "unavailable",
-                clankerd_proto::guest::ExternalConnectivity::Unverified => "unverified",
-                clankerd_proto::guest::ExternalConnectivity::Available => "available",
-            }
-            .into(),
-            probe: f.probe.map(|p| ProbeRecord {
-                destination: p.destination.to_string(),
-                connected: p.connected,
-                checked_at: p.checked_at_unix_seconds.saturating_mul(1000),
-                diagnostic: p.diagnostic,
-            }),
         }
     }
 }
@@ -345,7 +322,6 @@ impl From<MachineSummary> for MachineSummaryRecord {
                 search: n.search,
                 ipv4: n.ipv4.into(),
                 ipv6: n.ipv6.into(),
-                ready: n.ready,
                 diagnostic: n.diagnostic,
             }),
         }
@@ -477,33 +453,5 @@ impl OciImageRecord {
             .map(String::as_str)
             .chain(self.references.is_empty().then_some("<none>"))
             .map(move |reference| vec![id.to_owned(), reference.to_owned(), size.clone()])
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::FamilyRecord;
-    use clankerd_proto::guest::{FamilyConnectivity, NetworkProbeObservation};
-    use serde_json::{Value, to_value};
-
-    #[test]
-    fn probe_json_uses_utc_milliseconds_and_preserves_absent_observations() {
-        let observed = FamilyConnectivity {
-            probe: Some(NetworkProbeObservation {
-                destination: ([127, 0, 0, 1], 443).into(),
-                connected: true,
-                checked_at_unix_seconds: 1_700_000_000,
-                diagnostic: String::new(),
-            }),
-            ..FamilyConnectivity::default()
-        };
-        let observed = to_value(FamilyRecord::from(observed)).unwrap();
-        assert_eq!(
-            observed["probe"]["checked_at"], 1_700_000_000_000u64,
-            "{observed}"
-        );
-
-        let absent = to_value(FamilyRecord::from(FamilyConnectivity::default())).unwrap();
-        assert_eq!(absent.get("probe"), Some(&Value::Null), "{absent}");
     }
 }

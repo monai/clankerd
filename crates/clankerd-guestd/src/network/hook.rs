@@ -14,19 +14,11 @@ const STATE: &str = "/run/clankerd/network";
 struct Contribution {
     servers: Vec<TimedValue>,
     search: Vec<TimedValue>,
-    evidence: bool,
 }
 #[derive(Serialize, Deserialize)]
 struct TimedValue {
     value: String,
     expires: Option<u64>,
-}
-
-pub fn evidence(source: &str) -> bool {
-    fs::read(Path::new(STATE).join(format!("{source}.json")))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Contribution>(&bytes).ok())
-        .is_some_and(|data| data.evidence)
 }
 
 pub fn clear() -> io::Result<()> {
@@ -77,7 +69,6 @@ pub fn run() -> io::Result<()> {
     let mut data = Contribution::default();
     match source {
         "dhcp" => {
-            data.evidence = matches!(reason, "BOUND" | "RENEW" | "REBIND" | "REBOOT" | "INFORM");
             add_servers(&mut data, &env, "new_domain_name_servers", interface, None);
             add_search(&mut data, &env, "new_domain_search", None);
             if data.search.is_empty() {
@@ -85,15 +76,10 @@ pub fn run() -> io::Result<()> {
             }
         }
         "dhcp6" => {
-            data.evidence = matches!(
-                reason,
-                "BOUND6" | "RENEW6" | "REBIND6" | "REBOOT6" | "INFORM6"
-            );
             add_servers(&mut data, &env, "new_dhcp6_name_servers", interface, None);
             add_search(&mut data, &env, "new_dhcp6_domain_search", None);
         }
         _ => {
-            data.evidence = env.contains_key("nd1_acquired");
             for i in 1..=128 {
                 let Some(acquired) = number(&env, &format!("nd{i}_acquired")) else {
                     break;
@@ -319,23 +305,7 @@ fn refresh_locked() -> io::Result<()> {
         }
     }
     let servers = order_servers(&dhcp_servers, &dhcp6_servers, &ra_servers);
-    let result =
-        super::files::write_resolv_conf(Path::new("/run/clankerd-resolver"), &servers, &search);
-    match &result {
-        Ok(()) => {
-            fs::write(state.join("resolver-ready"), b"")?;
-            let _ = fs::remove_file(state.join("resolver-error"));
-        }
-        Err(error) => {
-            let _ = fs::remove_file(state.join("resolver-ready"));
-            let _ = fs::write(state.join("resolver-error"), error.to_string());
-        }
-    }
-    result
-}
-
-pub fn resolver_healthy() -> bool {
-    Path::new(STATE).join("resolver-ready").exists()
+    super::files::write_resolv_conf(Path::new("/run/clankerd-resolver"), &servers, &search)
 }
 
 #[cfg(test)]
