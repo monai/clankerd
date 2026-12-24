@@ -138,18 +138,6 @@ fn input_schema(action: &Value) -> Value {
                 let endpoints = input["endpoints"].as_str().expect("socket endpoints");
                 description.push_str(&format!(" Use {syntax} with {endpoints}."));
             }
-            Some("restart_policy") => {
-                let values = input["values"].as_array().expect("restart policies");
-                let values = values
-                    .iter()
-                    .map(|value| value.as_str().expect("restart policy"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let retry_count = input["retry_count"]
-                    .as_str()
-                    .expect("restart retry count type");
-                description.push_str(&format!(" Choose one of {values}. N is a {retry_count}."));
-            }
             Some("IPv4 CIDR") => {
                 let constraints = input["constraints"].as_str().expect("subnet constraints");
                 description.push_str(&format!(" Use an IPv4 CIDR ({constraints})."));
@@ -161,20 +149,12 @@ fn input_schema(action: &Value) -> Value {
                 .iter()
                 .map(|(field, value)| (field.clone(), json!({"const":value})))
                 .collect();
-            let mut trigger = json!({"required":[name]});
-            if let Some(exception) = arg["condition"].get("unless_value") {
-                trigger["properties"] = json!({name:{"not":{"const":exception}}});
-            }
             constraints.push(json!({
-                "if":trigger,
+                "if": {"required":[name]},
                 "then":{"required":requires.keys().collect::<Vec<_>>(), "properties":properties}
             }));
             for (field, value) in requires {
-                description.push_str(&format!(" Requires {field}={value}"));
-                if let Some(exception) = arg["condition"]["unless_value"].as_str() {
-                    description.push_str(&format!(" unless set to {exception}"));
-                }
-                description.push('.');
+                description.push_str(&format!(" Requires {field}={value}."));
             }
         }
         if !description.is_empty() {

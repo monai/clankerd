@@ -1,8 +1,6 @@
 use crate::{parse, results};
 use clap::{Args, FromArgMatches, Parser, Subcommand};
-use libclankerd::{
-    DEFAULT_CPUS, DEFAULT_MEMORY, Ipv4Subnet, Mount, PullPolicy, RestartPolicy, SocketBinding,
-};
+use libclankerd::{DEFAULT_CPUS, DEFAULT_MEMORY, Ipv4Subnet, Mount, PullPolicy, SocketBinding};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -109,7 +107,7 @@ pub enum MachineCommand {
     /// Run a workload in a machine that is removed on exit unless detached.
     ///
     /// Foreground runs stream output and return the workload exit code. Use --detach to keep the machine after exit.
-    /// JSON output and restart policies other than `no` require --detach.
+    /// JSON output requires --detach.
     Run(RunArgs),
     /// Create a machine without starting it.
     Create(CreateArgs),
@@ -240,7 +238,6 @@ pub enum VolumeCommand {
     },
 }
 
-const FOREGROUND_RESTART: RestartPolicy = RestartPolicy::No;
 const CPU_HELP: &str = "Virtual CPU count (positive integer)";
 const MEMORY_HELP: &str = "Guest memory size";
 const SIZE_FORMAT: &str = "Use bytes or an integer with K/M/G/T and optional B/iB (powers of 1024)";
@@ -254,7 +251,6 @@ const MOUNT_READONLY: &str = "Only bind mounts accept semantics or readonly, eve
 const BIND_DEFAULT: &str = "simplified";
 const BIND_SHORTHAND: &str = "Shorthand uses simplified bind semantics";
 const VOLUME_READONLY: &str = "Only bind mounts accept :ro";
-const RESTART_VALUES: &[&str] = &["no", "always", "unless-stopped", "on-failure[:N]"];
 const BIND_SIMPLIFIED: &str = "In simplified mode, files appear owned by the guest user. chown does not persist ownership. chmod changes host permissions";
 const BIND_COMPLETE: &str =
     "Complete mode stores guest ownership and permissions in host extended attributes";
@@ -339,10 +335,6 @@ pub struct HostArgs {
         help = format!("{MEMORY_HELP}. Defaults to {}MiB", DEFAULT_MEMORY / (1 << 20)))]
     #[serde(default, deserialize_with = "crate::input::size_option")]
     pub memory: Option<u64>,
-    /// Machine restart policy.
-    #[arg(long)]
-    #[serde(default, deserialize_with = "crate::input::from_str_option")]
-    pub restart: Option<RestartPolicy>,
     /// OCI image pull policy.
     #[arg(long, value_parser = pull_parser())]
     #[serde(default, deserialize_with = "crate::input::from_str_option")]
@@ -531,26 +523,12 @@ fn validate_command(command: &Command, output: results::Output) -> Result<(), cl
     }
     if let MachineCommand::Run(run) = command.as_ref()
         && !run.detach
+        && output == results::Output::Json
     {
-        if run
-            .create
-            .host
-            .restart
-            .is_some_and(|policy| policy != FOREGROUND_RESTART)
-        {
-            return Err(clap::Error::raw(
-                ErrorKind::ArgumentConflict,
-                format!(
-                    "--restart other than {FOREGROUND_RESTART} requires detached run (--detach)"
-                ),
-            ));
-        }
-        if output == results::Output::Json {
-            return Err(clap::Error::raw(
-                ErrorKind::ArgumentConflict,
-                "--output json requires detached run (--detach)",
-            ));
-        }
+        return Err(clap::Error::raw(
+            ErrorKind::ArgumentConflict,
+            "--output json requires detached run (--detach)",
+        ));
     }
     Ok(())
 }
@@ -801,13 +779,6 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
                         libclankerd::HostConfig::default().pull_policy
                     ),
                 ),
-                "restart" if create => append_help(
-                    arg,
-                    &format!(
-                        "Defaults to {}",
-                        libclankerd::HostConfig::default().restart_policy
-                    ),
-                ),
                 "cpus" if name == "update" => arg.help(CPU_HELP),
                 "memory" if name == "update" => arg.help(MEMORY_HELP),
                 _ => arg,
@@ -831,7 +802,7 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
                 }
             } else {
                 match arg.get_id().as_str() {
-                    "cpus" | "memory" | "restart" | "pull" => "Host configuration",
+                    "cpus" | "memory" | "pull" => "Host configuration",
                     "network" | "bridge_interface" | "mode" | "subnet" => "Networking",
                     "mount" | "volume" | "socket" | "mount_add" | "mount_remove" | "socket_add"
                     | "socket_remove" => "Storage and sockets",
@@ -869,15 +840,6 @@ fn cli_argument_help(arg: clap::Arg, action: &str) -> clap::Arg {
         "memory" | "size" => append_help(arg, SIZE_FORMAT),
         "interactive" if action == "run" => {
             append_help(arg, "Forward local stdin during foreground runs")
-        }
-        "restart" => {
-            let mut detail = format!("Values are {}", RESTART_VALUES.join(", "));
-            if action == "run" {
-                detail.push_str(&format!(
-                    ". Policies other than {FOREGROUND_RESTART} require --detach"
-                ));
-            }
-            append_help(arg, &detail)
         }
         "mount" | "mount_add" => {
             let arg = append_help(arg, &format!("Use {MOUNT_SYNTAX}. Repeat for each mount"));
@@ -995,14 +957,10 @@ fn string_values(arg: &clap::Arg) -> Option<Vec<String>> {
 
 fn argument_condition(action: &str, name: &str) -> serde_json::Value {
     use serde_json::json;
-    if action != "run" || !matches!(name, "output" | "restart") {
+    if action != "run" || name != "output" {
         return serde_json::Value::Null;
     }
-    let mut condition = json!({"requires": {"detach": true}});
-    if name == "restart" {
-        condition["unless_value"] = json!(FOREGROUND_RESTART.to_string());
-    }
-    condition
+    json!({"requires": {"detach": true}})
 }
 
 fn argument_conflicts<'a>(command: &'a clap::Command, arg: &clap::Arg) -> Vec<&'a str> {
@@ -1099,9 +1057,6 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     }
     if t == TypeId::of::<SocketBinding>() {
         return json!({"type":"socket_binding", "syntax":SOCKET_SYNTAX, "endpoints":"absolute non-root paths without . or .. components"});
-    }
-    if t == TypeId::of::<RestartPolicy>() {
-        return json!({"type":"restart_policy", "values":RESTART_VALUES,"retry_count":"u32"});
     }
     if t == TypeId::of::<PullPolicy>() {
         return json!({"type":"pull_policy"});
@@ -1220,7 +1175,6 @@ fn effective_default(
                 | "bridge_interface"
                 | "cpus"
                 | "memory"
-                | "restart"
                 | "pull"
                 | "mount_add"
                 | "mount_remove"
@@ -1234,9 +1188,6 @@ fn effective_default(
         let host = libclankerd::HostConfig::default();
         match field {
             "pull" => return json!({"source":"library", "value":host.pull_policy.to_string()}),
-            "restart" => {
-                return json!({"source":"library", "value":host.restart_policy.to_string()});
-            }
             "network" => {
                 return json!({"source":"library", "value":format!("{}-{}-{}", host.network_attachment_mode.as_str(), host.subnet.address, host.subnet.prefix_len), "unless_explicit":"bridge_interface"});
             }

@@ -96,7 +96,6 @@ fn invalid_invocations_are_rejected_before_execution() {
         vec!["kill", "--signal", "TERM", "missing"],
         vec!["rm", "-v", "missing"],
         vec!["run", "--output", "json", "img", "true"],
-        vec!["run", "--restart", "always", "img", "true"],
         vec!["exec", "missing"],
         vec!["exec", "--output", "json", "missing", "true"],
     ] {
@@ -273,15 +272,13 @@ fn exported_contract_is_deterministic_and_describes_public_resources() {
         find(arguments, "bridge_interface")["conflicts"],
         serde_json::json!(["network"])
     );
-    for option in ["output", "restart"] {
-        assert_eq!(
-            find(arguments, option)["condition"]["requires"]["detach"],
-            true
-        );
-    }
     assert_eq!(
-        find(arguments, "restart")["condition"]["unless_value"],
-        "no"
+        find(arguments, "output")["condition"]["requires"]["detach"],
+        true
+    );
+    assert_eq!(
+        find(arguments, "output")["condition"].get("unless_value"),
+        None
     );
     assert!(run["result"]["batch"].is_null());
     assert_eq!(run["result"]["table_columns"], serde_json::json!([]));
@@ -678,7 +675,6 @@ fn metadata_declares_effective_defaults_separately_from_omitted_updates() {
             .clone()
     };
     assert_eq!(arg(create, "pull")["effective_default"]["value"], "missing");
-    assert_eq!(arg(create, "restart")["effective_default"]["value"], "no");
     for action in actions
         .iter()
         .filter(|a| matches!(a["name"].as_str(), Some("create" | "run" | "update")))

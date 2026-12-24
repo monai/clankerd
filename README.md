@@ -220,9 +220,7 @@ PID namespace. When it exits, Linux ends the remaining workload processes.
 Active exec sessions close and new exec requests fail. The machine stays up.
 Use `vmctl inspect` for the workload exit code and `vmctl logs` for console output.
 Stop and start the machine to boot a fresh workload with the same disk and mounts.
-Restart policies apply to machine failure.
-An unexpected native machine exit can require manual restart when network
-ownership cannot be confirmed, even with an automatic restart policy.
+A crashed machine stays `dead` until you start it again.
 
 ## Project structure
 

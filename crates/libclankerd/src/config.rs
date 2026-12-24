@@ -48,76 +48,6 @@ impl MachineConfig {
     }
 }
 
-/// When an ended machine is started again (Docker-style `--restart` syntax).
-/// An OCI command exiting does not end or restart the machine.
-/// A machine stopped through the API is never restarted.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum RestartPolicy {
-    #[default]
-    No,
-    Always,
-    /// Restart only after a non-zero exit, at most `max_retries` times.
-    OnFailure {
-        max_retries: Option<u32>,
-    },
-    /// Like `Always`.
-    UnlessStopped,
-}
-
-impl RestartPolicy {
-    /// Whether a run that ended with `exit_code` (`-1`: vanished) is followed
-    /// by a restart, given how many restarts already happened.
-    pub(crate) fn restarts(&self, exit_code: i32, restarts_so_far: u32) -> bool {
-        match self {
-            RestartPolicy::No => false,
-            RestartPolicy::Always | RestartPolicy::UnlessStopped => true,
-            RestartPolicy::OnFailure { max_retries } => {
-                exit_code != 0 && max_retries.is_none_or(|max| restarts_so_far < max)
-            }
-        }
-    }
-}
-
-impl std::str::FromStr for RestartPolicy {
-    type Err = String;
-
-    /// `no`, `always`, `unless-stopped`, `on-failure[:N]`.
-    fn from_str(s: &str) -> std::result::Result<Self, String> {
-        match s {
-            "no" => Ok(RestartPolicy::No),
-            "always" => Ok(RestartPolicy::Always),
-            "unless-stopped" => Ok(RestartPolicy::UnlessStopped),
-            "on-failure" => Ok(RestartPolicy::OnFailure { max_retries: None }),
-            _ => match s.strip_prefix("on-failure:") {
-                Some(n) => n
-                    .parse()
-                    .map(|n| RestartPolicy::OnFailure {
-                        max_retries: Some(n),
-                    })
-                    .map_err(|_| format!("invalid retry count \"{n}\" in restart policy")),
-                None => Err(format!(
-                    "invalid restart policy \"{s}\": use no, always, on-failure[:N] or unless-stopped"
-                )),
-            },
-        }
-    }
-}
-
-impl std::fmt::Display for RestartPolicy {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RestartPolicy::No => f.write_str("no"),
-            RestartPolicy::Always => f.write_str("always"),
-            RestartPolicy::UnlessStopped => f.write_str("unless-stopped"),
-            RestartPolicy::OnFailure { max_retries: None } => f.write_str("on-failure"),
-            RestartPolicy::OnFailure {
-                max_retries: Some(n),
-            } => write!(f, "on-failure:{n}"),
-        }
-    }
-}
-
 /// When create contacts the registry for an image (Docker's `--pull`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -238,7 +168,6 @@ pub struct HostConfiguration<Mounts> {
     pub mounts: Mounts,
     /// Host unix sockets exposed at paths inside the guest.
     pub socket_bindings: Vec<SocketBinding>,
-    pub restart_policy: RestartPolicy,
     /// Applies whenever the machine's image is resolved (create, image change).
     pub pull_policy: PullPolicy,
 }
@@ -255,7 +184,6 @@ impl<Mounts> HostConfiguration<Mounts> {
             memory,
             mounts,
             socket_bindings,
-            restart_policy,
             pull_policy,
         } = self;
         HostConfiguration {
@@ -268,7 +196,6 @@ impl<Mounts> HostConfiguration<Mounts> {
             memory,
             mounts: map(mounts),
             socket_bindings,
-            restart_policy,
             pull_policy,
         }
     }

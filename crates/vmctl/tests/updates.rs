@@ -22,8 +22,6 @@ fn scalar_updates_replace_only_explicitly_selected_values() {
         "2",
         "--memory",
         "128M",
-        "--restart",
-        "unless-stopped",
         "--pull",
         "missing",
         "--socket",
@@ -37,13 +35,6 @@ fn scalar_updates_replace_only_explicitly_selected_values() {
     for (flag, value, field, expected) in [
         ("--cpus", "3", "cpus", json!(3)),
         ("--memory", "256MiB", "memory", json!(268435456)),
-        (
-            "--restart",
-            "on-failure:2",
-            "restart_policy",
-            json!("on-failure:2"),
-        ),
-        ("--restart", "no", "restart_policy", json!("no")),
         ("--pull", "never", "pull_policy", json!("never")),
         ("--pull", "always", "pull_policy", json!("always")),
     ] {

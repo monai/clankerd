@@ -130,8 +130,6 @@ fn update_network_preserves_workload_resources_and_created_state() {
         "EXAMPLE=foo",
         "-v",
         "data:/storage",
-        "--restart",
-        "unless-stopped",
         "img",
         "sh",
         "-c",

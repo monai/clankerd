@@ -180,15 +180,13 @@ fn lists_canonical_tools_and_returns_structured_results() {
                 ("volume", "SOURCE:/GUEST[:ro|rw]"),
                 ("socket", "host=/HOST,guest=/GUEST"),
                 ("socket", "absolute non-root paths"),
-                ("restart", "on-failure[:N]"),
-                ("restart", "u32"),
             ] {
                 let description = schema["properties"][name]["description"].as_str().unwrap();
                 assert!(description.contains(grammar), "{name}: {description}");
             }
         }
         assert_eq!(schema["additionalProperties"], false);
-        for disallowed in ["output", "state_dir", "interactive", "tty"] {
+        for disallowed in ["output", "state_dir", "interactive", "tty", "restart"] {
             assert!(schema["properties"].get(disallowed).is_none());
         }
     }

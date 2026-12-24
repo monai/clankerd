@@ -67,7 +67,6 @@ pub struct HostRecord {
     pub memory: Option<u64>,
     pub mounts: Vec<MountRecord>,
     pub socket_bindings: Vec<SocketRecord>,
-    pub restart_policy: String,
     pub pull_policy: String,
 }
 #[derive(Serialize, JsonSchema)]
@@ -93,12 +92,10 @@ pub struct SocketRecord {
 pub struct StateRecord {
     pub status: String,
     pub exit_code: i32,
-    pub oom_killed: bool,
     pub error: String,
     pub pid: Option<u32>,
     pub started_at: Option<EpochMillis>,
     pub finished_at: Option<EpochMillis>,
-    pub restart_count: u32,
 }
 #[derive(Serialize, JsonSchema)]
 #[serde(tag = "status", rename_all = "lowercase")]
@@ -308,18 +305,15 @@ impl From<MachineSummary> for MachineSummaryRecord {
                         guest_path: s.guest_path.display().to_string(),
                     })
                     .collect(),
-                restart_policy: h.restart_policy.to_string(),
                 pull_policy: h.pull_policy.to_string(),
             },
             state: StateRecord {
                 status: s.status.to_string(),
                 exit_code: s.exit_code,
-                oom_killed: s.oom_killed,
                 error: s.error,
                 pid: s.pid,
                 started_at: s.started_at.map(timestamp),
                 finished_at: s.finished_at.map(timestamp),
-                restart_count: s.restart_count,
             },
             network_status: i.network_status.map(|n| NetworkStatusRecord {
                 addresses: n.addresses.into_iter().map(|a| a.to_string()).collect(),

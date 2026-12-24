@@ -59,8 +59,7 @@ mod volumes;
 pub use clankerd_network_ipc::NetworkAttachmentMode;
 pub use clankerd_proto::guest::WorkloadState;
 pub use config::{
-    DEFAULT_CPUS, DEFAULT_MEMORY, HostConfig, Ipv4Subnet, MachineConfig, PullPolicy, RestartPolicy,
-    SocketBinding,
+    DEFAULT_CPUS, DEFAULT_MEMORY, HostConfig, Ipv4Subnet, MachineConfig, PullPolicy, SocketBinding,
 };
 pub use engine::{Engine, EngineConfig, ROOT_DISK};
 pub use error::{Error, ErrorKind, Result};

@@ -131,9 +131,6 @@ impl HostArgs {
         if let Some(value) = self.memory {
             host.memory = Some(value);
         }
-        if let Some(value) = self.restart {
-            host.restart_policy = value;
-        }
         if let Some(value) = self.pull {
             host.pull_policy = value;
         }

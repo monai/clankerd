@@ -497,18 +497,11 @@ fn failed_cleanup_is_reported_and_retains_identity_until_successful_stop() {
 }
 
 #[test]
-fn recovered_helper_cannot_trigger_automatic_workload_restart() {
+fn a_crashed_machine_stays_dead_when_the_helper_entry_is_lost() {
     let rig = rig();
     let machine = rig
         .engine
-        .create(
-            Some("manual-restart"),
-            sh("sleep 60"),
-            HostConfig {
-                restart_policy: libclankerd::RestartPolicy::Always,
-                ..Default::default()
-            },
-        )
+        .create(Some("crashed"), sh("sleep 60"), HostConfig::default())
         .unwrap();
     machine.start().unwrap();
     rig.service.entries.lock().unwrap().clear();
@@ -516,11 +509,8 @@ fn recovered_helper_cannot_trigger_automatic_workload_restart() {
     unsafe {
         libc::kill(-(pid as i32), libc::SIGKILL);
     }
-    machine.wait().unwrap();
-    let state = machine.inspect().unwrap().state;
-    assert_eq!(state.status, MachineStatus::Dead);
-    assert_eq!(state.restart_count, 0);
-    assert!(state.error.contains("restart machine manually"));
+    assert_eq!(machine.wait().unwrap().exit_code, -1);
+    assert_eq!(machine.inspect().unwrap().state.status, MachineStatus::Dead);
     assert_eq!(rig.service.history.lock().unwrap().len(), 1);
     machine.remove(true).unwrap();
 }
