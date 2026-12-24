@@ -125,8 +125,15 @@ impl MachineHandle {
 
     pub(crate) fn summary(&self) -> Result<MachineSummary> {
         let (record, state) = self.inner.store.load(&self.id)?;
+        // A machine with no network has no status to report, so do not
+        // contact the guest for one; the helper-lost branch below is
+        // skipped for the same reason. Bridged machines count as attached
+        // even though they join no virtual network.
+        let attached = record.host_config.network_id.is_some()
+            || record.host_config.network_attachment_mode == crate::NetworkAttachmentMode::Bridged;
         let mut network_status: Option<clankerd_proto::guest::NetworkStatus> = if state.status
             == MachineStatus::Running
+            && attached
             && self.inner.network_attachment_manager.is_some()
         {
             guest::call(
@@ -255,14 +262,24 @@ impl MachineHandle {
         let attachment = match &self.inner.network_attachment_manager {
             Some(manager) => {
                 let attachment_spec = self.inner.network_attachment_spec(&self.id)?;
-                let device = manager
-                    .prepare_device(&attachment_spec)
-                    .inspect_err(|err| {
-                        let _ = self
-                            .inner
-                            .update_state(&self.id, |s| s.error = err.message().to_owned());
-                    })?;
-                Some((attachment_spec, device))
+                // No virtual network and no bridge: no interface, and no
+                // helper call. A bridged machine still attaches through
+                // its physical interface despite joining no network.
+                if attachment_spec.network.is_none()
+                    && attachment_spec.network_attachment_mode
+                        != crate::NetworkAttachmentMode::Bridged
+                {
+                    None
+                } else {
+                    let device = manager
+                        .prepare_device(&attachment_spec)
+                        .inspect_err(|err| {
+                            let _ = self
+                                .inner
+                                .update_state(&self.id, |s| s.error = err.message().to_owned());
+                        })?;
+                    Some((attachment_spec, device))
+                }
             }
             None => None,
         };

@@ -331,6 +331,86 @@ fn without_networking_machines_boot_without_a_nic() {
 }
 
 #[test]
+fn machines_without_a_network_boot_without_touching_the_helper() {
+    let rig = rig();
+    let m = rig
+        .engine
+        .create(
+            Some("offline"),
+            sh("sleep 60"),
+            HostConfig {
+                network: libclankerd::NetworkSelection::None,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    // No network is created for a `none` machine, not even `default`.
+    assert!(rig.engine.virtual_networks().unwrap().is_empty());
+    assert_eq!(
+        m.inspect().unwrap().host_config.network,
+        libclankerd::NetworkSelection::None
+    );
+
+    m.start().unwrap();
+    let spec = rig.last_spec();
+    assert!(spec.network_device.is_none());
+    assert!(spec.workload.network.is_none());
+    assert!(!spec.workload.hostname.is_empty());
+    assert!(rig.service.history.lock().unwrap().is_empty());
+    assert_eq!(rig.service.count(), 0);
+    let info = m.inspect().unwrap();
+    assert!(info.network_status.is_none());
+    assert!(rig.service.history.lock().unwrap().is_empty());
+    m.stop(Duration::from_secs(10)).unwrap();
+    assert!(rig.service.history.lock().unwrap().is_empty());
+
+    // Connecting the stopped machine to a network attaches it at the
+    // next start; disconnecting returns to no helper call at all.
+    let team = rig
+        .engine
+        .create_virtual_network("team", libclankerd::VirtualNetworkMode::Shared, None)
+        .unwrap();
+    let info = m.inspect().unwrap();
+    m.update(
+        &info.config,
+        HostConfig {
+            network: libclankerd::NetworkSelection::Reference(team.id.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    m.start().unwrap();
+    assert!(rig.last_spec().network_device.is_some());
+    assert_eq!(rig.service.history.lock().unwrap().len(), 1);
+    m.stop(Duration::from_secs(10)).unwrap();
+    let info = m.inspect().unwrap();
+    m.update(
+        &info.config,
+        HostConfig {
+            network: libclankerd::NetworkSelection::None,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    m.start().unwrap();
+    assert!(rig.last_spec().network_device.is_none());
+    assert_eq!(rig.service.history.lock().unwrap().len(), 1);
+    assert!(m.inspect().unwrap().network_status.is_none());
+    m.stop(Duration::from_secs(10)).unwrap();
+
+    // An update that does not mention the network leaves `none` alone.
+    let info = m.inspect().unwrap();
+    let mut host = info.host_config;
+    host.cpus = Some(3);
+    m.update(&info.config, host).unwrap();
+    assert_eq!(
+        m.inspect().unwrap().host_config.network,
+        libclankerd::NetworkSelection::None
+    );
+    m.remove(true).unwrap();
+}
+
+#[test]
 fn network_identity_is_unique_and_survives_restart() {
     let rig = rig();
     let first = long_running(&rig.engine, "identity-one");

@@ -410,6 +410,115 @@ fn unnamed_machines_create_and_share_one_default_network() {
 }
 
 #[test]
+fn machines_without_a_network_run_and_switch_networks() {
+    let dir = tempfile::tempdir().unwrap();
+    let guestd = guestd();
+    let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
+    let host_socket = dir.path().join("host.sock");
+    let created = v(&[
+        "create",
+        "--name",
+        "offline",
+        "--network",
+        "none",
+        "-v",
+        "data:/storage",
+        "--socket",
+        &format!("host={},guest=/tmp/host.sock", host_socket.display()),
+        "img",
+        "sleep",
+        "60",
+    ]);
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    let info = inspect(dir.path(), &guestd, "offline");
+    assert!(info["host_config"]["virtual_network"].is_null());
+    assert!(info["network_status"].is_null());
+    assert_eq!(
+        info["host_config"]["mounts"],
+        serde_json::json!([{"type": "volume", "name": "data", "target": "/storage"}])
+    );
+    assert_eq!(
+        info["host_config"]["socket_bindings"],
+        serde_json::json!([{"host_path": host_socket.display().to_string(), "guest_path": "/tmp/host.sock"}])
+    );
+    // A `none` machine creates no network, not even `default`.
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(
+            &v(&["network", "ls", "--output", "json"]).stdout
+        )
+        .unwrap(),
+        serde_json::json!([])
+    );
+
+    assert!(v(&["start", "offline"]).status.success());
+    assert!(
+        v(&["exec", "offline", "test", "-d", "/storage"])
+            .status
+            .success()
+    );
+    assert!(v(&["exec", "offline", "true"]).status.success());
+    assert!(v(&["logs", "offline"]).status.success());
+    let running = inspect(dir.path(), &guestd, "offline");
+    assert!(running["host_config"]["virtual_network"].is_null());
+    assert!(running["network_status"].is_null());
+    assert!(v(&["stop", "offline"]).status.success());
+
+    // Updating to a network and back to `none` keeps the rest of the
+    // record; an update that omits the network leaves `none` alone.
+    assert!(v(&["network", "create", "team"]).status.success());
+    let before = inspect(dir.path(), &guestd, "offline");
+    assert!(
+        v(&["update", "--network", "team", "offline"])
+            .status
+            .success()
+    );
+    let on_team = inspect(dir.path(), &guestd, "offline");
+    assert_eq!(
+        on_team["host_config"]["virtual_network"],
+        network_id(dir.path(), &guestd, "team")
+    );
+    assert_eq!(
+        on_team["host_config"]["mounts"],
+        before["host_config"]["mounts"]
+    );
+    assert_eq!(
+        on_team["host_config"]["socket_bindings"],
+        before["host_config"]["socket_bindings"]
+    );
+    assert!(
+        v(&["update", "--network", "none", "offline"])
+            .status
+            .success()
+    );
+    let disconnected = inspect(dir.path(), &guestd, "offline");
+    assert!(disconnected["host_config"]["virtual_network"].is_null());
+    assert!(disconnected["host_config"]["bridge_interface"].is_null());
+    assert!(v(&["update", "--cpus", "2", "offline"]).status.success());
+    assert!(inspect(dir.path(), &guestd, "offline")["host_config"]["virtual_network"].is_null());
+    assert!(v(&["start", "offline"]).status.success());
+    assert!(v(&["exec", "offline", "true"]).status.success());
+    assert!(v(&["stop", "offline"]).status.success());
+    assert!(v(&["rm", "offline"]).status.success());
+    assert!(v(&["network", "rm", "team"]).status.success());
+}
+
+#[test]
+fn a_network_named_none_is_reserved() {
+    let dir = tempfile::tempdir().unwrap();
+    let guestd = guestd();
+    let rejected = vmctl(dir.path(), &guestd, &["network", "create", "none"]);
+    assert!(!rejected.status.success());
+    let output = format!("{}{}", text(&rejected.stdout), text(&rejected.stderr));
+    assert!(output.contains("none"), "{output}");
+    assert!(output.contains("reserved"), "{output}");
+    assert!(
+        vmctl(dir.path(), &guestd, &["network", "ls", "--output", "json"])
+            .status
+            .success()
+    );
+}
+
+#[test]
 fn selecting_a_network_by_id_keeps_its_canonical_name_on_update() {
     let dir = tempfile::tempdir().unwrap();
     let guestd = guestd();

@@ -118,11 +118,21 @@ impl HostArgs {
     // An update that names no network leaves the saved one alone.
     fn apply(&self, host: &mut HostConfig) -> Result<(), Error> {
         if let Some(reference) = &self.virtual_network_reference {
-            host.network = libclankerd::NetworkSelection::Reference(reference.clone());
-            // Joining a network replaces any physical attachment; assign
-            // then sets the mode from the network itself.
-            host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Shared;
-            host.bridge_interface = None;
+            if reference == "none" {
+                // No network at all: drop any physical attachment too, so
+                // the saved record cannot still look bridged. Omitting
+                // --network leaves host untouched, unlike this explicit
+                // choice, which assigns NetworkSelection::None.
+                host.network = libclankerd::NetworkSelection::None;
+                host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Shared;
+                host.bridge_interface = None;
+            } else {
+                host.network = libclankerd::NetworkSelection::Reference(reference.clone());
+                // Joining a network replaces any physical attachment; assign
+                // then sets the mode from the network itself.
+                host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Shared;
+                host.bridge_interface = None;
+            }
         }
         if let Some(interface) = &self.bridge_interface {
             host.network = libclankerd::NetworkSelection::None;

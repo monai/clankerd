@@ -62,6 +62,44 @@ fn rejects_arguments_outside_the_shared_contract() {
 }
 
 #[test]
+fn none_is_accepted_for_create_run_and_update_and_omission_is_distinct() {
+    use clankerd_commands::{CreateArgs, HostArgs, RunArgs, UpdateArgs};
+    let host_of = |command: Command| -> HostArgs {
+        match command {
+            Command::Machine(machine) => match *machine {
+                MachineCommand::Create(CreateArgs { host, .. }) => host,
+                MachineCommand::Run(RunArgs { create, .. }) => create.host,
+                MachineCommand::Update(UpdateArgs { host, .. }) => host,
+                _ => panic!("expected create, run or update"),
+            },
+            _ => panic!("expected a machine command"),
+        }
+    };
+    for (action, arguments) in [
+        ("create", json!({"image": "example", "network": "none"})),
+        ("run", json!({"image": "example", "network": "none"})),
+        ("update", json!({"machines": ["sample"], "network": "none"})),
+    ] {
+        assert_eq!(
+            host_of(parse_machine(action, &arguments).unwrap()).virtual_network_reference,
+            Some("none".to_owned()),
+            "{action} should accept none"
+        );
+    }
+    // Omitting the network is not an explicit "none".
+    assert_eq!(
+        host_of(parse_machine("create", &json!({"image": "example"})).unwrap())
+            .virtual_network_reference,
+        None
+    );
+    assert_eq!(
+        host_of(parse_machine("update", &json!({"machines": ["sample"], "cpus": 2})).unwrap())
+            .virtual_network_reference,
+        None
+    );
+}
+
+#[test]
 fn stop_uses_the_timeout_after_the_machine_name() {
     use clankerd_commands::{Invocation, parse_invocation};
 

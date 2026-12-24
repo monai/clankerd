@@ -308,6 +308,31 @@ fn lists_canonical_tools_and_returns_structured_results() {
             "{removed}"
         );
 
+        let offline = call(
+            "machine_run",
+            json!({"image":"test","name":"offline","network":"none","cmd":["/bin/sleep","30"],"detach":true}),
+        );
+        assert_eq!(
+            offline["structuredContent"]["state"], "started",
+            "{offline}"
+        );
+        let inspected = call("machine_inspect", json!({"machines":["offline"]}));
+        assert_eq!(
+            inspected["structuredContent"]["result"][0]["host_config"]["virtual_network"],
+            Value::Null,
+            "{inspected}"
+        );
+        assert_eq!(
+            inspected["structuredContent"]["result"][0]["network_status"],
+            Value::Null,
+            "{inspected}"
+        );
+        let removed = call("machine_rm", json!({"machines":["offline"],"force":true}));
+        assert_eq!(
+            removed["structuredContent"]["result"][0]["success"], true,
+            "{removed}"
+        );
+
         let failed = call(
             "machine_run",
             json!({"image":"test","network":"missing-network","cmd":["/bin/sleep","30"],"detach":true}),

@@ -154,6 +154,11 @@ impl VirtualNetworkStore {
         mode: VirtualNetworkMode,
         subnet: Option<Ipv4Subnet>,
     ) -> Result<VirtualNetwork> {
+        if name == "none" {
+            return Err(Error::invalid_parameter(
+                "virtual network name \"none\" is reserved for a machine with no network",
+            ));
+        }
         if !crate::volumes::valid_name(name) || name.len() > 128 {
             return Err(Error::invalid_parameter("invalid virtual network name"));
         }
@@ -239,7 +244,8 @@ impl VirtualNetworkStore {
     }
 }
 fn resource_path(root: &Path, id: &str) -> Result<PathBuf> {
-    if !crate::volumes::valid_name(id) || id.len() > 128 {
+    // `none` names no network, so it never identifies one by ID either.
+    if id == "none" || !crate::volumes::valid_name(id) || id.len() > 128 {
         return Err(Error::invalid_parameter("invalid virtual network id"));
     }
     Ok(root.join(format!("{id}.json")))
@@ -347,6 +353,20 @@ mod tests {
         networks.assign(&mut explicit).unwrap();
         assert_eq!(explicit.network, NetworkSelection::Reference(id));
         assert_eq!(networks.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_name_none_is_reserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let networks = VirtualNetworkStore::lock(&store).unwrap();
+        let error = networks
+            .create("none", VirtualNetworkMode::Shared, None)
+            .unwrap_err();
+        assert_eq!(error.kind(), crate::ErrorKind::InvalidParameter);
+        assert!(error.message().contains("none"), "{error}");
+        assert!(error.message().contains("reserved"), "{error}");
+        assert!(networks.list().unwrap().is_empty());
     }
 
     #[test]

@@ -154,7 +154,7 @@ pub enum NetworkSelection {
     /// Join an existing network by name, full ID, or unique ID prefix.
     /// The name `default` also creates the network when it is missing.
     Reference(String),
-    /// No network. Reserved for ticket 10; bridged machines use this with
+    /// No network. Bridged machines also use this with
     /// [`HostConfig::network_attachment_mode`] set to bridged.
     None,
 }

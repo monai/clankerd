@@ -125,7 +125,9 @@ Machines join the `default` network when no `--network` is given; Clankerd
 creates it, shared with both IP families, on first use. Networks are stored
 by ID, and a machine's record holds its network's ID. Choose `host-only`
 for host and peer access without built-in Internet access. Use
-`--bridge-interface en0` to join the physical LAN.
+`--bridge-interface en0` to join the physical LAN. Use `--network none` for a
+machine with no network interface; it still runs, and exec, logs, stop,
+mounts and sockets work on it.
 
 Change network membership with `vmctl machine update --network NAME MACHINE`
 while the machine is stopped. Remove a virtual network after all machines leave it. Cross-network access

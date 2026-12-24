@@ -316,7 +316,7 @@ pub struct CreateArgs {
 
 #[derive(Args, Default, Clone, PartialEq, Deserialize)]
 pub struct HostArgs {
-    /// Virtual network name, full ID, or unique ID prefix.
+    /// Virtual network name, full ID, unique ID prefix, or "none" for no network.
     #[arg(
         id = "network",
         long = "network",
@@ -770,7 +770,7 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
             let arg = match arg.get_id().as_str() {
                 "network" if create => append_help(
                     arg,
-                    "Defaults to the shared network unless a bridge interface is set",
+                    "Defaults to the shared network unless a bridge interface is set; use none for a machine with no network",
                 ),
                 "pull" if create => append_help(
                     arg,
@@ -1072,7 +1072,7 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     }
     let reference = match arg.get_id().as_str() {
         "machine" | "machines" => Some(MACHINE_REFERENCE),
-        "network" => Some("virtual network name, full ID, or unique ID prefix"),
+        "network" => Some("virtual network name, full ID, unique ID prefix, or none"),
         _ => None,
     };
     json!({"type": "string", "reference": reference})

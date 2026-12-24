@@ -59,7 +59,7 @@ pub struct ConfigRecord {
 #[derive(Serialize, JsonSchema)]
 pub struct HostRecord {
     /// The virtual network's ID, or null when the machine has no network
-    /// (bridged, or no network once ticket 10 lands). Its subnet and IPv6
+    /// (bridged, or `--network none`). Its subnet and IPv6
     /// prefix are on the network record, not copied here.
     pub virtual_network: Option<String>,
     pub network_attachment_mode: String,
