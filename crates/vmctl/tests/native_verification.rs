@@ -524,6 +524,32 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     native.ok(&["--version"]);
     native.ok(&["network", "create", "--mode", "shared", "net-shared"]);
     native.remember_network("net-shared");
+    // (8) Stopping and at once starting the only machine of a network
+    // succeeds and keeps its subnets: the helper picks them once,
+    // the attach saves them, and the next start sends them back.
+    native.ok(&["network", "create", "--mode", "shared", "net-restart"]);
+    native.remember_network("net-restart");
+    let network_subnets = |name: &str| -> serde_json::Value {
+        let output = native.ok(&["network", "inspect", name]);
+        serde_json::from_str::<Vec<serde_json::Value>>(&output)
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap()
+    };
+    let before = network_subnets("net-restart");
+    assert!(before["subnet"].is_object() && before["ipv6_prefix"].is_string());
+    run_sleep_machine(&native, "net-restart-check", "net-restart", &image);
+    native.ok(&["machine", "stop", "-t", "15", "net-restart-check"]);
+    native.ok(&["machine", "start", "net-restart-check"]);
+    let after = network_subnets("net-restart");
+    assert_eq!(after["subnet"], before["subnet"]);
+    assert_eq!(after["ipv6_prefix"], before["ipv6_prefix"]);
+    eprintln!(
+        "networking restart: only machine stopped and at once started; subnets kept ({})",
+        before["subnet"]
+    );
+    stop_machine(&native, "net-restart-check");
     native.ok(&["network", "create", "--mode", "host-only", "net-hostonly"]);
     native.remember_network("net-hostonly");
 

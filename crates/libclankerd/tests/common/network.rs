@@ -1,18 +1,32 @@
-use clankerd_network_ipc::{NetworkInterfaceSettings, Request, Response};
+use clankerd_network_ipc::{NetworkAttachmentMode, Request, Response, Subnet, SubnetSpec};
 use libclankerd::network::NetworkHelperTransport;
-use std::{collections::BTreeMap, io, sync::Mutex};
+use std::{collections::BTreeMap, io, net::IpAddr, sync::Mutex};
+
+/// One attach request, as the simulated helper saw it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachRecord {
+    pub network_id: String,
+    pub mode: NetworkAttachmentMode,
+    pub bridge_interface: Option<String>,
+    pub machine_id: String,
+    pub ipv4: Option<SubnetSpec>,
+    pub ipv6: Option<SubnetSpec>,
+}
 
 #[derive(Default)]
 pub struct Service {
-    pub entries: Mutex<BTreeMap<String, (String, NetworkInterfaceSettings)>>,
-    pub history: Mutex<Vec<NetworkInterfaceSettings>>,
+    /// Machine ID -> network ID for machines with a live attachment.
+    pub entries: Mutex<BTreeMap<String, String>>,
+    pub history: Mutex<Vec<AttachRecord>>,
     pub failure: Mutex<Option<String>>,
     pub wrong_prefix: bool,
     pub missing_prefix: bool,
-    pub serial: Mutex<u64>,
+    /// When set, attach replies report this IPv4 subnet instead of
+    /// the requested one, as if the helper picked a new subnet.
+    pub reported_ipv4: Option<Subnet>,
 }
 impl Service {
-    pub fn last(&self) -> NetworkInterfaceSettings {
+    pub fn last(&self) -> AttachRecord {
         self.history.lock().unwrap().last().unwrap().clone()
     }
     pub fn count(&self) -> usize {
@@ -24,33 +38,59 @@ impl NetworkHelperTransport for Service {
         if let Some(error) = self.failure.lock().unwrap().as_ref() {
             return Err(io::Error::other(error.clone()));
         }
-        let mut entries = self.entries.lock().unwrap();
         let mut response = Response::default();
         match request {
             Request::List {} => response.interfaces = vec!["en0".into(), "en1".into()],
-            Request::Create { key, settings } => {
-                let mut serial = self.serial.lock().unwrap();
-                *serial += 1;
-                let generation = serial.to_string();
-                response.generation = Some(generation.clone());
-                response.ipv6_prefix = if self.wrong_prefix {
-                    Some("fd42:bad::".into())
+            Request::Attach {
+                network_id,
+                mode,
+                bridge_interface,
+                machine_id,
+                ipv4,
+                ipv6,
+            } => {
+                self.history.lock().unwrap().push(AttachRecord {
+                    network_id: network_id.clone(),
+                    mode: *mode,
+                    bridge_interface: bridge_interface.clone(),
+                    machine_id: machine_id.clone(),
+                    ipv4: *ipv4,
+                    ipv6: *ipv6,
+                });
+                response.ipv4 = self
+                    .reported_ipv4
+                    .map(|subnet| vec![subnet])
+                    .unwrap_or_else(|| ipv4.map(|spec| vec![spec.subnet]).unwrap_or_default());
+                response.ipv6 = if self.wrong_prefix {
+                    vec![Subnet {
+                        address: "fd42:bad::".parse::<IpAddr>().unwrap(),
+                        prefix_len: 64,
+                    }]
                 } else if self.missing_prefix {
-                    None
+                    Vec::new()
                 } else {
-                    settings.ipv6_prefix.clone()
+                    ipv6.map(|spec| vec![spec.subnet]).unwrap_or_default()
                 };
+                // Like the daemon, a reply with IPv6 also carries
+                // its link-local subnet.
+                if response.ipv6.iter().any(|s| !s.is_link_local()) {
+                    response.ipv6.push(Subnet {
+                        address: "fe80::".parse::<IpAddr>().unwrap(),
+                        prefix_len: 64,
+                    });
+                }
                 response.connected = true;
-                self.history.lock().unwrap().push(settings.clone());
-                entries.insert(key.clone(), (generation, settings.clone()));
-            }
-            Request::Stop { key, generation } => {
-                if entries.get(key).is_some_and(|(g, _)| g == generation) {
-                    entries.remove(key);
+                // A wrong reported prefix fails the attach in the
+                // daemon, so the machine never becomes attached.
+                if !self.wrong_prefix {
+                    self.entries
+                        .lock()
+                        .unwrap()
+                        .insert(machine_id.clone(), network_id.clone());
                 }
             }
-            Request::Status { key, generation } => {
-                response.connected = entries.get(key).is_some_and(|(g, _)| g == generation)
+            Request::Status { machine_id } => {
+                response.connected = self.entries.lock().unwrap().contains_key(machine_id);
             }
         }
         Ok(response)

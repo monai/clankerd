@@ -151,7 +151,10 @@ impl Store {
     }
 
     pub(crate) fn networks_dir(&self) -> PathBuf {
-        self.machines.parent().unwrap().join("networks")
+        self.state_dir().join("networks")
+    }
+    pub(crate) fn state_dir(&self) -> PathBuf {
+        self.machines.parent().unwrap().to_path_buf()
     }
 
     /// `<state>/volumes`, holding one directory per named volume.

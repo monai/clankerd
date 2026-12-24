@@ -1,6 +1,6 @@
 //! Validate selected IPv4/IPv6 source bounds before a guest frame reaches vmnet.
-use clankerd_network_ipc::{NetworkAttachmentMode, NetworkInterfaceSettings};
-use std::net::{Ipv4Addr, Ipv6Addr};
+use clankerd_network_ipc::{NetworkAttachmentMode, Subnet};
+use std::net::Ipv6Addr;
 
 const NEXT_HEADER_ICMPV6: u8 = 58;
 const ICMPV6_MLD_LISTENER_REPORT: u8 = 131;
@@ -12,32 +12,48 @@ const ICMPV6_MLD_LISTENER_REPORT_V2: u8 = 143;
 pub struct Policy {
     bridged: bool,
     host_only: bool,
-    base: u32,
-    mask: u32,
+    ipv4: Option<(u32, u32)>,
     prefix: Option<Ipv6Addr>,
 }
 impl Policy {
-    pub fn new(settings: &NetworkInterfaceSettings) -> Result<Self, String> {
-        let (base, bits) = settings
-            .subnet
-            .split_once('/')
-            .ok_or("expected subnet/prefix")?;
-        let base = u32::from(base.parse::<Ipv4Addr>().map_err(|e| e.to_string())?);
-        let bits: u32 = bits.parse::<u32>().map_err(|e| e.to_string())?;
-        if !(8..=30).contains(&bits) || base & (u32::MAX >> bits) != 0 {
-            return Err("expected aligned subnet /8 through /30".into());
-        }
+    pub fn new(
+        mode: NetworkAttachmentMode,
+        ipv4: Option<Subnet>,
+        ipv6: Option<Subnet>,
+    ) -> Result<Self, String> {
+        let ipv4 = ipv4
+            .map(|subnet| {
+                let std::net::IpAddr::V4(address) = subnet.address else {
+                    return Err("IPv4 subnet must be an IPv4 address".to_owned());
+                };
+                let bits = subnet.prefix_len;
+                if !(8..=30).contains(&bits) {
+                    return Err("expected aligned subnet /8 through /30".into());
+                }
+                let mask = u32::MAX << (32 - bits);
+                let base = u32::from(address);
+                if base & !mask != 0 {
+                    return Err("expected aligned subnet /8 through /30".into());
+                }
+                Ok((base, mask))
+            })
+            .transpose()?;
+        let prefix = ipv6
+            .map(|subnet| {
+                let std::net::IpAddr::V6(address) = subnet.address else {
+                    return Err("IPv6 subnet must be an IPv6 address".to_owned());
+                };
+                if subnet.prefix_len != 64 {
+                    return Err("expected IPv6 subnet /64".into());
+                }
+                Ok(address)
+            })
+            .transpose()?;
         Ok(Self {
-            bridged: settings.network_attachment_mode == NetworkAttachmentMode::Bridged,
-            host_only: settings.network_attachment_mode == NetworkAttachmentMode::HostOnly,
-            base,
-            mask: u32::MAX << (32 - bits),
-            prefix: settings
-                .ipv6_prefix
-                .as_deref()
-                .map(str::parse::<Ipv6Addr>)
-                .transpose()
-                .map_err(|e| e.to_string())?,
+            bridged: mode == NetworkAttachmentMode::Bridged,
+            host_only: mode == NetworkAttachmentMode::HostOnly,
+            ipv4,
+            prefix,
         })
     }
 
@@ -58,16 +74,28 @@ impl Policy {
             offset += 4;
         }
         if kind == 0x86dd {
+            // A family the network lacks carries no frames. Host-only
+            // networks have no routable IPv6 subnet, but macOS may
+            // supply one unreported, so accept link-local and fd00::/8.
             return if self.host_only {
-                permits_ipv6(&frame[offset..], None)
+                permits_ipv6(&frame[offset..], None, true)
             } else {
-                self.prefix
-                    .is_none_or(|prefix| permits_ipv6(&frame[offset..], Some(prefix)))
+                match self.prefix {
+                    Some(prefix) => permits_ipv6(&frame[offset..], Some(prefix), false),
+                    None => false,
+                }
             };
+        }
+        if kind == 0x0806 {
+            // ARP counts as IPv4.
+            return self.ipv4.is_some();
         }
         if kind != 0x0800 {
             return true;
         }
+        let Some((base, mask)) = self.ipv4 else {
+            return false;
+        };
         let Some(ip) = frame.get(offset..) else {
             return false;
         };
@@ -80,8 +108,6 @@ impl Policy {
             return false;
         }
         let source = u32::from_be_bytes(ip[12..16].try_into().unwrap());
-        let mask = self.mask;
-        let base = self.base;
         if source & mask == base && source != base && source != base + 1 && source != (base | !mask)
         {
             return true;
@@ -95,7 +121,7 @@ impl Policy {
     }
 }
 
-fn permits_ipv6(ip: &[u8], prefix: Option<std::net::Ipv6Addr>) -> bool {
+fn permits_ipv6(ip: &[u8], prefix: Option<Ipv6Addr>, accept_ula: bool) -> bool {
     if ip.len() < 40 || ip[0] >> 4 != 6 {
         return false;
     }
@@ -105,7 +131,10 @@ fn permits_ipv6(ip: &[u8], prefix: Option<std::net::Ipv6Addr>) -> bool {
     }
     let source = &ip[8..24];
     let link_local = |address: &[u8]| address[0] == 0xfe && address[1] & 0xc0 == 0x80;
-    if prefix.is_some_and(|prefix| source[..8] == prefix.octets()[..8]) || link_local(source) {
+    if prefix.is_some_and(|prefix| source[..8] == prefix.octets()[..8])
+        || link_local(source)
+        || (accept_ula && source[0] == 0xfd)
+    {
         return true;
     }
     if source != [0; 16] || ip[24..26] != [0xff, 2] {
@@ -130,7 +159,8 @@ fn permits_ipv6(ip: &[u8], prefix: Option<std::net::Ipv6Addr>) -> bool {
             let solicited = [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xff];
             ip[24..37] == solicited
                 && (prefix.is_some_and(|prefix| target[..8] == prefix.octets()[..8])
-                    || link_local(target))
+                    || link_local(target)
+                    || (accept_ula && target[0] == 0xfd))
         }
         _ => false,
     }
@@ -140,14 +170,36 @@ fn permits_ipv6(ip: &[u8], prefix: Option<std::net::Ipv6Addr>) -> bool {
 mod tests {
     use super::*;
 
-    fn policy() -> Policy {
-        Policy {
-            bridged: false,
-            host_only: false,
-            base: u32::from(Ipv4Addr::new(192, 168, 105, 0)),
-            mask: 0xffffff00,
-            prefix: None,
+    fn subnet(text: &str) -> Subnet {
+        let (address, prefix_len) = text.split_once('/').unwrap();
+        Subnet {
+            address: address.parse().unwrap(),
+            prefix_len: prefix_len.parse().unwrap(),
         }
+    }
+    fn policy() -> Policy {
+        Policy::new(
+            NetworkAttachmentMode::Shared,
+            Some(subnet("192.168.105.0/24")),
+            None,
+        )
+        .unwrap()
+    }
+    fn with_ipv6(prefix: &str) -> Policy {
+        Policy::new(
+            NetworkAttachmentMode::Shared,
+            Some(subnet("192.168.105.0/24")),
+            Some(subnet(&format!("{prefix}/64"))),
+        )
+        .unwrap()
+    }
+    fn host_only() -> Policy {
+        Policy::new(
+            NetworkAttachmentMode::HostOnly,
+            Some(subnet("192.168.105.0/24")),
+            None,
+        )
+        .unwrap()
     }
 
     fn packet(source: [u8; 4]) -> Vec<u8> {
@@ -209,16 +261,13 @@ mod tests {
         for len in 14..frame.len() {
             assert!(!host.permits(&frame[..len]));
         }
-        for kind in [0x0806u16, 0x86dd] {
+        for kind in [0x0806u16, 0x88cc] {
             let mut other = frame.clone();
             other[12..14].copy_from_slice(&kind.to_be_bytes());
             assert!(host.permits(&other));
         }
         assert!(!host.permits(b"VFKT"));
-        let bridged = Policy {
-            bridged: true,
-            ..host
-        };
+        let bridged = Policy::new(NetworkAttachmentMode::Bridged, None, None).unwrap();
         assert!(bridged.permits(&packet([203, 0, 113, 2])));
     }
     fn ipv6_packet(source: &str, destination: &str, next: u8, payload: &[u8]) -> Vec<u8> {
@@ -236,10 +285,7 @@ mod tests {
 
     #[test]
     fn explicit_ipv6_prefix_rejects_foreign_sources_with_extensions_and_fragments() {
-        let host = Policy {
-            prefix: Some("fd42:1::".parse().unwrap()),
-            ..policy()
-        };
+        let host = with_ipv6("fd42:1::");
         for next in [0, 17, 44, 58] {
             assert!(host.permits(&ipv6_packet("fd42:1::2", "fd42:2::2", next, &[0; 32])));
             assert!(!host.permits(&ipv6_packet("fd42:2::2", "fd42:3::2", next, &[0; 32])));
@@ -250,10 +296,7 @@ mod tests {
 
     #[test]
     fn ipv6_dad_router_solicitation_and_mld_bootstrap_survive_source_validation() {
-        let host = Policy {
-            prefix: Some("fd42:1::".parse().unwrap()),
-            ..policy()
-        };
+        let host = with_ipv6("fd42:1::");
         let mut ns = vec![0; 24];
         ns[0] = 135;
         ns[8..24].copy_from_slice(&"fd42:1::2".parse::<std::net::Ipv6Addr>().unwrap().octets());
@@ -274,15 +317,29 @@ mod tests {
     }
     #[test]
     fn host_only_has_link_local_ipv6_without_foreign_global_sources() {
-        let host = Policy {
-            host_only: true,
-            ..policy()
-        };
+        let host = host_only();
         assert!(host.permits(&ipv6_packet("fe80::2", "ff02::fb", 17, &[0; 8])));
-        assert!(!host.permits(&ipv6_packet("fd42:2::2", "fd42:3::2", 17, &[0; 8])));
+        // macOS may supply an unreported routable IPv6 subnet here.
+        assert!(host.permits(&ipv6_packet("fd42:2::2", "fd42:3::2", 17, &[0; 8])));
+        assert!(!host.permits(&ipv6_packet("2001:db8::2", "2001:db8::3", 17, &[0; 8])));
         let mut ns = vec![0; 24];
         ns[0] = 135;
         ns[8..24].copy_from_slice(&"fe80::2".parse::<std::net::Ipv6Addr>().unwrap().octets());
         assert!(host.permits(&ipv6_packet("::", "ff02::1:ff00:2", 58, &ns)));
+    }
+
+    #[test]
+    fn a_network_without_ipv4_drops_ipv4_and_arp() {
+        let host = Policy::new(
+            NetworkAttachmentMode::Shared,
+            None,
+            Some(subnet("fd42:1::/64")),
+        )
+        .unwrap();
+        assert!(!host.permits(&packet([192, 168, 105, 2])));
+        let mut arp = packet([192, 168, 105, 2]);
+        arp[12..14].copy_from_slice(&[8, 6]);
+        assert!(!host.permits(&arp));
+        assert!(host.permits(&ipv6_packet("fd42:1::2", "fd42:1::3", 17, &[0; 8])));
     }
 }

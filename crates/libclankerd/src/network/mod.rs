@@ -5,7 +5,9 @@ mod vmnet;
 use crate::Result;
 use std::path::PathBuf;
 
-pub use vmnet::{NetworkAttachmentManager, NetworkHelperTransport, NetworkInterfaceHandle};
+pub use vmnet::{
+    NetworkAttachmentManager, NetworkHelperTransport, NetworkInterfaceHandle, save_reported_subnets,
+};
 
 /// Inputs for one native interface. The network (when the machine joins
 /// one) is resolved from the stored network ID, so its mode, subnet, IPv6
@@ -14,7 +16,7 @@ pub use vmnet::{NetworkAttachmentManager, NetworkHelperTransport, NetworkInterfa
 pub(crate) struct NetworkAttachmentSpec {
     pub machine_id: String,
     pub network: Option<crate::VirtualNetwork>,
-    pub machine_dir: PathBuf,
+    pub state_dir: PathBuf,
 }
 
 /// Validates the network choice of a public host config. The network's own

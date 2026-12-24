@@ -46,6 +46,11 @@ pub struct VirtualNetwork {
     pub mode: VirtualNetworkMode,
     /// `None` for bridged networks: the LAN supplies the addresses.
     pub subnet: Option<Ipv4Subnet>,
+    /// Whether `subnet` was chosen by the developer (vs allocated
+    /// automatically); the helper fails a chosen subnet that is in use
+    /// and picks a new one for an automatic subnet that is.
+    #[serde(default)]
+    pub subnet_chosen: bool,
     pub ipv6_prefix: Option<std::net::Ipv6Addr>,
     /// Physical host interface; only set for bridged networks.
     pub bridge_interface: Option<String>,
@@ -205,6 +210,7 @@ impl VirtualNetworkStore {
                 name: name.into(),
                 mode,
                 subnet: None,
+                subnet_chosen: false,
                 ipv6_prefix: None,
                 bridge_interface,
                 created: SystemTime::now(),
@@ -214,6 +220,7 @@ impl VirtualNetworkStore {
             return Ok(network);
         }
         let occupied = self.occupied()?;
+        let subnet_was_chosen = subnet.is_some();
         let subnet = match subnet {
             Some(subnet) => {
                 subnet.addresses()?;
@@ -257,6 +264,7 @@ impl VirtualNetworkStore {
             name: name.into(),
             mode,
             subnet: Some(subnet),
+            subnet_chosen: subnet_was_chosen,
             ipv6_prefix,
             bridge_interface,
             created: SystemTime::now(),
@@ -264,6 +272,27 @@ impl VirtualNetworkStore {
         network.validate()?;
         crate::store::write_atomic(&self.path(&id)?, &serde_json::to_vec_pretty(&network)?)?;
         Ok(network)
+    }
+    /// Persist subnets a helper attach reported, keeping the chosen
+    /// flag and everything else. Only routable subnets are passed;
+    /// link-local IPv6 is never saved.
+    pub(crate) fn save_reported_subnets(
+        &self,
+        id: &str,
+        ipv4: Option<Ipv4Subnet>,
+        ipv6: Option<std::net::Ipv6Addr>,
+    ) -> Result<()> {
+        let mut network = self.get_by_id(id)?;
+        if let Some(subnet) = ipv4 {
+            subnet.addresses()?;
+            network.subnet = Some(subnet);
+        }
+        if let Some(prefix) = ipv6 {
+            network.ipv6_prefix = Some(prefix);
+        }
+        network.validate()?;
+        crate::store::write_atomic(&self.path(id)?, &serde_json::to_vec_pretty(&network)?)?;
+        Ok(())
     }
     /// Resolve the host config's network choice, creating `default` when
     /// needed, and rewrite the choice to the resolved network's ID.

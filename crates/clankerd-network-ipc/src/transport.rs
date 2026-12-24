@@ -81,7 +81,6 @@ extern "C" fn request(
     message: ffi::Raw,
     reply: ffi::Raw,
     uid: u32,
-    pid: i32,
     connection: u64,
     context: ffi::Raw,
 ) -> bool {
@@ -90,16 +89,7 @@ extern "C" fn request(
     let reply = unsafe { Ref::from_raw(reply) }.expect("libXPC supplied a null reply");
     let outcome = read_message::<Request>(message)
         .map_err(|error| format!("invalid network IPC request: {error}"))
-        .and_then(|request| {
-            (server.request)(
-                request,
-                Caller {
-                    uid,
-                    pid,
-                    connection,
-                },
-            )
-        });
+        .and_then(|request| (server.request)(request, Caller { uid, connection }));
     let (result, packet) = match outcome {
         Ok(reply) => (Ok(reply.response), reply.packet),
         Err(error) => (Err(error), None),
@@ -138,7 +128,6 @@ mod tests {
             message.as_raw(),
             reply.as_raw(),
             501,
-            1234,
             7,
             (server as *const Server).cast_mut().cast()
         ));
@@ -162,7 +151,7 @@ mod tests {
         let message = Object::dictionary().unwrap();
         unsafe { write_message(message.borrow(), &Request::List {}, None) }.unwrap();
         let server = service(|_, caller| {
-            assert_eq!((caller.uid, caller.pid, caller.connection), (501, 1234, 7));
+            assert_eq!((caller.uid, caller.connection), (501, 7));
             Err("network is already attached".into())
         });
         let reply = dispatch(&message, &server);

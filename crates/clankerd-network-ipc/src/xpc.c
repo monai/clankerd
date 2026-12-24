@@ -4,7 +4,7 @@
 #include <xpc/xpc.h>
 
 #define SERVICE "io.clankerd.network"
-typedef bool (*handler_t)(xpc_object_t, xpc_object_t, unsigned int, int, unsigned long long, void*);
+typedef bool (*handler_t)(xpc_object_t, xpc_object_t, unsigned int, unsigned long long, void*);
 typedef void (*disconnect_t)(unsigned long long, void*);
 
 void* clankerd_xpc_connect(void) {
@@ -35,7 +35,6 @@ void clankerd_xpc_serve(void* context, handler_t handler, disconnect_t disconnec
     xpc_connection_t peer = (xpc_connection_t)event;
     unsigned long long identity = ++next;
     unsigned int uid = xpc_connection_get_euid(peer);
-    int pid = xpc_connection_get_pid(peer);
     xpc_connection_set_event_handler(peer, ^(xpc_object_t request) {
       if (xpc_get_type(request) == XPC_TYPE_ERROR) {
         disconnected(identity, context);
@@ -44,7 +43,7 @@ void clankerd_xpc_serve(void* context, handler_t handler, disconnect_t disconnec
       if (xpc_get_type(request) != XPC_TYPE_DICTIONARY) return;
       xpc_object_t reply = xpc_dictionary_create_reply(request);
       if (!reply) return;
-      if (handler(request, reply, uid, pid, identity, context)) {
+      if (handler(request, reply, uid, identity, context)) {
         xpc_connection_send_message(peer, reply);
       } else {
         xpc_connection_cancel(peer);

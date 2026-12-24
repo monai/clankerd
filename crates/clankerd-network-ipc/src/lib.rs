@@ -30,42 +30,67 @@ impl std::str::FromStr for NetworkAttachmentMode {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// One subnet, for either IP family. `address` is the network address
+/// and `prefix_len` its prefix length (a /24 for IPv4, a /64 for IPv6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct NetworkInterfaceSettings {
-    pub interface_id: String,
-    pub network_attachment_mode: NetworkAttachmentMode,
-    pub start_address: Option<String>,
-    pub end_address: Option<String>,
-    pub subnet_mask: Option<String>,
-    pub ipv6_prefix: Option<String>,
-    pub bridge_interface: Option<String>,
-    pub subnet: String,
+pub struct Subnet {
+    pub address: std::net::IpAddr,
+    pub prefix_len: u8,
+}
+impl Subnet {
+    pub const fn is_ipv4(self) -> bool {
+        matches!(self.address, std::net::IpAddr::V4(_))
+    }
+    pub const fn is_ipv6(self) -> bool {
+        matches!(self.address, std::net::IpAddr::V6(_))
+    }
+    /// The IPv6 link-local subnet (`fe80::/64`); present in a reply when
+    /// the network has IPv6, and never sent back in an attach request.
+    pub fn is_link_local(self) -> bool {
+        self.prefix_len == 64
+            && matches!(self.address, std::net::IpAddr::V6(addr) if addr.is_unicast_link_local())
+    }
 }
 
-#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+/// A subnet as requested for one family: chosen by the developer, or an
+/// automatic subnet the helper/library has already saved for the network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubnetSpec {
+    pub subnet: Subnet,
+    pub chosen: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    Create {
-        key: String,
-        settings: NetworkInterfaceSettings,
-    },
-    Stop {
-        key: String,
-        generation: String,
+    /// Attach one machine to a network. The VM process makes this request
+    /// so the connection ends with it; the helper frees the machine's
+    /// interface when that connection drops. `ipv4`/`ipv6` are the
+    /// network's saved subnets, or `None` for a family the network lacks
+    /// (both `None` for bridged networks, whose LAN supplies addresses).
+    Attach {
+        network_id: String,
+        mode: NetworkAttachmentMode,
+        bridge_interface: Option<String>,
+        machine_id: String,
+        ipv4: Option<SubnetSpec>,
+        ipv6: Option<SubnetSpec>,
     },
     Status {
-        key: String,
-        generation: String,
+        machine_id: String,
     },
     List {},
 }
 
-#[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Response {
-    pub generation: Option<String>,
-    pub ipv6_prefix: Option<String>,
+    /// Subnets the network has, per family. IPv6 includes its link-local
+    /// subnet when the network has IPv6, after any routable subnet.
+    pub ipv4: Vec<Subnet>,
+    pub ipv6: Vec<Subnet>,
     pub connected: bool,
     pub interfaces: Vec<String>,
 }
@@ -82,7 +107,6 @@ mod xpc;
 #[derive(Debug, Clone, Copy)]
 pub struct Caller {
     pub uid: u32,
-    pub pid: i32,
     pub connection: u64,
 }
 

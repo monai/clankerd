@@ -1,9 +1,9 @@
 //! Own the native interface, its callbacks, and the socket that wakes packet I/O.
-use clankerd_network_ipc::{NetworkAttachmentMode, NetworkInterfaceSettings};
+use clankerd_network_ipc::{NetworkAttachmentMode, Subnet};
 use std::{
     ffi::{CStr, CString, c_char, c_void},
     io,
-    net::Ipv6Addr,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     os::{fd::AsRawFd, unix::net::UnixDatagram},
     sync::Arc,
 };
@@ -46,13 +46,45 @@ impl Drop for Interface {
     }
 }
 impl Interface {
-    pub fn create(settings: &NetworkInterfaceSettings) -> Result<(Self, Option<Ipv6Addr>), String> {
-        let expected = settings
-            .ipv6_prefix
-            .as_deref()
-            .map(str::parse::<Ipv6Addr>)
-            .transpose()
-            .map_err(|e| e.to_string())?;
+    /// Create one machine's interface for a network whose subnets the
+    /// daemon has resolved. Returns the routable IPv6 subnet in use,
+    /// or `None` when the network has no IPv6.
+    pub fn create(
+        interface_id: &str,
+        mode: NetworkAttachmentMode,
+        bridge_interface: Option<&str>,
+        ipv4: Option<Subnet>,
+        ipv6: Option<Subnet>,
+    ) -> Result<(Self, Option<Ipv6Addr>), String> {
+        let expected = match ipv6 {
+            Some(subnet) => match subnet.address {
+                IpAddr::V6(address) => Some(address),
+                IpAddr::V4(_) => return Err("IPv6 subnet must be an IPv6 address".into()),
+            },
+            None => None,
+        };
+        // Derive the macOS range from the resolved IPv4 subnet. An
+        // IPv6-only network still needs one here; it stays internal
+        // and is only logged.
+        let range: Option<(Ipv4Addr, Ipv4Addr, Ipv4Addr)> = match ipv4 {
+            Some(subnet) => Some(ipv4_range(subnet)?),
+            None if mode != NetworkAttachmentMode::Bridged => {
+                eprintln!(
+                    "clankerd-network: IPv6-only network uses internal IPv4 range 192.168.105.0/24"
+                );
+                Some((
+                    Ipv4Addr::new(192, 168, 105, 1),
+                    Ipv4Addr::new(192, 168, 105, 254),
+                    Ipv4Addr::new(255, 255, 255, 0),
+                ))
+            }
+            None => None,
+        };
+        let (start, end, mask) = (
+            range.as_ref().map(|r| r.0),
+            range.as_ref().map(|r| r.1),
+            range.as_ref().map(|r| r.2),
+        );
         let (notifications, wake) = UnixDatagram::pair().map_err(|e| e.to_string())?;
         notifications
             .set_nonblocking(true)
@@ -60,12 +92,12 @@ impl Interface {
         wake.set_nonblocking(true).map_err(|e| e.to_string())?;
         let wake = Arc::new(wake);
         let strings = [
-            Some(settings.interface_id.as_str()),
-            settings.start_address.as_deref(),
-            settings.end_address.as_deref(),
-            settings.subnet_mask.as_deref(),
-            settings.ipv6_prefix.as_deref(),
-            settings.bridge_interface.as_deref(),
+            Some(interface_id),
+            start.map(|a| a.to_string()).as_deref(),
+            end.map(|a| a.to_string()).as_deref(),
+            mask.map(|a| a.to_string()).as_deref(),
+            expected.map(|p| p.to_string()).as_deref(),
+            bridge_interface,
         ]
         .map(|s| s.map(CString::new).transpose())
         .into_iter()
@@ -77,7 +109,7 @@ impl Interface {
             .collect();
         let mut prefix = std::ptr::null_mut();
         let handle = unsafe {
-            let operation = match settings.network_attachment_mode {
+            let operation = match mode {
                 NetworkAttachmentMode::Shared => CLANKERD_VMNET_SHARED_MODE,
                 NetworkAttachmentMode::HostOnly => CLANKERD_VMNET_HOST_MODE,
                 NetworkAttachmentMode::Bridged => CLANKERD_VMNET_BRIDGED_MODE,
@@ -102,18 +134,24 @@ impl Interface {
             unsafe { libc::free(prefix.cast()) };
             Some(value?)
         };
-        let actual = if actual.is_none() && expected.is_some() {
-            eprintln!(
-                "clankerd-network: vmnet did not report IPv6 prefix; using requested {expected:?}"
-            );
-            expected
-        } else {
-            if expected != actual {
+        // A missing reported subnet is accepted: the requested one is
+        // taken as granted. A different one means the machine joined
+        // another tool's network. On a network without IPv6, any
+        // reported subnet is ignored.
+        let actual = match (expected, actual) {
+            (Some(expected), Some(actual)) if expected != actual => {
                 return Err(format!(
                     "vmnet IPv6 prefix mismatch (requested {expected:?}, returned {actual:?})"
                 ));
             }
-            actual
+            (Some(expected), None) => {
+                eprintln!(
+                    "clankerd-network: vmnet did not report IPv6 prefix; using requested {expected:?}"
+                );
+                Some(expected)
+            }
+            (Some(_), Some(actual)) => Some(actual),
+            _ => None,
         };
         if unsafe { clankerd_vmnet_watch(handle, interface.wake.as_raw_fd()) } != 0 {
             return Err("cannot subscribe to vmnet packet events".into());
@@ -151,6 +189,25 @@ impl crate::packets::PacketIo for Interface {
             _ => Err(io::Error::other("vmnet write failed")),
         }
     }
+}
+
+fn ipv4_range(subnet: Subnet) -> Result<(Ipv4Addr, Ipv4Addr, Ipv4Addr), String> {
+    let IpAddr::V4(address) = subnet.address else {
+        return Err("IPv4 subnet must be an IPv4 address".into());
+    };
+    if !(8..=30).contains(&subnet.prefix_len) {
+        return Err("expected aligned subnet /8 through /30".into());
+    }
+    let mask = u32::MAX << (32 - subnet.prefix_len);
+    let base = u32::from(address);
+    if base & !mask != 0 {
+        return Err("expected aligned subnet /8 through /30".into());
+    }
+    Ok((
+        Ipv4Addr::from(base + 1),
+        Ipv4Addr::from(base | (!mask - 1)),
+        Ipv4Addr::from(mask),
+    ))
 }
 
 pub fn list() -> Result<Vec<String>, String> {

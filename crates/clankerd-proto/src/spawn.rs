@@ -91,12 +91,19 @@ pub struct Share {
 }
 
 /// One virtio-net device attached through the native network helper.
+/// The VM process sends these as one attach request; the helper turns
+/// them into macOS settings. `state_dir` lets the attach save the
+/// subnets the helper reports, in the network record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkDeviceSpec {
-    /// Helper interface key, scoped to the XPC caller.
-    pub key: String,
-    pub settings: clankerd_network_ipc::NetworkInterfaceSettings,
+    pub network_id: String,
+    pub mode: clankerd_network_ipc::NetworkAttachmentMode,
+    pub bridge_interface: Option<String>,
+    pub machine_id: String,
+    pub ipv4: Option<clankerd_network_ipc::SubnetSpec>,
+    pub ipv6: Option<clankerd_network_ipc::SubnetSpec>,
+    pub state_dir: PathBuf,
     pub mac: [u8; 6],
 }
 

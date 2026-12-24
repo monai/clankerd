@@ -224,7 +224,7 @@ pub fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clankerd_network_ipc::{NetworkAttachmentMode, NetworkInterfaceSettings};
+    use clankerd_network_ipc::{NetworkAttachmentMode, Subnet};
     use std::{
         collections::VecDeque,
         sync::{Mutex, atomic::AtomicUsize, mpsc},
@@ -314,17 +314,15 @@ mod tests {
                 writes: writes.clone(),
                 blocked: blocked.clone(),
             };
-            let settings = NetworkInterfaceSettings {
-                interface_id: String::new(),
-                network_attachment_mode: NetworkAttachmentMode::HostOnly,
-                start_address: None,
-                end_address: None,
-                subnet_mask: None,
-                ipv6_prefix: None,
-                bridge_interface: None,
-                subnet: "192.168.105.0/24".into(),
-            };
-            let policy = Policy::new(&settings).unwrap();
+            let policy = Policy::new(
+                NetworkAttachmentMode::HostOnly,
+                Some(Subnet {
+                    address: "192.168.105.0".parse().unwrap(),
+                    prefix_len: 24,
+                }),
+                None,
+            )
+            .unwrap();
             let running = active.clone();
             let worker = std::thread::spawn(move || forward(interface, socket, running, policy));
             wake.send(&[0]).unwrap();

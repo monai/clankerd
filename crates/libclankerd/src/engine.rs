@@ -191,16 +191,8 @@ impl Inner {
         Ok(NetworkAttachmentSpec {
             machine_id: id.to_owned(),
             network,
-            machine_dir: self.store.machine_dir(id),
+            state_dir: self.store.state_dir(),
         })
-    }
-
-    /// Releases the machine’s native network attachment.
-    pub fn stop_network_attachment(&self, id: &str) -> Result<()> {
-        if let Some(manager) = &self.network_attachment_manager {
-            manager.stop(&self.network_attachment_spec(id)?)?;
-        }
-        Ok(())
     }
 
     /// Where the guest dials the host (stands in for a vsock port).

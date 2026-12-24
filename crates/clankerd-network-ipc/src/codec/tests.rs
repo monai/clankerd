@@ -1,5 +1,6 @@
 use super::{from_object, to_object};
-use crate::{NetworkAttachmentMode, NetworkInterfaceSettings, Request, Response, ffi, xpc::Object};
+use crate::{NetworkAttachmentMode, Request, Response, Subnet, SubnetSpec, ffi, xpc::Object};
+use std::net::IpAddr;
 use std::{
     fmt::Debug,
     os::{
@@ -15,37 +16,45 @@ fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + De
 
 #[test]
 fn protocol_models_round_trip_through_native_objects() {
-    let settings = NetworkInterfaceSettings {
-        interface_id: "interface-1".into(),
-        network_attachment_mode: NetworkAttachmentMode::HostOnly,
-        start_address: Some("192.168.231.1".into()),
-        end_address: Some("192.168.231.254".into()),
-        subnet_mask: Some("255.255.255.0".into()),
-        ipv6_prefix: None,
-        bridge_interface: None,
-        subnet: "192.168.231.0/24".into(),
+    let ipv4 = Subnet {
+        address: "192.168.231.0".parse().unwrap(),
+        prefix_len: 24,
     };
     for request in [
-        Request::Create {
-            key: "/tmp/example".into(),
-            settings,
+        Request::Attach {
+            network_id: "network-1".into(),
+            mode: NetworkAttachmentMode::HostOnly,
+            bridge_interface: None,
+            machine_id: "machine-1".into(),
+            ipv4: Some(SubnetSpec {
+                subnet: ipv4,
+                chosen: true,
+            }),
+            ipv6: None,
         },
-        Request::Stop {
-            key: "/tmp/example".into(),
-            generation: "generation-1".into(),
+        Request::Attach {
+            network_id: "network-2".into(),
+            mode: NetworkAttachmentMode::Bridged,
+            bridge_interface: Some("en0".into()),
+            machine_id: "machine-2".into(),
+            ipv4: None,
+            ipv6: None,
         },
         Request::Status {
-            key: "/tmp/example".into(),
-            generation: "generation-1".into(),
+            machine_id: "machine-1".into(),
         },
         Request::List {},
     ] {
         round_trip(request);
     }
     round_trip(Ok::<_, String>(Response {
+        ipv4: vec![ipv4],
+        ipv6: vec![Subnet {
+            address: IpAddr::from([0xfd, 0x42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            prefix_len: 64,
+        }],
         connected: true,
         interfaces: vec!["bridge1".into()],
-        ..Response::default()
     }));
     round_trip(Err::<Response, _>("network is already attached".to_owned()));
     round_trip((i64::MIN, u64::MAX, vec![Some(true), None]));
@@ -79,11 +88,12 @@ fn fields_use_native_types_and_preserve_full_width_integers() {
 #[test]
 fn malformed_requests_reject_missing_unknown_and_wrong_type_fields() {
     let mut request = to_object(&Request::Status {
-        key: "/tmp/example".into(),
-        generation: "generation-1".into(),
+        machine_id: "machine-1".into(),
     })
     .unwrap();
-    request.set(c"key", to_object(&true).unwrap()).unwrap();
+    request
+        .set(c"machine_id", to_object(&true).unwrap())
+        .unwrap();
     assert!(from_object::<Request>(request.borrow()).is_err());
     let mut request = to_object(&Request::List {}).unwrap();
     request
@@ -93,18 +103,13 @@ fn malformed_requests_reject_missing_unknown_and_wrong_type_fields() {
     #[derive(serde::Serialize)]
     struct Incomplete {
         action: &'static str,
-        key: &'static str,
     }
-    let request = to_object(&Incomplete {
-        action: "stop",
-        key: "/tmp/example",
-    })
-    .unwrap();
+    let request = to_object(&Incomplete { action: "attach" }).unwrap();
     assert!(
         from_object::<Request>(request.borrow())
             .unwrap_err()
             .to_string()
-            .contains("generation")
+            .contains("network_id")
     );
 }
 

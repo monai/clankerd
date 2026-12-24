@@ -147,10 +147,7 @@ impl MachineHandle {
         };
         if let (Some(network_status), Some(manager)) =
             (&mut network_status, &self.inner.network_attachment_manager)
-            && !self
-                .inner
-                .network_attachment_spec(&self.id)
-                .is_ok_and(|spec| manager.connected(&spec))
+            && !manager.connected(&self.id)
         {
             for family in [&mut network_status.ipv4, &mut network_status.ipv6] {
                 family.local_available = false;
@@ -317,10 +314,7 @@ impl MachineHandle {
                 .update_state(&self.id, |s| s.error = err.message().to_owned());
             err
         };
-        let handle = self.inner.vmm.boot(&spec, &volume_locks).map_err(|err| {
-            let _ = self.inner.stop_network_attachment(&self.id);
-            fail(err)
-        })?;
+        let handle = self.inner.vmm.boot(&spec, &volume_locks).map_err(fail)?;
         let alive = || self.inner.vmm.check_alive(&spec, &handle);
         let deadline = Instant::now() + self.inner.start_timeout;
         let startup = (|| {
@@ -341,7 +335,6 @@ impl MachineHandle {
             Ok(r) => r,
             Err(err) => {
                 kill_group(handle.pid);
-                let _ = self.inner.stop_network_attachment(&self.id);
                 let _ = fs::remove_file(&socket);
                 return Err(fail(err));
             }
@@ -352,7 +345,6 @@ impl MachineHandle {
                 start_tunnels(&self.inner, &self.id, &record.host_config.socket_bindings)
         {
             kill_group(handle.pid);
-            let _ = self.inner.stop_network_attachment(&self.id);
             self.inner.drop_tunnels(&self.id);
             let _ = fs::remove_file(&socket);
             return Err(fail(err));
@@ -374,7 +366,6 @@ impl MachineHandle {
         ) && read_exit_file(&exit_file).is_none()
         {
             kill_group(handle.pid);
-            let _ = self.inner.stop_network_attachment(&self.id);
             self.inner.drop_tunnels(&self.id);
             let _ = fs::remove_file(&socket);
             self.inner.update_state(&self.id, |s| {
@@ -653,7 +644,7 @@ impl MachineHandle {
         let deadline = Instant::now() + timeout;
         let (record, state) = self.inner.store.load(&self.id)?;
         if state.status != MachineStatus::Running {
-            return self.inner.stop_network_attachment(&self.id);
+            return Ok(());
         }
         if let Some(pid) = state.pid {
             fs::write(
@@ -677,13 +668,11 @@ impl MachineHandle {
             Some(deadline),
         );
         if asked.is_ok() && self.wait_until(Some(deadline))?.is_some() {
-            return self.inner.stop_network_attachment(&self.id);
+            return Ok(());
         }
 
         match self.kill(libc::SIGKILL) {
-            Err(e) if e.kind() == ErrorKind::Conflict => {
-                self.inner.stop_network_attachment(&self.id)
-            }
+            Err(e) if e.kind() == ErrorKind::Conflict => Ok(()),
             other => other,
         }
     }
@@ -724,7 +713,7 @@ impl MachineHandle {
         kill_group(pid);
         self.wait_until(Some(Instant::now() + Duration::from_secs(10)))?;
         self.inner.forced().remove(&self.id);
-        self.inner.stop_network_attachment(&self.id)
+        Ok(())
     }
 
     /// Everything the machine printed on its console (kernel, guestd and
@@ -787,7 +776,6 @@ impl MachineHandle {
                 wait_for_helper_exit(pid);
             }
         }
-        self.inner.stop_network_attachment(&self.id)?;
         self.inner.drop_tunnels(&self.id);
         self.inner.store.remove(&self.id)?;
         self.inner
@@ -886,7 +874,6 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
     }
 
     inner.drop_tunnels(id);
-    let network_error = inner.stop_network_attachment(id).err();
     let _ = fs::remove_file(inner.socket_path(id));
     let requested = |name: &str| {
         fs::read_to_string(inner.store.machine_dir(id).join(name))
@@ -915,11 +902,6 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
         s.exit_code = code.unwrap_or(-1);
         s.pid = None;
         s.finished_at = Some(SystemTime::now());
-        if let Some(error) = &network_error {
-            s.error = format!(
-                "network cleanup failed: {error}; restart machine manually after helper recovery"
-            );
-        }
     });
 }
 
@@ -1019,11 +1001,12 @@ mod tests {
                 name: "lan".into(),
                 mode: crate::VirtualNetworkMode::Bridged,
                 subnet: None,
+                subnet_chosen: false,
                 ipv6_prefix: None,
                 bridge_interface: Some("en0".into()),
                 created: SystemTime::now(),
             }),
-            machine_dir: Path::new("/tmp/machine").into(),
+            state_dir: Path::new("/tmp").into(),
         };
         assert_eq!(
             guest_network_config(&spec),
