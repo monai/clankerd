@@ -53,25 +53,31 @@ impl NetworkInterfaceHandle {
             key: device.key.clone(),
             settings: device.settings.clone(),
         })?;
-        if !reply.response.connected
-            || reply
-                .response
-                .ipv6_prefix
-                .as_deref()
-                .map(str::parse::<std::net::Ipv6Addr>)
-                .transpose()
-                .map_err(std::io::Error::other)?
-                != device
-                    .settings
-                    .ipv6_prefix
-                    .as_deref()
-                    .map(str::parse::<std::net::Ipv6Addr>)
-                    .transpose()
-                    .map_err(std::io::Error::other)?
-        {
+        if !reply.response.connected {
             return Err(std::io::Error::other(
                 "daemon did not acknowledge the requested network prefix",
             ));
+        }
+        let requested = device
+            .settings
+            .ipv6_prefix
+            .as_deref()
+            .map(str::parse::<std::net::Ipv6Addr>)
+            .transpose()
+            .map_err(std::io::Error::other)?;
+        let returned = reply
+            .response
+            .ipv6_prefix
+            .as_deref()
+            .map(str::parse::<std::net::Ipv6Addr>)
+            .transpose()
+            .map_err(std::io::Error::other)?;
+        if let Some(returned) = returned
+            && Some(returned) != requested
+        {
+            return Err(std::io::Error::other(format!(
+                "daemon returned IPv6 prefix {returned} instead of requested {requested:?}"
+            )));
         }
         let generation = reply
             .response

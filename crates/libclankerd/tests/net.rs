@@ -44,7 +44,8 @@ impl Vmm for Recording {
                     settings: device.settings.clone(),
                 })
                 .map_err(|e| libclankerd::Error::unavailable(e.to_string()))?;
-            if response.ipv6_prefix != device.settings.ipv6_prefix {
+            if response.ipv6_prefix.is_some() && response.ipv6_prefix != device.settings.ipv6_prefix
+            {
                 self.service
                     .request(&clankerd_network_ipc::Request::Stop {
                         key: device.key.clone(),
@@ -217,6 +218,31 @@ fn wrong_prefix_rolls_back_interface_before_vm_boot() {
     assert!(m.start().is_err());
     assert_eq!(rig.service.count(), 0);
     assert!(rig.vmm.specs.lock().unwrap().is_empty());
+}
+#[test]
+fn missing_prefix_starts_successfully() {
+    let rig = rig_with_service(
+        Arc::new(network::Service {
+            missing_prefix: true,
+            ..Default::default()
+        }),
+        None,
+    );
+    let m = long_running(&rig.engine, "missing-prefix");
+    m.start().unwrap();
+    assert_eq!(rig.service.count(), 1);
+    assert!(!rig.vmm.specs.lock().unwrap().is_empty());
+    assert!(
+        rig.last_spec()
+            .network_device
+            .unwrap()
+            .settings
+            .ipv6_prefix
+            .is_some()
+    );
+    m.stop(Duration::from_secs(10)).unwrap();
+    m.remove(true).unwrap();
+    assert_eq!(rig.service.count(), 0);
 }
 #[test]
 fn membership_changes_are_sent_to_daemon_only_after_stopping() {

@@ -8,6 +8,7 @@ pub struct Service {
     pub history: Mutex<Vec<NetworkInterfaceSettings>>,
     pub failure: Mutex<Option<String>>,
     pub wrong_prefix: bool,
+    pub missing_prefix: bool,
     pub serial: Mutex<u64>,
 }
 impl Service {
@@ -34,6 +35,8 @@ impl NetworkHelperTransport for Service {
                 response.generation = Some(generation.clone());
                 response.ipv6_prefix = if self.wrong_prefix {
                     Some("fd42:bad::".into())
+                } else if self.missing_prefix {
+                    None
                 } else {
                     settings.ipv6_prefix.clone()
                 };

@@ -102,11 +102,19 @@ impl Interface {
             unsafe { libc::free(prefix.cast()) };
             Some(value?)
         };
-        if expected != actual {
-            return Err(format!(
-                "vmnet IPv6 prefix mismatch (requested {expected:?}, returned {actual:?})"
-            ));
-        }
+        let actual = if actual.is_none() && expected.is_some() {
+            eprintln!(
+                "clankerd-network: vmnet did not report IPv6 prefix; using requested {expected:?}"
+            );
+            expected
+        } else {
+            if expected != actual {
+                return Err(format!(
+                    "vmnet IPv6 prefix mismatch (requested {expected:?}, returned {actual:?})"
+                ));
+            }
+            actual
+        };
         if unsafe { clankerd_vmnet_watch(handle, interface.wake.as_raw_fd()) } != 0 {
             return Err("cannot subscribe to vmnet packet events".into());
         }
