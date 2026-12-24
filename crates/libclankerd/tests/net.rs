@@ -33,6 +33,8 @@ impl Vmm for Recording {
                     mode: device.mode,
                     bridge_interface: device.bridge_interface.clone(),
                     machine_id: device.machine_id.clone(),
+                    has_ipv4: device.has_ipv4,
+                    has_ipv6: device.has_ipv6,
                     ipv4: device.ipv4,
                     ipv6: device.ipv6,
                 })
@@ -165,8 +167,16 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
     let info = m.inspect().unwrap();
     assert_eq!(info.state.status, MachineStatus::Running);
     let status = info.network_status.unwrap();
-    assert!(!status.ipv4.local_available && !status.ipv4.default_route);
-    assert!(!status.ipv6.local_available && !status.ipv6.default_route);
+    assert!(
+        status
+            .ipv4
+            .is_some_and(|f| !f.local_available && !f.default_route)
+    );
+    assert!(
+        status
+            .ipv6
+            .is_some_and(|f| !f.local_available && !f.default_route)
+    );
     assert_eq!(rig.service.history.lock().unwrap().len(), 1);
     m.stop(Duration::from_secs(10)).unwrap();
     m.start().unwrap();
@@ -177,7 +187,6 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
 #[test]
 fn attach_requests_carry_mode_bridge_and_subnets_per_mode() {
     use libclankerd::{NetworkAttachmentMode, VirtualNetworkMode};
-    use std::net::IpAddr;
 
     // All three modes come from named virtual networks; the machine only
     // names the network. The simulated helper lists en0 and en1.
@@ -190,7 +199,14 @@ fn attach_requests_carry_mode_bridge_and_subnets_per_mode() {
         let network_name = format!("{name}-net");
         let network = rig
             .engine
-            .create_virtual_network(&network_name, network_mode, None, bridge.map(str::to_owned))
+            .create_virtual_network(
+                &network_name,
+                network_mode,
+                false,
+                false,
+                Vec::new(),
+                bridge.map(str::to_owned),
+            )
             .unwrap();
         let host = HostConfig {
             network: libclankerd::NetworkSelection::Reference(network_name),
@@ -209,33 +225,137 @@ fn attach_requests_carry_mode_bridge_and_subnets_per_mode() {
             }
         );
         assert_eq!(initial.bridge_interface.as_deref(), bridge);
-        assert_eq!(
-            initial.ipv4,
-            network
-                .subnet
-                .map(|subnet| clankerd_network_ipc::SubnetSpec {
-                    subnet: clankerd_network_ipc::Subnet {
-                        address: IpAddr::V4(subnet.address),
-                        prefix_len: subnet.prefix_len,
-                    },
-                    chosen: false,
-                })
-        );
-        assert_eq!(
-            initial.ipv6,
-            network
-                .ipv6_prefix
-                .map(|prefix| clankerd_network_ipc::SubnetSpec {
-                    subnet: clankerd_network_ipc::Subnet {
-                        address: IpAddr::V6(prefix),
-                        prefix_len: 64,
-                    },
-                    chosen: false,
-                })
-        );
+        let expected_spec = |part: Option<&libclankerd::FamilyPart>| {
+            part.and_then(|part| {
+                part.routable_subnet()
+                    .map(|subnet| clankerd_network_ipc::SubnetSpec {
+                        subnet: clankerd_network_ipc::Subnet {
+                            address: subnet.address,
+                            prefix_len: subnet.prefix_len,
+                        },
+                        chosen: part.chosen,
+                    })
+            })
+        };
+        assert_eq!(initial.has_ipv4, network.ipv4.is_some());
+        assert_eq!(initial.has_ipv6, network.ipv6.is_some());
+        assert_eq!(initial.ipv4, expected_spec(network.ipv4.as_ref()));
+        assert_eq!(initial.ipv6, expected_spec(network.ipv6.as_ref()));
         m.stop(Duration::from_secs(10)).unwrap();
         m.start().unwrap();
         assert_eq!(rig.service.last(), initial);
+        m.remove(true).unwrap();
+    }
+}
+
+#[test]
+fn simulated_helper_requests_mark_families_in_every_mode() {
+    use clankerd_proto::guest::NetworkFamilies;
+    use libclankerd::VirtualNetworkMode;
+    for (network_name, mode, ipv4, ipv6, bridge, families) in [
+        (
+            "shared-v4",
+            VirtualNetworkMode::Shared,
+            true,
+            false,
+            None,
+            NetworkFamilies::Ipv4Only,
+        ),
+        (
+            "shared-v6",
+            VirtualNetworkMode::Shared,
+            false,
+            true,
+            None,
+            NetworkFamilies::Ipv6Only,
+        ),
+        (
+            "host-v4",
+            VirtualNetworkMode::HostOnly,
+            true,
+            false,
+            None,
+            NetworkFamilies::Ipv4Only,
+        ),
+        (
+            "host-v6",
+            VirtualNetworkMode::HostOnly,
+            false,
+            true,
+            None,
+            NetworkFamilies::Ipv6Only,
+        ),
+        (
+            "bridged-v4",
+            VirtualNetworkMode::Bridged,
+            true,
+            false,
+            Some("en0"),
+            NetworkFamilies::Ipv4Only,
+        ),
+        (
+            "bridged-v6",
+            VirtualNetworkMode::Bridged,
+            false,
+            true,
+            Some("en0"),
+            NetworkFamilies::Ipv6Only,
+        ),
+    ] {
+        let rig = rig();
+        rig.engine
+            .create_virtual_network(
+                network_name,
+                mode,
+                ipv4,
+                ipv6,
+                Vec::new(),
+                bridge.map(str::to_owned),
+            )
+            .unwrap();
+        let m = rig
+            .engine
+            .create(
+                Some(network_name),
+                sh("sleep 60"),
+                HostConfig {
+                    network: libclankerd::NetworkSelection::Reference(network_name.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        m.start().unwrap();
+        let initial = rig.service.last();
+        assert_eq!(initial.has_ipv4, ipv4, "{network_name}");
+        assert_eq!(initial.has_ipv6, ipv6, "{network_name}");
+        assert_eq!(
+            initial.ipv4.is_some(),
+            ipv4 && mode != VirtualNetworkMode::Bridged,
+            "{network_name}"
+        );
+        assert_eq!(
+            initial.ipv6.is_some(),
+            ipv6 && mode != VirtualNetworkMode::Bridged && mode != VirtualNetworkMode::HostOnly,
+            "{network_name}"
+        );
+        assert_eq!(
+            rig.last_spec().workload.network.as_ref().unwrap().families,
+            families,
+            "{network_name}"
+        );
+        if mode == VirtualNetworkMode::HostOnly && ipv6 && !ipv4 {
+            // The helper reports only the link-local subnet, which is
+            // saved on the network and never sent back.
+            let saved = rig.engine.inspect_virtual_network(network_name).unwrap();
+            assert_eq!(
+                saved.ipv6.as_ref().unwrap().subnets,
+                vec![libclankerd::Subnet {
+                    address: "fe80::".parse().unwrap(),
+                    prefix_len: 64,
+                }]
+            );
+        }
+        m.stop(Duration::from_secs(10)).unwrap();
         m.remove(true).unwrap();
     }
 }
@@ -254,10 +374,20 @@ fn reported_subnets_are_saved_and_sent_again() {
     let saved = rig.engine.virtual_networks().unwrap();
     assert_eq!(saved.len(), 1);
     assert_eq!(
-        saved[0].subnet.as_ref().unwrap().address.to_string(),
+        saved[0].ipv4.as_ref().unwrap().subnets[0]
+            .address
+            .to_string(),
         "192.168.200.0"
     );
-    assert!(saved[0].ipv6_prefix.is_some());
+    assert!(
+        saved[0]
+            .ipv6
+            .as_ref()
+            .unwrap()
+            .subnets
+            .iter()
+            .any(|s| !s.is_link_local())
+    );
     m.stop(Duration::from_secs(10)).unwrap();
     m.start().unwrap();
     let again = rig.service.last();
@@ -303,7 +433,9 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
         .create_virtual_network(
             "first",
             libclankerd::VirtualNetworkMode::HostOnly,
-            None,
+            false,
+            false,
+            Vec::new(),
             None,
         )
         .unwrap();
@@ -312,7 +444,9 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
         .create_virtual_network(
             "second",
             libclankerd::VirtualNetworkMode::HostOnly,
-            None,
+            false,
+            false,
+            Vec::new(),
             None,
         )
         .unwrap();
@@ -330,7 +464,7 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
     m.start().unwrap();
     assert_eq!(
         rig.service.last().ipv4.unwrap().subnet.address,
-        std::net::IpAddr::V4(a.subnet.as_ref().unwrap().address)
+        a.ipv4.as_ref().unwrap().subnets[0].address
     );
     let info = m.inspect().unwrap();
     let next = HostConfig {
@@ -346,7 +480,7 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
     m.start().unwrap();
     assert_eq!(
         rig.service.last().ipv4.unwrap().subnet.address,
-        std::net::IpAddr::V4(b.subnet.as_ref().unwrap().address)
+        b.ipv4.as_ref().unwrap().subnets[0].address
     );
     m.remove(true).unwrap();
 }
@@ -407,7 +541,14 @@ fn machines_without_a_network_boot_without_touching_the_helper() {
     // next start; disconnecting returns to no helper call at all.
     let team = rig
         .engine
-        .create_virtual_network("team", libclankerd::VirtualNetworkMode::Shared, None, None)
+        .create_virtual_network(
+            "team",
+            libclankerd::VirtualNetworkMode::Shared,
+            false,
+            false,
+            Vec::new(),
+            None,
+        )
         .unwrap();
     let info = m.inspect().unwrap();
     m.update(
@@ -490,27 +631,24 @@ fn inspection_reports_both_families_without_claiming_an_unconfigured_network_is_
 #[test]
 fn bridged_network_requires_an_explicit_physical_interface() {
     let rig = rig();
-    for (mode, subnet, bridge) in [
-        (libclankerd::VirtualNetworkMode::Bridged, None, None),
+    for (mode, bridge) in [
+        (libclankerd::VirtualNetworkMode::Bridged, None),
         (
             libclankerd::VirtualNetworkMode::Bridged,
-            None,
             Some("".to_owned()),
         ),
         (
             libclankerd::VirtualNetworkMode::Bridged,
-            None,
             Some("../en0".to_owned()),
         ),
         (
             libclankerd::VirtualNetworkMode::Shared,
-            None,
             Some("en0".to_owned()),
         ),
     ] {
         let error = rig
             .engine
-            .create_virtual_network("lan", mode, subnet, bridge)
+            .create_virtual_network("lan", mode, false, false, Vec::new(), bridge)
             .expect_err("invalid interface must fail");
         assert_eq!(error.kind(), ErrorKind::InvalidParameter);
         assert!(error.message().contains("interface"), "{error}");
@@ -521,10 +659,9 @@ fn bridged_network_requires_an_explicit_physical_interface() {
         .create_virtual_network(
             "lan",
             libclankerd::VirtualNetworkMode::Bridged,
-            Some(libclankerd::Ipv4Subnet {
-                address: "192.168.109.0".parse().unwrap(),
-                prefix_len: 24,
-            }),
+            false,
+            false,
+            vec!["192.168.109.0/24".parse().unwrap()],
             Some("en0".to_owned()),
         )
         .unwrap_err();
@@ -537,12 +674,14 @@ fn bridged_network_requires_an_explicit_physical_interface() {
         .create_virtual_network(
             "lan",
             libclankerd::VirtualNetworkMode::Bridged,
-            None,
+            false,
+            false,
+            Vec::new(),
             Some("en0".to_owned()),
         )
         .unwrap();
-    assert_eq!(network.subnet, None);
-    assert_eq!(network.ipv6_prefix, None);
+    assert_eq!(network.ipv4.unwrap().subnets, Vec::new());
+    assert_eq!(network.ipv6.unwrap().subnets, Vec::new());
     assert_eq!(network.bridge_interface.as_deref(), Some("en0"));
 }
 
@@ -554,7 +693,9 @@ fn an_unsupported_physical_interface_fails_before_the_workload_is_launched() {
         .create_virtual_network(
             "lan",
             libclankerd::VirtualNetworkMode::Bridged,
-            None,
+            false,
+            false,
+            Vec::new(),
             Some("en9".to_owned()),
         )
         .unwrap();
@@ -586,20 +727,24 @@ fn invalid_network_subnet_fails_before_the_network_is_stored() {
     // Subnets are chosen on the network, not on the machine.
     let rig = rig();
     for (address, prefix_len) in [
-        ("192.168.109.3", 24),
+        ("192.168.109.3", 24u8),
         ("203.0.113.0", 24),
         ("10.0.0.0", 7),
         ("192.168.105.0", 31),
+        ("2001:db8::", 64),
+        ("fd00::1", 64),
     ] {
         let error = rig
             .engine
             .create_virtual_network(
                 "invalid",
                 libclankerd::VirtualNetworkMode::Shared,
-                Some(libclankerd::Ipv4Subnet {
+                false,
+                false,
+                vec![libclankerd::Subnet {
                     address: address.parse().unwrap(),
                     prefix_len,
-                }),
+                }],
                 None,
             )
             .unwrap_err();

@@ -23,6 +23,11 @@ use std::time::Duration;
 /// of travelling in `NetworkConfig`.
 const INTERFACE: &str = "eth0";
 
+/// The families of the network this guest booted with, remembered so
+/// `status` can report only the families the network has. Unset (no
+/// network setup yet) means both, matching `NetworkStatus::default`.
+static FAMILIES: std::sync::OnceLock<NetworkFamilies> = std::sync::OnceLock::new();
+
 static CLIENT_RUNNING: AtomicBool = AtomicBool::new(false);
 /// dhcpcd's pid, or 0 when it is not running. Its process group is the
 /// group to signal on shutdown so the lease is released cleanly.
@@ -38,8 +43,16 @@ pub fn prepare() {
 }
 
 pub fn setup(config: &NetworkConfig) -> Result<(), String> {
+    let _ = FAMILIES.set(config.families);
     iface::wait_for(INTERFACE, Duration::from_secs(10)).map_err(|error| error.to_string())?;
     iface::set_up(INTERFACE).map_err(|error| error.to_string())?;
+    // IPv4-only: turn IPv6 off on this interface only, so `::1` on `lo`
+    // keeps working. dhcpcd's `--ipv4only` does the same for the client;
+    // the sysctl stops the kernel offering IPv6 on the interface at all.
+    // The global forwarding sysctls in `prepare` are untouched.
+    for error in files::write_sysctls(Path::new("/proc/sys"), &family_sysctls(config)) {
+        eprintln!("clankerd-guestd: {error}");
+    }
     fs::create_dir_all("/run/clankerd/dhcpcd").map_err(|error| error.to_string())?;
     fs::create_dir_all("/run/clankerd/network").map_err(|error| error.to_string())?;
     hook::refresh().map_err(|error| format!("initializing resolver: {error}"))?;
@@ -82,6 +95,17 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// Per-interface sysctls for the families. Only IPv4-only needs one:
+/// disable IPv6 on `eth0` alone (`net.ipv6.conf.eth0.disable_ipv6`).
+fn family_sysctls(config: &NetworkConfig) -> Vec<(&'static str, &'static str)> {
+    match config.families {
+        NetworkFamilies::Ipv4Only => {
+            vec![("net.ipv6.conf.eth0.disable_ipv6", "1")]
+        }
+        NetworkFamilies::Ipv6Only | NetworkFamilies::Both => Vec::new(),
+    }
 }
 
 /// dhcpcd 10.5.2 flags for the mode and families (verified against the
@@ -129,7 +153,10 @@ pub fn shutdown() {
 }
 
 pub fn status() -> NetworkStatus {
-    snapshot::read(INTERFACE)
+    snapshot::read(
+        INTERFACE,
+        FAMILIES.get().copied().unwrap_or(NetworkFamilies::Both),
+    )
 }
 
 fn client_running() -> bool {
@@ -174,5 +201,19 @@ mod tests {
             )),
             ["--ipv6only"]
         );
+    }
+
+    #[test]
+    fn ipv4_only_disables_ipv6_on_the_interface_only() {
+        assert_eq!(
+            family_sysctls(&config(
+                NetworkAttachmentMode::Shared,
+                NetworkFamilies::Ipv4Only
+            )),
+            vec![("net.ipv6.conf.eth0.disable_ipv6", "1")]
+        );
+        for families in [NetworkFamilies::Ipv6Only, NetworkFamilies::Both] {
+            assert!(family_sysctls(&config(NetworkAttachmentMode::Shared, families)).is_empty());
+        }
     }
 }

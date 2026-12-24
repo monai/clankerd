@@ -138,9 +138,9 @@ fn input_schema(action: &Value) -> Value {
                 let endpoints = input["endpoints"].as_str().expect("socket endpoints");
                 description.push_str(&format!(" Use {syntax} with {endpoints}."));
             }
-            Some("IPv4 CIDR") => {
+            Some("CIDR") => {
                 let constraints = input["constraints"].as_str().expect("subnet constraints");
-                description.push_str(&format!(" Use an IPv4 CIDR ({constraints})."));
+                description.push_str(&format!(" Use a CIDR ({constraints})."));
             }
             _ => {}
         }

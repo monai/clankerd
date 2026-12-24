@@ -59,7 +59,7 @@ pub struct ConfigRecord {
 #[derive(Serialize, JsonSchema)]
 pub struct HostRecord {
     /// The virtual network's ID, or null when the machine has no network
-    /// (`--network none`). Its mode, subnet, IPv6 prefix and bridge
+    /// (`--network none`). Its mode, family parts and bridge
     /// interface are on the network record, not copied here.
     pub virtual_network: Option<String>,
     pub cpus: Option<u32>,
@@ -109,8 +109,9 @@ pub struct NetworkStatusRecord {
     pub routes: Vec<RouteRecord>,
     pub nameservers: Vec<String>,
     pub search: Vec<String>,
-    pub ipv4: FamilyRecord,
-    pub ipv6: FamilyRecord,
+    /// Null when the network lacks that family.
+    pub ipv4: Option<FamilyRecord>,
+    pub ipv6: Option<FamilyRecord>,
     pub diagnostic: String,
 }
 #[derive(Serialize, JsonSchema)]
@@ -150,13 +151,19 @@ pub struct SubnetRecord {
     pub prefix_len: u8,
 }
 #[derive(Serialize, JsonSchema)]
+pub struct FamilyPartRecord {
+    pub subnets: Vec<SubnetRecord>,
+}
+#[derive(Serialize, JsonSchema)]
 pub struct VirtualNetworkRecord {
     pub id: String,
     pub name: String,
     pub mode: String,
-    /// Null for bridged networks: the LAN supplies the addresses.
-    pub subnet: Option<SubnetRecord>,
-    pub ipv6_prefix: Option<String>,
+    /// Null when the network has no IPv4. Subnets are empty until the
+    /// network first starts, except for a subnet the developer chose.
+    pub ipv4: Option<FamilyPartRecord>,
+    /// Null when the network has no IPv6.
+    pub ipv6: Option<FamilyPartRecord>,
     /// The physical host interface for a bridged network; null otherwise.
     pub bridge_interface: Option<String>,
     pub created: EpochMillis,
@@ -319,12 +326,24 @@ impl From<MachineSummary> for MachineSummaryRecord {
                     .collect(),
                 nameservers: n.nameservers,
                 search: n.search,
-                ipv4: n.ipv4.into(),
-                ipv6: n.ipv6.into(),
+                ipv4: n.ipv4.map(Into::into),
+                ipv6: n.ipv6.map(Into::into),
                 diagnostic: n.diagnostic,
             }),
         }
     }
+}
+fn family_part_record(part: Option<libclankerd::FamilyPart>) -> Option<FamilyPartRecord> {
+    part.map(|part| FamilyPartRecord {
+        subnets: part
+            .subnets
+            .into_iter()
+            .map(|subnet| SubnetRecord {
+                address: subnet.address.to_string(),
+                prefix_len: subnet.prefix_len,
+            })
+            .collect(),
+    })
 }
 impl From<VirtualNetwork> for VirtualNetworkRecord {
     fn from(n: VirtualNetwork) -> Self {
@@ -332,11 +351,8 @@ impl From<VirtualNetwork> for VirtualNetworkRecord {
             id: n.id,
             name: n.name,
             mode: n.mode.as_str().into(),
-            subnet: n.subnet.map(|subnet| SubnetRecord {
-                address: subnet.address.to_string(),
-                prefix_len: subnet.prefix_len,
-            }),
-            ipv6_prefix: n.ipv6_prefix.map(|p| p.to_string()),
+            ipv4: family_part_record(n.ipv4),
+            ipv6: family_part_record(n.ipv6),
             bridge_interface: n.bridge_interface,
             created: timestamp(n.created),
         }
@@ -417,17 +433,28 @@ impl TableRecord for MachineSummaryRecord {
         ]
     }
 }
+fn family_cell(part: &Option<FamilyPartRecord>) -> String {
+    match part {
+        None => "-".to_owned(),
+        Some(part) if part.subnets.is_empty() => "automatic".to_owned(),
+        Some(part) => part
+            .subnets
+            .iter()
+            .map(|subnet| format!("{}/{}", subnet.address, subnet.prefix_len))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
 impl TableRecord for VirtualNetworkRecord {
-    const COLUMNS: &'static [&'static str] = &["NETWORK ID", "NETWORK NAME", "MODE", "SUBNET"];
+    const COLUMNS: &'static [&'static str] =
+        &["NETWORK ID", "NETWORK NAME", "MODE", "IPV4", "IPV6"];
     fn cells(&self) -> Vec<String> {
         vec![
             libclankerd::short_generated_id(&self.id).to_owned(),
             self.name.clone(),
             self.mode.clone(),
-            self.subnet.as_ref().map_or_else(
-                || "-".to_owned(),
-                |subnet| format!("{}/{}", subnet.address, subnet.prefix_len),
-            ),
+            family_cell(&self.ipv4),
+            family_cell(&self.ipv6),
         ]
     }
 }

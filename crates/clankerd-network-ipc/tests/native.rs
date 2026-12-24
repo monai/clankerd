@@ -13,6 +13,8 @@ fn attach(owner: &Connection, network_id: &str, machine_id: &str) -> clankerd_ne
             mode: NetworkAttachmentMode::HostOnly,
             bridge_interface: None,
             machine_id: machine_id.into(),
+            has_ipv4: true,
+            has_ipv6: false,
             ipv4: Some(SubnetSpec {
                 subnet: Subnet {
                     address: IpAddr::V4("192.168.231.0".parse().unwrap()),

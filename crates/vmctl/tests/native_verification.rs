@@ -538,16 +538,17 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
             .unwrap()
     };
     let before = network_subnets("net-restart");
-    assert!(before["subnet"].is_object() && before["ipv6_prefix"].is_string());
+    assert!(before["ipv4"]["subnets"][0]["address"].is_string());
+    assert!(before["ipv6"]["subnets"].is_array());
     run_sleep_machine(&native, "net-restart-check", "net-restart", &image);
     native.ok(&["machine", "stop", "-t", "15", "net-restart-check"]);
     native.ok(&["machine", "start", "net-restart-check"]);
     let after = network_subnets("net-restart");
-    assert_eq!(after["subnet"], before["subnet"]);
-    assert_eq!(after["ipv6_prefix"], before["ipv6_prefix"]);
+    assert_eq!(after["ipv4"], before["ipv4"]);
+    assert_eq!(after["ipv6"], before["ipv6"]);
     eprintln!(
         "networking restart: only machine stopped and at once started; subnets kept ({})",
-        before["subnet"]
+        before["ipv4"]
     );
     stop_machine(&native, "net-restart-check");
     native.ok(&["network", "create", "--mode", "host-only", "net-hostonly"]);

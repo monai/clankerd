@@ -1,6 +1,6 @@
 use crate::{parse, results};
 use clap::{Args, FromArgMatches, Parser, Subcommand};
-use libclankerd::{DEFAULT_CPUS, DEFAULT_MEMORY, Ipv4Subnet, Mount, PullPolicy, SocketBinding};
+use libclankerd::{DEFAULT_CPUS, DEFAULT_MEMORY, Mount, PullPolicy, SocketBinding, Subnet};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -191,10 +191,18 @@ pub enum VirtualNetworkCommand {
         #[arg(long)]
         #[serde(default)]
         bridge_interface: Option<String>,
-        /// Allocate an unused /24 if omitted.
-        #[arg(long)]
-        #[serde(default, deserialize_with = "crate::input::from_str_option")]
-        subnet: Option<Ipv4Subnet>,
+        /// Include IPv4. Naming neither family switch nor a subnet gives both families.
+        #[arg(long, action = clap::ArgAction::SetTrue)]
+        #[serde(default)]
+        ipv4: bool,
+        /// Include IPv6. Naming neither family switch nor a subnet gives both families.
+        #[arg(long, action = clap::ArgAction::SetTrue)]
+        #[serde(default)]
+        ipv6: bool,
+        /// Choose a subnet for its family. Repeat for one IPv4 and one IPv6 subnet.
+        #[arg(long, action = clap::ArgAction::Append)]
+        #[serde(default, deserialize_with = "crate::input::subnets")]
+        subnet: Vec<Subnet>,
     },
     /// Inspect virtual network configuration and state.
     Inspect {
@@ -246,7 +254,8 @@ const MEMORY_HELP: &str = "Guest memory size";
 const SIZE_FORMAT: &str = "Use bytes or an integer with K/M/G/T and optional B/iB (powers of 1024)";
 const MACHINE_REFERENCE: &str = "machine name, full ID, or unique ID prefix";
 
-const SUBNET_CONSTRAINTS: &str = "aligned RFC1918, prefix /8 through /30";
+const SUBNET_CONSTRAINTS: &str =
+    "IPv4: aligned RFC1918, prefix /8 through /30; IPv6: aligned /64 from fd00::/8";
 const MOUNT_SYNTAX: &str = "type=bind|volume,source=SOURCE,target=/GUEST[,readonly[=true|false]][,semantics=simplified|complete]";
 const VOLUME_SYNTAX: &str = "SOURCE:/GUEST[:ro|rw]";
 const SOCKET_SYNTAX: &str = "host=/HOST,guest=/GUEST";
@@ -545,6 +554,13 @@ pub fn parse_command(
         let name = field.get_id().as_str();
         match arguments.get(name) {
             Some(Value::Null) => return Err(format!("invalid value for {name}")),
+            // Family switches only accept `true`: `false` would ask for
+            // a family switch that is off, which clap parses as a flag.
+            Some(Value::Bool(false)) if matches!(name, "ipv4" | "ipv6") => {
+                return Err(format!(
+                    "invalid value for {name}: use true to include the family"
+                ));
+            }
             Some(Value::Array(values)) if field.is_required_set() && values.is_empty() => {
                 return Err(format!("invalid value for {name}"));
             }
@@ -792,7 +808,9 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
             } else {
                 match arg.get_id().as_str() {
                     "cpus" | "memory" | "pull" => "Host configuration",
-                    "network" | "bridge_interface" | "mode" | "subnet" => "Networking",
+                    "network" | "bridge_interface" | "mode" | "subnet" | "ipv4" | "ipv6" => {
+                        "Networking"
+                    }
                     "mount" | "volume" | "socket" | "mount_add" | "mount_remove" | "socket_add"
                     | "socket_remove" => "Storage and sockets",
                     "output" => "Output",
@@ -825,7 +843,7 @@ fn append_help(arg: clap::Arg, detail: &str) -> clap::Arg {
 
 fn cli_argument_help(arg: clap::Arg, action: &str) -> clap::Arg {
     match arg.get_id().as_str() {
-        "subnet" => append_help(arg, &format!("Use an IPv4 CIDR ({SUBNET_CONSTRAINTS})")),
+        "subnet" => append_help(arg, &format!("Use a CIDR ({SUBNET_CONSTRAINTS})")),
         "memory" | "size" => append_help(arg, SIZE_FORMAT),
         "interactive" if action == "run" => {
             append_help(arg, "Forward local stdin during foreground runs")
@@ -1050,8 +1068,8 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     if t == TypeId::of::<PullPolicy>() {
         return json!({"type":"pull_policy"});
     }
-    if t == TypeId::of::<Ipv4Subnet>() {
-        return json!({"type":"IPv4 CIDR", "constraints":SUBNET_CONSTRAINTS});
+    if t == TypeId::of::<Subnet>() {
+        return json!({"type":"CIDR", "constraints":SUBNET_CONSTRAINTS});
     }
     if t == TypeId::of::<libclankerd::VirtualNetworkMode>() {
         return json!({"type":"network_kind"});
@@ -1196,7 +1214,7 @@ fn effective_default(
         return json!({"source":"library", "value":libclankerd::DEFAULT_VOLUME_SIZE});
     }
     if resource == Some("network") && action == "create" && field == "subnet" {
-        return json!({"source":"library_allocation", "range":"unused /24 in 192.168.65.0/24 through 192.168.254.0/24"});
+        return json!({"source":"automatic", "range":"IPv4: unused /24 in 192.168.65.0/24 through 192.168.254.0/24; IPv6: random /64 from fd00::/8 on shared networks"});
     }
     if defaults.is_empty() {
         json!({"source":"absent"})

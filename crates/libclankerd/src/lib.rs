@@ -59,8 +59,8 @@ mod volumes;
 pub use clankerd_network_ipc::NetworkAttachmentMode;
 pub use clankerd_proto::guest::WorkloadState;
 pub use config::{
-    DEFAULT_CPUS, DEFAULT_MEMORY, HostConfig, Ipv4Subnet, MachineConfig, NetworkSelection,
-    PullPolicy, SocketBinding,
+    DEFAULT_CPUS, DEFAULT_MEMORY, HostConfig, MachineConfig, NetworkSelection, PullPolicy,
+    SocketBinding, Subnet,
 };
 pub use engine::{Engine, EngineConfig, ROOT_DISK};
 pub use error::{Error, ErrorKind, Result};
@@ -81,6 +81,6 @@ pub use vmm::Vmm;
 pub use vmspawn_populator::VmspawnPopulator;
 pub use volumes::{DEFAULT_SIZE as DEFAULT_VOLUME_SIZE, MIN_SIZE as MIN_VOLUME_SIZE, VolumeInfo};
 
-pub use networks::{VirtualNetwork, VirtualNetworkMode};
+pub use networks::{FamilyPart, VirtualNetwork, VirtualNetworkMode};
 
 mod guest_management_environment;

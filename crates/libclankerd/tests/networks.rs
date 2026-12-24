@@ -27,10 +27,14 @@ fn virtual_network_lifecycle_rejects_overlapping_subnets_and_persists() {
         .create_virtual_network(
             "team",
             VirtualNetworkMode::Shared,
-            Some("192.168.120.0/24".parse().unwrap()),
+            false,
+            false,
+            vec!["192.168.120.0/24".parse().unwrap()],
             None,
         )
         .unwrap();
+    assert!(network.ipv4.as_ref().unwrap().chosen);
+    assert_eq!(network.ipv6, None); // an IPv4 subnet alone selects IPv4 only
     assert_eq!(engine.inspect_virtual_network("team").unwrap(), network);
     assert_eq!(
         engine.inspect_virtual_network(&network.id).unwrap(),
@@ -49,7 +53,9 @@ fn virtual_network_lifecycle_rejects_overlapping_subnets_and_persists() {
             .create_virtual_network(
                 "overlap",
                 VirtualNetworkMode::HostOnly,
-                Some("192.168.120.0/25".parse().unwrap()),
+                false,
+                false,
+                vec!["192.168.120.0/25".parse().unwrap()],
                 None,
             )
             .unwrap_err()
@@ -71,7 +77,14 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
     )))
     .unwrap();
     let network = engine
-        .create_virtual_network("team", VirtualNetworkMode::HostOnly, None, None)
+        .create_virtual_network(
+            "team",
+            VirtualNetworkMode::HostOnly,
+            false,
+            false,
+            Vec::new(),
+            None,
+        )
         .unwrap();
     let machine = engine
         .create(
@@ -92,13 +105,20 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
     )
     .unwrap();
     assert!(!saved.contains("192.168"), "{saved}");
-    assert!(!saved.contains("ipv6_prefix"), "{saved}");
+    assert!(!saved.contains("ipv6"), "{saved}");
     assert_eq!(
         engine.remove_virtual_network("team").unwrap_err().kind(),
         ErrorKind::Conflict
     );
     let next = engine
-        .create_virtual_network("next", VirtualNetworkMode::Shared, None, None)
+        .create_virtual_network(
+            "next",
+            VirtualNetworkMode::Shared,
+            false,
+            false,
+            Vec::new(),
+            None,
+        )
         .unwrap();
     machine.start().unwrap();
     assert_eq!(
@@ -131,7 +151,9 @@ fn concurrent_engines_allocate_distinct_subnets_and_duplicate_names_conflict() {
                 .create_virtual_network(
                     &format!("network-{i}"),
                     VirtualNetworkMode::Shared,
-                    None,
+                    false,
+                    false,
+                    Vec::new(),
                     None,
                 )
                 .unwrap()
@@ -139,7 +161,7 @@ fn concurrent_engines_allocate_distinct_subnets_and_duplicate_names_conflict() {
     }
     let allocated: Vec<_> = workers
         .into_iter()
-        .map(|worker| worker.join().unwrap().subnet.unwrap().address)
+        .map(|worker| worker.join().unwrap().ipv4.unwrap().subnets[0].address)
         .collect();
     assert_eq!(
         allocated
@@ -152,7 +174,14 @@ fn concurrent_engines_allocate_distinct_subnets_and_duplicate_names_conflict() {
     assert_eq!(engine.virtual_networks().unwrap().len(), 8);
     assert_eq!(
         engine
-            .create_virtual_network("network-0", VirtualNetworkMode::HostOnly, None, None)
+            .create_virtual_network(
+                "network-0",
+                VirtualNetworkMode::HostOnly,
+                false,
+                false,
+                Vec::new(),
+                None
+            )
             .unwrap_err()
             .kind(),
         ErrorKind::Conflict
@@ -197,7 +226,7 @@ fn concurrent_creates_share_one_default_network() {
     assert_eq!(networks.len(), 1);
     assert_eq!(networks[0].name, "default");
     assert_eq!(networks[0].mode, VirtualNetworkMode::Shared);
-    assert!(networks[0].ipv6_prefix.is_some());
+    assert!(networks[0].ipv6.as_ref().unwrap().subnets[0].is_ipv6());
 }
 
 #[test]
@@ -216,7 +245,7 @@ fn explicit_default_creates_when_missing_and_keeps_a_precreated_default() {
         default.id
     );
     assert_eq!(default.mode, VirtualNetworkMode::Shared);
-    assert!(default.ipv6_prefix.is_some());
+    assert!(default.ipv6.as_ref().unwrap().subnets[0].is_ipv6());
     // A second machine joins the same one, and the ID resolves directly.
     let second = engine
         .create(Some("second"), sh("true"), Default::default())
@@ -237,7 +266,9 @@ fn explicit_default_creates_when_missing_and_keeps_a_precreated_default() {
         .create_virtual_network(
             "default",
             VirtualNetworkMode::HostOnly,
-            Some("192.168.200.0/24".parse().unwrap()),
+            false,
+            false,
+            vec!["192.168.200.0/24".parse().unwrap()],
             None,
         )
         .unwrap();
@@ -285,14 +316,32 @@ fn shared_prefixes_follow_membership_through_the_network_record() {
     )))
     .unwrap();
     let one = engine
-        .create_virtual_network("one", VirtualNetworkMode::Shared, None, None)
+        .create_virtual_network(
+            "one",
+            VirtualNetworkMode::Shared,
+            false,
+            false,
+            Vec::new(),
+            None,
+        )
         .unwrap();
     let two = engine
-        .create_virtual_network("two", VirtualNetworkMode::Shared, None, None)
+        .create_virtual_network(
+            "two",
+            VirtualNetworkMode::Shared,
+            false,
+            false,
+            Vec::new(),
+            None,
+        )
         .unwrap();
-    assert!(one.ipv6_prefix.is_some());
-    assert_ne!(one.ipv6_prefix, two.ipv6_prefix);
-    for prefix in [one.ipv6_prefix.unwrap(), two.ipv6_prefix.unwrap()] {
+    let prefixes =
+        |network: &libclankerd::VirtualNetwork| network.ipv6.as_ref().unwrap().subnets[0].address;
+    assert_ne!(prefixes(&one), prefixes(&two));
+    for address in [prefixes(&one), prefixes(&two)] {
+        let std::net::IpAddr::V6(prefix) = address else {
+            panic!("expected an IPv6 subnet, got {address}");
+        };
         assert_eq!(prefix.octets()[0], 0xfd);
         assert_eq!(u128::from(prefix) & u128::from(u64::MAX), 0);
     }
@@ -305,20 +354,25 @@ fn shared_prefixes_follow_membership_through_the_network_record() {
         .unwrap();
     assert_eq!(network_id(&machine.inspect().unwrap().host_config), two.id);
     assert_eq!(
-        engine.inspect_virtual_network("one").unwrap().ipv6_prefix,
-        one.ipv6_prefix
+        engine.inspect_virtual_network("one").unwrap().ipv6,
+        one.ipv6
     );
-    assert!(
-        engine
-            .create_virtual_network("host", VirtualNetworkMode::HostOnly, None, None)
-            .unwrap()
-            .ipv6_prefix
-            .is_none()
-    );
+    // Host-only IPv6 is present but link-local only: no routable subnet.
+    let host = engine
+        .create_virtual_network(
+            "host",
+            VirtualNetworkMode::HostOnly,
+            false,
+            false,
+            Vec::new(),
+            None,
+        )
+        .unwrap();
+    assert!(host.ipv6.unwrap().subnets.is_empty());
 }
 
 #[test]
-fn shared_resources_always_own_a_stable_prefix_and_host_only_resources_do_not() {
+fn networks_own_family_parts_matching_their_mode() {
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
         libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
@@ -330,22 +384,27 @@ fn shared_resources_always_own_a_stable_prefix_and_host_only_resources_do_not() 
         ("example-bridged", VirtualNetworkMode::Bridged, Some("en0")),
     ] {
         let network = engine
-            .create_virtual_network(name, mode, None, bridge.map(str::to_owned))
+            .create_virtual_network(
+                name,
+                mode,
+                false,
+                false,
+                Vec::new(),
+                bridge.map(str::to_owned),
+            )
             .unwrap();
         match mode {
             VirtualNetworkMode::Shared => {
-                let prefix = network.ipv6_prefix.unwrap();
-                assert_eq!(prefix.octets()[0], 0xfd);
-                assert_eq!(u128::from(prefix) & u128::from(u64::MAX), 0);
-                assert!(network.subnet.is_some());
+                assert!(network.ipv4.as_ref().unwrap().subnets[0].is_ipv4());
+                assert!(network.ipv6.as_ref().unwrap().subnets[0].is_ipv6());
             }
             VirtualNetworkMode::HostOnly => {
-                assert_eq!(network.ipv6_prefix, None);
-                assert!(network.subnet.is_some());
+                assert!(network.ipv4.as_ref().unwrap().subnets[0].is_ipv4());
+                assert!(network.ipv6.as_ref().unwrap().subnets.is_empty());
             }
             VirtualNetworkMode::Bridged => {
-                assert_eq!(network.ipv6_prefix, None);
-                assert_eq!(network.subnet, None);
+                assert!(network.ipv4.as_ref().unwrap().subnets.is_empty());
+                assert!(network.ipv6.as_ref().unwrap().subnets.is_empty());
                 assert_eq!(network.bridge_interface.as_deref(), Some("en0"));
             }
         }
@@ -360,33 +419,64 @@ fn shared_resources_always_own_a_stable_prefix_and_host_only_resources_do_not() 
         network_id(&machine.inspect().unwrap().host_config),
         default.id
     );
-    assert!(default.ipv6_prefix.is_some());
+    assert!(default.ipv6.is_some());
 }
 
 #[test]
-fn persisted_networks_reject_prefixes_inconsistent_with_their_mode() {
-    for (mode, prefix) in [
-        (VirtualNetworkMode::Shared, serde_json::Value::Null),
-        (VirtualNetworkMode::Shared, serde_json::json!("2001:db8::")),
-        (VirtualNetworkMode::Shared, serde_json::json!("fd00::1")),
-        (VirtualNetworkMode::HostOnly, serde_json::json!("fd00::")),
-    ] {
+fn persisted_networks_reject_invalid_family_subnets() {
+    // A global IPv6 address and an unaligned fd00::/8 /64 are not
+    // valid subnets for a persisted record.
+    for address in ["2001:db8::", "fd00::1"] {
         let env = Env::new();
         let engine = Engine::new(env.config(std::sync::Arc::new(
             libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
         )))
         .unwrap();
         let network = engine
-            .create_virtual_network("example", mode, None, None)
+            .create_virtual_network(
+                "example",
+                VirtualNetworkMode::Shared,
+                false,
+                true,
+                Vec::new(),
+                None,
+            )
             .unwrap();
         let path = env
             .root()
             .join(format!("state/networks/{}.json", network.id));
         let mut record: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        record["ipv6_prefix"] = prefix;
+        record["ipv6"] = serde_json::json!({
+            "subnets": [{"address": address, "prefix_len": 64}],
+            "chosen": false,
+        });
         std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
         assert!(engine.inspect_virtual_network("example").is_err());
         assert!(engine.virtual_networks().is_err());
     }
+    // A record with no family at all is rejected.
+    let env = Env::new();
+    let engine = Engine::new(env.config(std::sync::Arc::new(
+        libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
+    )))
+    .unwrap();
+    let network = engine
+        .create_virtual_network(
+            "example",
+            VirtualNetworkMode::Shared,
+            true,
+            false,
+            Vec::new(),
+            None,
+        )
+        .unwrap();
+    let path = env
+        .root()
+        .join(format!("state/networks/{}.json", network.id));
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    record["ipv4"] = serde_json::Value::Null;
+    std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+    assert!(engine.inspect_virtual_network("example").is_err());
 }

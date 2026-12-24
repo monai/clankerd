@@ -199,6 +199,11 @@ pub fn forward(
         }
         if count != 0 && due(to_guest_retry) {
             while next < count {
+                if !policy.permits_inbound(batch.frame(next)) {
+                    counters.rejected += 1;
+                    next += 1;
+                    continue;
+                }
                 match socket.send(batch.frame(next)) {
                     Ok(_) => {
                         next += 1;
@@ -279,6 +284,23 @@ mod tests {
     }
     impl Harness {
         fn new(incoming: Vec<Vec<u8>>, blocked: bool) -> Self {
+            Self::with_policy(
+                incoming,
+                blocked,
+                Policy::new(
+                    NetworkAttachmentMode::HostOnly,
+                    true,
+                    true,
+                    Some(Subnet {
+                        address: "192.168.105.0".parse().unwrap(),
+                        prefix_len: 24,
+                    }),
+                    None,
+                )
+                .unwrap(),
+            )
+        }
+        fn with_policy(incoming: Vec<Vec<u8>>, blocked: bool, policy: Policy) -> Self {
             let (socket, guest) = socket_pair().unwrap();
             let size: libc::c_int = 4096;
             assert_eq!(
@@ -314,15 +336,6 @@ mod tests {
                 writes: writes.clone(),
                 blocked: blocked.clone(),
             };
-            let policy = Policy::new(
-                NetworkAttachmentMode::HostOnly,
-                Some(Subnet {
-                    address: "192.168.105.0".parse().unwrap(),
-                    prefix_len: 24,
-                }),
-                None,
-            )
-            .unwrap();
             let running = active.clone();
             let worker = std::thread::spawn(move || forward(interface, socket, running, policy));
             wake.send(&[0]).unwrap();
@@ -351,9 +364,24 @@ mod tests {
         }
     }
     fn frame(sequence: u64) -> Vec<u8> {
+        // A valid ARP request from inside the network, so the
+        // guest-to-vmnet sender check accepts it.
         let mut frame = vec![0; 1500];
         frame[..8].copy_from_slice(&sequence.to_be_bytes());
         frame[12..14].copy_from_slice(&0x0806u16.to_be_bytes());
+        frame[14..16].copy_from_slice(&1u16.to_be_bytes());
+        frame[16..18].copy_from_slice(&0x0800u16.to_be_bytes());
+        frame[18] = 6;
+        frame[19] = 4;
+        frame[20..22].copy_from_slice(&1u16.to_be_bytes());
+        frame[28..32].copy_from_slice(&[192, 168, 105, 2]);
+        frame
+    }
+    fn ipv6_frame(sequence: u64) -> Vec<u8> {
+        let mut frame = vec![0; 54];
+        frame[..8].copy_from_slice(&sequence.to_be_bytes());
+        frame[12..14].copy_from_slice(&0x86ddu16.to_be_bytes());
+        frame[14] = 0x60;
         frame
     }
     fn wait_for(counter: &AtomicUsize) {
@@ -414,5 +442,38 @@ mod tests {
         let counters = h.stop();
         assert_eq!(counters.from_guest, 3);
         assert!(counters.congested > 0);
+    }
+
+    #[test]
+    fn absent_family_frames_drop_in_both_directions() {
+        // IPv4-only: an incoming IPv6 frame never reaches the guest,
+        // and a guest IPv6 frame never reaches vmnet.
+        let policy = Policy::new(
+            NetworkAttachmentMode::HostOnly,
+            true,
+            false,
+            Some(Subnet {
+                address: "192.168.105.0".parse().unwrap(),
+                prefix_len: 24,
+            }),
+            None,
+        )
+        .unwrap();
+        let mut h =
+            Harness::with_policy(vec![ipv6_frame(1), frame(2), ipv6_frame(3)], false, policy);
+        wait_for(&h.reads);
+        let mut received = vec![0; FRAME_SIZE];
+        let size = h.guest.recv(&mut received).unwrap();
+        assert_eq!(&received[..size], frame(2));
+        h.guest.send(&ipv6_frame(4)).unwrap();
+        h.guest.send(&frame(5)).unwrap();
+        assert_eq!(
+            h.outgoing.recv_timeout(Duration::from_secs(2)).unwrap(),
+            frame(5)
+        );
+        let counters = h.stop();
+        assert_eq!(counters.to_guest, 1);
+        assert_eq!(counters.from_guest, 1);
+        assert_eq!(counters.rejected, 3);
     }
 }

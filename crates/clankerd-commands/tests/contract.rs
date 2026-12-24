@@ -133,6 +133,8 @@ fn network_create_accepts_bridged_mode_with_a_bridge_interface() {
         name,
         mode,
         bridge_interface,
+        ipv4,
+        ipv6,
         subnet,
     }) = command
     else {
@@ -141,7 +143,51 @@ fn network_create_accepts_bridged_mode_with_a_bridge_interface() {
     assert_eq!(name, "lan");
     assert_eq!(mode, libclankerd::VirtualNetworkMode::Bridged);
     assert_eq!(bridge_interface.as_deref(), Some("en0"));
-    assert_eq!(subnet, None);
+    assert!(!ipv4 && !ipv6);
+    assert!(subnet.is_empty());
+    // Family switches take only `true`, and `--subnet` is an array of
+    // CIDRs for either family.
+    assert!(
+        parse_command(
+            "network",
+            "create",
+            &json!({"name": "v4", "ipv4": false})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .is_err()
+    );
+    assert!(
+        parse_command(
+            "network",
+            "create",
+            &json!({"name": "v6", "ipv6": false})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .is_err()
+    );
+    let Command::Network(clankerd_commands::VirtualNetworkCommand::Create {
+        ipv4,
+        ipv6,
+        subnet,
+        ..
+    }) = parse_command(
+        "network",
+        "create",
+        &json!({"name": "dual", "ipv4": true, "subnet": ["192.168.109.0/24", "fd42:1::/64"]})
+            .as_object()
+            .unwrap()
+            .clone(),
+    )
+    .unwrap()
+    else {
+        panic!("expected network create with families");
+    };
+    assert!(ipv4 && !ipv6);
+    assert_eq!(subnet.len(), 2);
     // Machines no longer take a bridge interface.
     assert!(
         parse_machine(

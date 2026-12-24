@@ -12,12 +12,16 @@ const ICMPV6_MLD_LISTENER_REPORT_V2: u8 = 143;
 pub struct Policy {
     bridged: bool,
     host_only: bool,
+    has_ipv4: bool,
+    has_ipv6: bool,
     ipv4: Option<(u32, u32)>,
     prefix: Option<Ipv6Addr>,
 }
 impl Policy {
     pub fn new(
         mode: NetworkAttachmentMode,
+        has_ipv4: bool,
+        has_ipv6: bool,
         ipv4: Option<Subnet>,
         ipv6: Option<Subnet>,
     ) -> Result<Self, String> {
@@ -52,56 +56,107 @@ impl Policy {
         Ok(Self {
             bridged: mode == NetworkAttachmentMode::Bridged,
             host_only: mode == NetworkAttachmentMode::HostOnly,
+            has_ipv4,
+            has_ipv6,
             ipv4,
             prefix,
         })
     }
 
-    pub fn permits(&self, frame: &[u8]) -> bool {
-        if self.bridged {
-            return true;
-        }
+    /// Unwrap 802.1Q / 802.1ad tags, returning the payload kind and offset.
+    fn kind_and_offset(frame: &[u8]) -> Option<(u16, usize)> {
         let mut offset = 14;
-        let Some(kind) = frame.get(12..14) else {
-            return false;
-        };
+        let kind = frame.get(12..14)?;
         let mut kind = u16::from_be_bytes([kind[0], kind[1]]);
         while matches!(kind, 0x8100 | 0x88a8) {
-            let Some(tag) = frame.get(offset..offset + 4) else {
-                return false;
-            };
+            let tag = frame.get(offset..offset + 4)?;
             kind = u16::from_be_bytes([tag[2], tag[3]]);
             offset += 4;
         }
-        if kind == 0x86dd {
-            // A family the network lacks carries no frames. Host-only
-            // networks have no routable IPv6 subnet, but macOS may
-            // supply one unreported, so accept link-local and fd00::/8.
-            return if self.host_only {
-                permits_ipv6(&frame[offset..], None, true)
-            } else {
-                match self.prefix {
-                    Some(prefix) => permits_ipv6(&frame[offset..], Some(prefix), false),
-                    None => false,
+        Some((kind, offset))
+    }
+
+    /// Guest-to-vmnet frames: the family must be present, and on
+    /// shared/host-only networks the sender address must belong to
+    /// the network (the Mac's own address is not a guest's).
+    pub fn permits(&self, frame: &[u8]) -> bool {
+        let Some((kind, offset)) = Self::kind_and_offset(frame) else {
+            return false;
+        };
+        match kind {
+            0x86dd => {
+                if !self.has_ipv6 {
+                    return false;
                 }
-            };
+                if self.bridged {
+                    return true;
+                }
+                // Host-only networks have no routable IPv6 subnet,
+                // but macOS may supply one unreported, so accept
+                // link-local and fd00::/8 there.
+                if self.host_only {
+                    permits_ipv6(&frame[offset..], None, true)
+                } else {
+                    permits_ipv6(&frame[offset..], self.prefix, false)
+                }
+            }
+            0x0806 => self.permits_arp(&frame[offset..]),
+            0x0800 => self.permits_ipv4(&frame[offset..]),
+            _ => true,
         }
-        if kind == 0x0806 {
-            // ARP counts as IPv4.
-            return self.ipv4.is_some();
+    }
+
+    /// vmnet-to-guest frames: only the family must be present. The
+    /// sender check does not apply: the Mac's own gateway address
+    /// and LAN addresses legitimately appear here.
+    pub fn permits_inbound(&self, frame: &[u8]) -> bool {
+        let Some((kind, _offset)) = Self::kind_and_offset(frame) else {
+            return false;
+        };
+        match kind {
+            0x86dd => self.has_ipv6,
+            0x0806 | 0x0800 => self.has_ipv4,
+            _ => true,
         }
-        if kind != 0x0800 {
-            return true;
+    }
+
+    fn permits_arp(&self, arp: &[u8]) -> bool {
+        if !self.has_ipv4 || self.bridged {
+            return self.has_ipv4;
         }
         let Some((base, mask)) = self.ipv4 else {
             return false;
         };
-        let Some(ip) = frame.get(offset..) else {
+        // Ethernet/ARP: htype, ptype, hlen, plen, op, sender hardware
+        // address, sender protocol address, target hardware address,
+        // target protocol address.
+        if arp.len() < 28
+            || u16::from_be_bytes([arp[0], arp[1]]) != 1
+            || u16::from_be_bytes([arp[2], arp[3]]) != 0x0800
+            || arp[4] != 6
+            || arp[5] != 4
+            || !matches!(u16::from_be_bytes([arp[6], arp[7]]), 1 | 2)
+        {
+            return false;
+        }
+        let sender = u32::from_be_bytes(arp[14..18].try_into().unwrap());
+        sender == 0 // an ARP probe for a first address
+            || (sender & mask == base
+                && sender != base
+                && sender != base + 1
+                && sender != (base | !mask))
+    }
+
+    fn permits_ipv4(&self, ip: &[u8]) -> bool {
+        if !self.has_ipv4 || self.bridged {
+            return self.has_ipv4;
+        }
+        let Some((base, mask)) = self.ipv4 else {
             return false;
         };
         if ip.len() < 20 || ip[0] >> 4 != 4 {
             return false;
-        }
+        };
         let header = usize::from(ip[0] & 15) * 4;
         let length = usize::from(u16::from_be_bytes([ip[2], ip[3]]));
         if header < 20 || length < header || ip.len() < length {
@@ -178,8 +233,11 @@ mod tests {
         }
     }
     fn policy() -> Policy {
+        // IPv4-only shared network.
         Policy::new(
             NetworkAttachmentMode::Shared,
+            true,
+            false,
             Some(subnet("192.168.105.0/24")),
             None,
         )
@@ -188,14 +246,29 @@ mod tests {
     fn with_ipv6(prefix: &str) -> Policy {
         Policy::new(
             NetworkAttachmentMode::Shared,
+            true,
+            true,
             Some(subnet("192.168.105.0/24")),
             Some(subnet(&format!("{prefix}/64"))),
         )
         .unwrap()
     }
+    fn ipv6_only() -> Policy {
+        Policy::new(
+            NetworkAttachmentMode::Shared,
+            false,
+            true,
+            None,
+            Some(subnet("fd42:1::/64")),
+        )
+        .unwrap()
+    }
     fn host_only() -> Policy {
+        // Host-only with both families, no routable IPv6 subnet yet.
         Policy::new(
             NetworkAttachmentMode::HostOnly,
+            true,
+            true,
             Some(subnet("192.168.105.0/24")),
             None,
         )
@@ -211,6 +284,17 @@ mod tests {
         frame[26..30].copy_from_slice(&source);
         frame[30..34].copy_from_slice(&[255; 4]);
         frame[34..38].copy_from_slice(&[0, 68, 0, 67]);
+        frame
+    }
+    fn arp(sender: [u8; 4]) -> Vec<u8> {
+        let mut frame = vec![0; 42];
+        frame[12..14].copy_from_slice(&[8, 6]);
+        frame[14..16].copy_from_slice(&1u16.to_be_bytes());
+        frame[16..18].copy_from_slice(&0x0800u16.to_be_bytes());
+        frame[18] = 6;
+        frame[19] = 4;
+        frame[20..22].copy_from_slice(&1u16.to_be_bytes());
+        frame[28..32].copy_from_slice(&sender);
         frame
     }
 
@@ -261,14 +345,23 @@ mod tests {
         for len in 14..frame.len() {
             assert!(!host.permits(&frame[..len]));
         }
-        for kind in [0x0806u16, 0x88cc] {
-            let mut other = frame.clone();
-            other[12..14].copy_from_slice(&kind.to_be_bytes());
-            assert!(host.permits(&other));
-        }
+        assert!(host.permits(&arp([192, 168, 105, 2])));
+        let mut other = frame.clone();
+        other[12..14].copy_from_slice(&0x88ccu16.to_be_bytes());
+        assert!(host.permits(&other));
         assert!(!host.permits(b"VFKT"));
-        let bridged = Policy::new(NetworkAttachmentMode::Bridged, None, None).unwrap();
+        let bridged = Policy::new(NetworkAttachmentMode::Bridged, true, true, None, None).unwrap();
         assert!(bridged.permits(&packet([203, 0, 113, 2])));
+        assert!(bridged.permits(&ipv6_packet("2001:db8::2", "2001:db8::3", 17, &[0; 8])));
+        let bridged_ipv4_only =
+            Policy::new(NetworkAttachmentMode::Bridged, true, false, None, None).unwrap();
+        assert!(bridged_ipv4_only.permits(&packet([203, 0, 113, 2])));
+        assert!(!bridged_ipv4_only.permits(&ipv6_packet(
+            "2001:db8::2",
+            "2001:db8::3",
+            17,
+            &[0; 8]
+        )));
     }
     fn ipv6_packet(source: &str, destination: &str, next: u8, payload: &[u8]) -> Vec<u8> {
         let mut frame = vec![0; 54];
@@ -330,16 +423,52 @@ mod tests {
 
     #[test]
     fn a_network_without_ipv4_drops_ipv4_and_arp() {
-        let host = Policy::new(
-            NetworkAttachmentMode::Shared,
-            None,
-            Some(subnet("fd42:1::/64")),
-        )
-        .unwrap();
+        let host = ipv6_only();
         assert!(!host.permits(&packet([192, 168, 105, 2])));
-        let mut arp = packet([192, 168, 105, 2]);
-        arp[12..14].copy_from_slice(&[8, 6]);
-        assert!(!host.permits(&arp));
+        assert!(!host.permits(&arp([192, 168, 105, 2])));
+        assert!(!host.permits(&arp([0; 4])));
         assert!(host.permits(&ipv6_packet("fd42:1::2", "fd42:1::3", 17, &[0; 8])));
+    }
+
+    #[test]
+    fn an_ipv4_only_network_drops_ipv6() {
+        let host = policy();
+        assert!(!host.permits(&ipv6_packet("fd42:1::2", "fd42:1::3", 17, &[0; 8])));
+        assert!(!host.permits(&ipv6_packet("fe80::2", "ff02::fb", 17, &[0; 8])));
+        assert!(!host.permits_inbound(&ipv6_packet("fd42:1::2", "fd42:1::3", 17, &[0; 8])));
+        assert!(host.permits_inbound(&packet([192, 168, 105, 1])));
+    }
+
+    #[test]
+    fn arp_sender_protocol_address_is_checked_like_an_ipv4_source() {
+        for host in [policy(), host_only()] {
+            assert!(host.permits(&arp([192, 168, 105, 2])));
+            assert!(host.permits(&arp([0; 4])));
+            for sender in [
+                [192, 168, 106, 2],
+                [192, 168, 105, 1],
+                [192, 168, 105, 0],
+                [192, 168, 105, 255],
+            ] {
+                assert!(!host.permits(&arp(sender)), "sender {sender:?}");
+            }
+            let mut malformed = arp([192, 168, 105, 2]);
+            malformed[18] = 5; // hlen
+            assert!(!host.permits(&malformed));
+            assert!(!host.permits(&arp([192, 168, 105, 2])[..20]));
+        }
+    }
+
+    #[test]
+    fn inbound_frames_need_only_the_family_not_a_guest_sender() {
+        let host = policy();
+        assert!(host.permits_inbound(&packet([192, 168, 105, 1])));
+        assert!(host.permits_inbound(&packet([192, 168, 106, 2])));
+        assert!(host.permits_inbound(&arp([192, 168, 106, 2])));
+        assert!(!host.permits_inbound(b"VFKT"));
+        let only6 = ipv6_only();
+        assert!(only6.permits_inbound(&ipv6_packet("2001:db8::2", "2001:db8::3", 17, &[0; 8])));
+        assert!(!only6.permits_inbound(&packet([192, 168, 105, 2])));
+        assert!(!only6.permits_inbound(&arp([192, 168, 105, 2])));
     }
 }

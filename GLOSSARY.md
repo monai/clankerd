@@ -49,8 +49,11 @@ The operating system and software running inside a machine.
 
 ### Networking
 
+**IP family**:
+IPv4 or IPv6. A network has one or both, and neither is preferred.
+
 **Virtual network**:
-A named network with a mode. Shared and host-only networks have a subnet; bridged networks have a bridge interface instead of a subnet. It can exist before any machine joins.
+A named network with a mode and one or both IP families. Shared and host-only networks have subnets for each family they have; bridged networks have a bridge interface instead of subnets. It can exist before any machine joins.
 _Avoid_: Group or domain as the name of the network object; subnet when referring to membership.
 
 **Virtual network mode**:

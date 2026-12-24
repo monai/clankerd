@@ -48,6 +48,8 @@ impl NetworkInterfaceHandle {
             mode: device.mode,
             bridge_interface: device.bridge_interface.clone(),
             machine_id: device.machine_id.clone(),
+            has_ipv4: device.has_ipv4,
+            has_ipv6: device.has_ipv6,
             ipv4: device.ipv4,
             ipv6: device.ipv6,
         })?;
@@ -90,30 +92,41 @@ fn routable_ipv6(response: &Response) -> Option<Subnet> {
         .find(|s| s.is_ipv6() && !s.is_link_local())
 }
 
-/// Persist the routable subnets a helper attach reported, under the
-/// network lock. The link-local subnet is never saved.
+/// Persist the subnets a helper attach reported, under the network
+/// lock. IPv6 includes its link-local subnet when the helper reports
+/// it; the link-local subnet is never sent back in an attach request.
 pub fn save_reported_subnets(
     state_dir: &Path,
     network_id: &str,
     response: &Response,
 ) -> std::io::Result<()> {
-    let ipv4 = response
+    let ipv4: Vec<crate::Subnet> = response
         .ipv4
         .iter()
         .copied()
-        .find(|s| s.is_ipv4())
+        .filter(|subnet| subnet.is_ipv4())
         .map(|subnet| match subnet.address {
-            IpAddr::V4(address) => crate::Ipv4Subnet {
-                address,
+            IpAddr::V4(address) => crate::Subnet {
+                address: IpAddr::V4(address),
                 prefix_len: subnet.prefix_len,
             },
             IpAddr::V6(_) => unreachable!("is_ipv4 checked"),
-        });
-    let ipv6 = routable_ipv6(response).map(|subnet| match subnet.address {
-        IpAddr::V6(address) => address,
-        IpAddr::V4(_) => unreachable!("is_ipv6 checked"),
-    });
-    if ipv4.is_none() && ipv6.is_none() {
+        })
+        .collect();
+    let ipv6: Vec<crate::Subnet> = response
+        .ipv6
+        .iter()
+        .copied()
+        .filter(|subnet| subnet.is_ipv6())
+        .map(|subnet| match subnet.address {
+            IpAddr::V6(address) => crate::Subnet {
+                address: IpAddr::V6(address),
+                prefix_len: subnet.prefix_len,
+            },
+            IpAddr::V4(_) => unreachable!("is_ipv6 checked"),
+        })
+        .collect();
+    if ipv4.is_empty() && ipv6.is_empty() {
         return Ok(());
     }
     let store = crate::store::Store::open(state_dir).map_err(std::io::Error::other)?;
@@ -124,6 +137,21 @@ pub fn save_reported_subnets(
         .map_err(std::io::Error::other)
 }
 
+/// The attach spec for one family part, or `None` when the family is
+/// absent or has no subnet known yet (the helper marks the family
+/// present and picks an automatic subnet on first start).
+fn family_spec(part: Option<&crate::FamilyPart>) -> Option<SubnetSpec> {
+    let part = part?;
+    let subnet = part.routable_subnet()?;
+    Some(SubnetSpec {
+        subnet: Subnet {
+            address: subnet.address,
+            prefix_len: subnet.prefix_len,
+        },
+        chosen: part.chosen,
+    })
+}
+
 impl NetworkAttachmentManager {
     pub(crate) fn prepare_device(&self, spec: &NetworkAttachmentSpec) -> Result<NetworkDeviceSpec> {
         let network = spec
@@ -131,13 +159,6 @@ impl NetworkAttachmentManager {
             .as_ref()
             .ok_or_else(|| Error::invalid_parameter("machine has no network to attach"))?;
         let mode = network.mode.network_attachment_mode();
-        if mode == clankerd_network_ipc::NetworkAttachmentMode::Shared
-            && network.ipv6_prefix.is_none()
-        {
-            return Err(Error::invalid_parameter(
-                "shared attachment requires its virtual network's persisted IPv6 prefix",
-            ));
-        }
         if mode == clankerd_network_ipc::NetworkAttachmentMode::Bridged {
             let interface = network.bridge_interface.as_deref().ok_or_else(|| {
                 Error::invalid_parameter(
@@ -154,21 +175,10 @@ impl NetworkAttachmentManager {
             mode,
             bridge_interface: network.bridge_interface.clone(),
             machine_id: spec.machine_id.clone(),
-            ipv4: network.subnet.as_ref().map(|subnet| SubnetSpec {
-                subnet: Subnet {
-                    address: IpAddr::V4(subnet.address),
-                    prefix_len: subnet.prefix_len,
-                },
-                chosen: network.subnet_chosen,
-            }),
-            ipv6: network.ipv6_prefix.map(|prefix| SubnetSpec {
-                subnet: Subnet {
-                    address: IpAddr::V6(prefix),
-                    prefix_len: 64,
-                },
-                // IPv6 prefixes are always allocated by the library.
-                chosen: false,
-            }),
+            has_ipv4: network.ipv4.is_some(),
+            has_ipv6: network.ipv6.is_some(),
+            ipv4: family_spec(network.ipv4.as_ref()),
+            ipv6: family_spec(network.ipv6.as_ref()),
             state_dir: spec.state_dir.clone(),
             mac: machine_mac(&spec.machine_id),
         })

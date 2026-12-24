@@ -149,7 +149,11 @@ impl MachineHandle {
             (&mut network_status, &self.inner.network_attachment_manager)
             && !manager.connected(&self.id)
         {
-            for family in [&mut network_status.ipv4, &mut network_status.ipv6] {
+            // Only present families are zeroed; an absent family stays null.
+            for family in [&mut network_status.ipv4, &mut network_status.ipv6]
+                .into_iter()
+                .flatten()
+            {
                 family.local_available = false;
                 family.default_route = false;
             }
@@ -958,11 +962,7 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
 }
 
 /// What the guest needs about the network: its attachment mode and
-/// which families it carries. The network is resolved from the stored
-/// network ID, so its mode and IPv6 prefix are authoritative. Until
-/// networks carry explicit family switches (ticket 13), an IPv6 prefix
-/// is the only sign of IPv6, so a prefix means both families and no
-/// prefix means IPv4 only.
+/// which families it carries, from the network's IPv4/IPv6 parts.
 fn guest_network_config(spec: &crate::network::NetworkAttachmentSpec) -> NetworkConfig {
     let network = spec
         .network
@@ -970,11 +970,11 @@ fn guest_network_config(spec: &crate::network::NetworkAttachmentSpec) -> Network
         .expect("attached machine has a network");
     NetworkConfig {
         mode: network.mode.network_attachment_mode(),
-        families: if network.ipv6_prefix.is_some() {
-            clankerd_proto::guest::NetworkFamilies::Both
-        } else {
-            clankerd_proto::guest::NetworkFamilies::Ipv4Only
-        },
+        families: clankerd_proto::guest::NetworkFamilies::from_parts(
+            network.ipv4.is_some(),
+            network.ipv6.is_some(),
+        )
+        .expect("virtual network has at least one family"),
     }
 }
 
@@ -990,44 +990,57 @@ fn kill_group(pid: u32) {
 mod tests {
     use super::*;
     use clankerd_proto::guest::NetworkFamilies;
-    use std::net::Ipv6Addr;
+
+    fn network(mode: crate::VirtualNetworkMode, ipv4: bool, ipv6: bool) -> crate::VirtualNetwork {
+        let part = || crate::FamilyPart {
+            subnets: Vec::new(),
+            chosen: false,
+        };
+        crate::VirtualNetwork {
+            id: "network".into(),
+            name: "lan".into(),
+            mode,
+            ipv4: ipv4.then(part),
+            ipv6: ipv6.then(part),
+            bridge_interface: (mode == crate::VirtualNetworkMode::Bridged).then(|| "en0".into()),
+            created: SystemTime::now(),
+        }
+    }
 
     #[test]
-    fn guest_network_config_uses_the_mode_and_ipv6_prefix_as_family_proxy() {
-        let mut spec = crate::network::NetworkAttachmentSpec {
-            machine_id: "machine".into(),
-            network: Some(crate::VirtualNetwork {
-                id: "network".into(),
-                name: "lan".into(),
-                mode: crate::VirtualNetworkMode::Bridged,
-                subnet: None,
-                subnet_chosen: false,
-                ipv6_prefix: None,
-                bridge_interface: Some("en0".into()),
-                created: SystemTime::now(),
-            }),
-            state_dir: Path::new("/tmp").into(),
-        };
-        assert_eq!(
-            guest_network_config(&spec),
-            NetworkConfig {
-                mode: crate::NetworkAttachmentMode::Bridged,
-                families: NetworkFamilies::Ipv4Only,
-            }
-        );
-        spec.network.as_mut().unwrap().mode = crate::VirtualNetworkMode::HostOnly;
-        spec.network.as_mut().unwrap().subnet = Some(crate::Ipv4Subnet {
-            address: std::net::Ipv4Addr::new(192, 168, 65, 0),
-            prefix_len: 24,
-        });
-        spec.network.as_mut().unwrap().ipv6_prefix =
-            Some(Ipv6Addr::from(u128::from(u64::MAX) << 64));
-        assert_eq!(
-            guest_network_config(&spec),
-            NetworkConfig {
-                mode: crate::NetworkAttachmentMode::HostOnly,
-                families: NetworkFamilies::Both,
-            }
-        );
+    fn guest_network_config_uses_the_network_family_parts() {
+        for (mode, ipv4, ipv6, families) in [
+            (
+                crate::VirtualNetworkMode::Bridged,
+                true,
+                false,
+                NetworkFamilies::Ipv4Only,
+            ),
+            (
+                crate::VirtualNetworkMode::Shared,
+                false,
+                true,
+                NetworkFamilies::Ipv6Only,
+            ),
+            (
+                crate::VirtualNetworkMode::HostOnly,
+                true,
+                true,
+                NetworkFamilies::Both,
+            ),
+        ] {
+            let spec = crate::network::NetworkAttachmentSpec {
+                machine_id: "machine".into(),
+                network: Some(network(mode, ipv4, ipv6)),
+                state_dir: Path::new("/tmp").into(),
+            };
+            assert_eq!(
+                guest_network_config(&spec),
+                NetworkConfig {
+                    mode: mode.network_attachment_mode(),
+                    families,
+                }
+            );
+        }
     }
 }

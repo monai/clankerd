@@ -27,6 +27,11 @@ fn network_cli_creates_assigns_inspects_and_removes_resources() {
     assert!(created.status.success(), "{}", text(&created.stderr));
     let network = v(&["network", "inspect", "team"]);
     let network: serde_json::Value = serde_json::from_slice(&network.stdout).unwrap();
+    assert_eq!(
+        network[0]["ipv4"],
+        serde_json::json!({"subnets": [{"address": "192.168.123.0", "prefix_len": 24}]})
+    );
+    assert!(network[0]["ipv6"].is_null(), "{network}");
     let id = network[0]["id"].as_str().unwrap();
     let short = &id[..12];
     let list = v(&["network", "ls"]);
@@ -106,7 +111,12 @@ fn independent_cli_processes_allocate_unique_network_subnets() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|network| network["subnet"]["address"].as_str().unwrap())
+        .map(|network| {
+            network["ipv4"]["subnets"][0]["address"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
         .collect();
     assert_eq!(addresses.len(), 8);
 }
@@ -371,14 +381,14 @@ fn unnamed_machines_create_and_share_one_default_network() {
     let id = one["host_config"]["virtual_network"].as_str().unwrap();
     assert!(!id.is_empty());
     assert!(one["host_config"].get("subnet").is_none());
-    assert!(one["host_config"].get("ipv6_prefix").is_none());
+    assert!(one["host_config"].get("ipv6").is_none());
     let networks: serde_json::Value =
         serde_json::from_slice(&v(&["network", "ls", "--output", "json"]).stdout).unwrap();
     assert_eq!(networks.as_array().unwrap().len(), 1);
     assert_eq!(networks[0]["name"], "default");
     assert_eq!(networks[0]["id"], id);
     assert_eq!(networks[0]["mode"], "shared");
-    assert!(networks[0]["ipv6_prefix"].is_string());
+    assert!(networks[0]["ipv6"]["subnets"][0]["address"].is_string());
     // Naming default explicitly also creates it; other missing names fail.
     assert!(
         v(&[
@@ -610,8 +620,8 @@ fn bridged_network_cli_validates_interface_and_joins_several_machines() {
     let network: serde_json::Value =
         serde_json::from_slice(&v(&["network", "inspect", "lan"]).stdout).unwrap();
     assert_eq!(network[0]["mode"], "bridged");
-    assert!(network[0]["subnet"].is_null());
-    assert!(network[0]["ipv6_prefix"].is_null());
+    assert_eq!(network[0]["ipv4"], serde_json::json!({"subnets": []}));
+    assert_eq!(network[0]["ipv6"], serde_json::json!({"subnets": []}));
     assert_eq!(network[0]["bridge_interface"], "en0");
     let lan_id = network[0]["id"].as_str().unwrap().to_owned();
     // Machines join by network only; there is no machine-level bridge flag.
@@ -644,4 +654,81 @@ fn bridged_network_cli_validates_interface_and_joins_several_machines() {
         assert!(v(&["rm", name]).status.success());
     }
     assert!(v(&["network", "rm", "lan"]).status.success());
+}
+
+#[test]
+fn network_cli_selects_families_with_switches_and_subnets() {
+    let dir = tempfile::tempdir().unwrap();
+    let guestd = guestd();
+    let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
+    let inspect_network = |name: &str| {
+        let output = v(&["network", "inspect", name]);
+        assert!(output.status.success(), "{name}: {}", text(&output.stderr));
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()[0].clone()
+    };
+    // --ipv4 alone: IPv4 only, with an automatic subnet known before start.
+    assert!(
+        v(&["network", "create", "--ipv4", "v4only"])
+            .status
+            .success()
+    );
+    let v4 = inspect_network("v4only");
+    assert_eq!(v4["ipv4"]["subnets"][0]["prefix_len"], 24);
+    assert!(v4["ipv6"].is_null());
+    // --ipv6 alone: IPv6 only.
+    assert!(
+        v(&[
+            "network",
+            "create",
+            "--mode",
+            "host-only",
+            "--ipv6",
+            "v6only"
+        ])
+        .status
+        .success()
+    );
+    let v6 = inspect_network("v6only");
+    assert!(v6["ipv4"].is_null());
+    assert_eq!(v6["ipv6"], serde_json::json!({"subnets": []}));
+    // A subnet alone selects its family; two in one family fail.
+    assert!(
+        v(&["network", "create", "--subnet", "fd42:1::/64", "v6subnet"])
+            .status
+            .success()
+    );
+    let v6subnet = inspect_network("v6subnet");
+    assert!(v6subnet["ipv4"].is_null());
+    assert_eq!(
+        v6subnet["ipv6"],
+        serde_json::json!({"subnets": [{"address": "fd42:1::", "prefix_len": 64}]})
+    );
+    assert!(
+        !v(&[
+            "network",
+            "create",
+            "--subnet",
+            "192.168.130.0/24",
+            "--subnet",
+            "192.168.131.0/24",
+            "dup"
+        ])
+        .status
+        .success()
+    );
+    // Naming neither family gives both, and the table shows one
+    // column per family.
+    assert!(v(&["network", "create", "dual"]).status.success());
+    let dual = inspect_network("dual");
+    assert!(dual["ipv4"].is_object() && dual["ipv6"].is_object());
+    let table = text(&v(&["network", "ls"]).stdout);
+    let header = table.lines().next().unwrap();
+    assert!(
+        header.contains("IPV4") && header.contains("IPV6"),
+        "{header}"
+    );
+    let v4_row = table.lines().find(|line| line.contains("v4only")).unwrap();
+    assert!(v4_row.ends_with('-'), "{v4_row}");
+    let v6_row = table.lines().find(|line| line.contains("v6only")).unwrap();
+    assert!(v6_row.contains("automatic"), "{v6_row}");
 }

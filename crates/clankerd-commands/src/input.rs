@@ -72,3 +72,9 @@ pub(crate) fn guest_socket_paths<'de, D: Deserializer<'de>>(
 ) -> Result<Vec<PathBuf>, D::Error> {
     parse_list(input, parse::guest_socket_path)
 }
+
+pub(crate) fn subnets<'de, D: Deserializer<'de>>(
+    input: D,
+) -> Result<Vec<libclankerd::Subnet>, D::Error> {
+    parse_list(input, |text| text.parse())
+}

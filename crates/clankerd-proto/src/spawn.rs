@@ -101,6 +101,10 @@ pub struct NetworkDeviceSpec {
     pub mode: clankerd_network_ipc::NetworkAttachmentMode,
     pub bridge_interface: Option<String>,
     pub machine_id: String,
+    /// Which families the network has, whether or not a subnet is
+    /// known yet. `ipv4`/`ipv6` carry a subnet only when one is known.
+    pub has_ipv4: bool,
+    pub has_ipv6: bool,
     pub ipv4: Option<clankerd_network_ipc::SubnetSpec>,
     pub ipv6: Option<clankerd_network_ipc::SubnetSpec>,
     pub state_dir: PathBuf,
