@@ -469,9 +469,8 @@ impl Engine {
     pub fn list(&self, all: bool) -> Result<Vec<MachineSummary>> {
         let mut out = Vec::new();
         for id in self.inner.store.ids()? {
-            if let Ok(summary) = MachineHandle::new(self.inner.clone(), id).summary()
-                && (all || summary.state.status == crate::MachineStatus::Running)
-            {
+            let summary = MachineHandle::new(self.inner.clone(), id).summary()?;
+            if all || summary.state.status == crate::MachineStatus::Running {
                 out.push(summary);
             }
         }

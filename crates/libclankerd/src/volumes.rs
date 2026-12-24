@@ -221,9 +221,8 @@ pub(crate) fn users_of(
         if Some(id.as_str()) == except {
             continue;
         }
-        if let Ok((record, _)) = inner.store.load(&id)
-            && crate::mount::stored_volume_names(&record.host_config.mounts)
-                .any(|name| name == volume)
+        let (record, _) = inner.store.load(&id)?;
+        if crate::mount::stored_volume_names(&record.host_config.mounts).any(|name| name == volume)
         {
             names.push(record.name);
         }

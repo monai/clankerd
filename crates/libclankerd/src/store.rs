@@ -197,11 +197,12 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path, id: &str) -> Result<T> {
     match fs::read(path) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| Error::system(format!("{}: data conversion failed: {e}", path.display()))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             Err(Error::not_found(format!("no such machine: {id}")))
         }
-        Err(e) => Err(e.into()),
+        Err(e) => Err(Error::system(format!("{}: {e}", path.display()))),
     }
 }
 
