@@ -36,8 +36,10 @@ pub fn clear() -> io::Result<()> {
 
 pub fn run() -> io::Result<()> {
     let env: HashMap<String, String> = std::env::vars().collect();
+    // dhcpcd is only started for the guest's single interface, so
+    // whatever interface it reports is the one to record DNS for.
     let interface = env.get("interface").map(String::as_str).unwrap_or("");
-    if interface != "eth0" {
+    if interface.is_empty() {
         return Ok(());
     }
     let reason = env.get("reason").map(String::as_str).unwrap_or("");

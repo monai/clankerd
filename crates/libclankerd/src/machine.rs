@@ -278,12 +278,12 @@ impl MachineHandle {
                 env: record.config.env.clone(),
                 working_dir: record.config.working_dir.clone(),
                 user: record.config.user.clone(),
+                hostname: crate::short_generated_id(&self.id).to_owned(),
                 clock: Some(Clock::now()),
                 mounts: plan.guest,
-                network: network_device.as_ref().map(|_| NetworkConfig {
-                    interface: "eth0".into(),
-                    hostname: crate::short_generated_id(&self.id).to_owned(),
-                }),
+                network: network_device
+                    .as_ref()
+                    .map(|_| guest_network_config(&record.host_config)),
                 tty: record.config.tty,
                 open_stdin: record.config.open_stdin,
             },
@@ -959,10 +959,54 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
     record_exit(inner, id, code, state.pid);
 }
 
+/// What the guest needs about the network: its attachment mode and
+/// which families it carries. Until networks carry explicit family
+/// switches (ticket 13), an IPv6 prefix is the only sign of IPv6 and
+/// every attached machine has an IPv4 subnet, so a prefix means both
+/// families and no prefix means IPv4 only.
+fn guest_network_config<Mounts>(host: &crate::config::HostConfiguration<Mounts>) -> NetworkConfig {
+    NetworkConfig {
+        mode: host.network_attachment_mode,
+        families: if host.ipv6_prefix.is_some() {
+            clankerd_proto::guest::NetworkFamilies::Both
+        } else {
+            clankerd_proto::guest::NetworkFamilies::Ipv4Only
+        },
+    }
+}
+
 /// Forcefully ends the VMM helper and everything in its process group.
 fn kill_group(pid: u32) {
     unsafe {
         libc::kill(-(pid as i32), libc::SIGKILL);
         libc::kill(pid as i32, libc::SIGKILL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clankerd_proto::guest::NetworkFamilies;
+    use std::net::Ipv6Addr;
+
+    #[test]
+    fn guest_network_config_uses_the_mode_and_ipv6_prefix_as_family_proxy() {
+        let mut host = HostConfig::default();
+        assert_eq!(
+            guest_network_config(&host),
+            NetworkConfig {
+                mode: crate::NetworkAttachmentMode::Shared,
+                families: NetworkFamilies::Ipv4Only,
+            }
+        );
+        host.network_attachment_mode = crate::NetworkAttachmentMode::HostOnly;
+        host.ipv6_prefix = Some(Ipv6Addr::from(u128::from(u64::MAX) << 64));
+        assert_eq!(
+            guest_network_config(&host),
+            NetworkConfig {
+                mode: crate::NetworkAttachmentMode::HostOnly,
+                families: NetworkFamilies::Both,
+            }
+        );
     }
 }

@@ -206,8 +206,11 @@ flowchart TB
 
 1. **Create:** the library pulls and caches the image, prepares a machine root
    disk and saves the configuration.
-2. **Start:** the VM helper boots Linux. Guestd prepares mounts and networking,
-   then starts the image's `ENTRYPOINT`/`CMD`. The guest management environment is
+2. **Start:** the VM helper boots Linux. Guestd prepares mounts, brings the
+   network interface up and starts the DHCP client in the background, then
+   starts the image's `ENTRYPOINT`/`CMD`. The workload starts once its
+   interface exists; addresses may arrive later, so a slow or dead network
+   does not delay or fail the start. The guest management environment is
    separate from the workload filesystem, so images need no clankerd tools.
 3. **Use:** the CLI sends commands to guestd through a host Unix socket and
    vsock, a host-to-guest channel. `clankerd-proto` defines the shared messages

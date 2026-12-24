@@ -49,6 +49,10 @@ pub fn init(workload: &Workload) -> Result<(), String> {
         Ok(_) => {}
         Err(e) => eprintln!("clankerd-guestd: delegating cgroup controllers: {e}"),
     }
+    // The hostname belongs to the machine, not to its network: set it
+    // whether or not `network` is present (a machine without a network
+    // still gets one).
+    set_hostname(&workload.hostname);
     crate::network::prepare();
     if let Some(net) = &workload.network
         && let Err(e) = crate::network::setup(net)
@@ -69,6 +73,25 @@ pub fn init(workload: &Workload) -> Result<(), String> {
     crate::workload_environment::start()?;
     crate::power::start_reaper();
     Ok(())
+}
+
+/// Sets the guest hostname. A failure is reported, not fatal, as before:
+/// the workload runs under the kernel's default name rather than not at all.
+/// An empty name (no host supplied one) leaves the hostname untouched.
+fn set_hostname(name: &str) {
+    if name.is_empty() {
+        return;
+    }
+    let Ok(hostname) = CString::new(name) else {
+        eprintln!("clankerd-guestd: setting hostname: name contains a NUL byte");
+        return;
+    };
+    if unsafe { libc::sethostname(hostname.as_ptr(), name.len()) } < 0 {
+        eprintln!(
+            "clankerd-guestd: setting hostname: {}",
+            std::io::Error::last_os_error()
+        );
+    }
 }
 
 /// Writes the `/.clankerdenv` marker under `root`.

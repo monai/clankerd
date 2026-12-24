@@ -609,7 +609,7 @@ fn serve(
         }
         clankerd_proto::guest::METHOD_NETWORK_STATUS => {
             let status = if ROOT_DISK_BOOTED.load(std::sync::atomic::Ordering::Relaxed) {
-                network::status("eth0")
+                network::status()
             } else {
                 clankerd_proto::guest::NetworkStatus::default()
             };
