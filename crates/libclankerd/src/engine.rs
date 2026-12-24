@@ -191,8 +191,6 @@ impl Inner {
         Ok(NetworkAttachmentSpec {
             machine_id: id.to_owned(),
             network,
-            network_attachment_mode: record.host_config.network_attachment_mode,
-            bridge_interface: record.host_config.bridge_interface,
             machine_dir: self.store.machine_dir(id),
         })
     }
@@ -317,7 +315,6 @@ impl Engine {
         }
         validate_stop_signal(&config.stop_signal)?;
         validate_socket_bindings(&host_config.socket_bindings)?;
-        crate::config::validate_bridge_config(&host_config)?;
         crate::network::validate_host_config(&host_config)?;
         crate::mount::validate(&host_config.mounts)?;
         if let Some(name) = name {

@@ -117,7 +117,6 @@ pub enum MachineCommand {
         machines: Vec<String>,
     },
     /// Update stopped machines. Omitted settings keep their saved values.
-    /// Choosing a virtual network replaces the saved bridge interface and vice versa.
     Update(UpdateArgs),
     /// Replace a stopped machine's root disk from an OCI image. Keep volumes and overrides.
     Reimage {
@@ -188,6 +187,10 @@ pub enum VirtualNetworkCommand {
             deserialize_with = "crate::input::from_str"
         )]
         mode: libclankerd::VirtualNetworkMode,
+        /// Physical host interface for a bridged network.
+        #[arg(long)]
+        #[serde(default)]
+        bridge_interface: Option<String>,
         /// Allocate an unused /24 if omitted.
         #[arg(long)]
         #[serde(default, deserialize_with = "crate::input::from_str_option")]
@@ -317,17 +320,9 @@ pub struct CreateArgs {
 #[derive(Args, Default, Clone, PartialEq, Deserialize)]
 pub struct HostArgs {
     /// Virtual network name, full ID, unique ID prefix, or "none" for no network.
-    #[arg(
-        id = "network",
-        long = "network",
-        value_name = "NETWORK",
-        conflicts_with = "bridge_interface"
-    )]
+    #[arg(id = "network", long = "network", value_name = "NETWORK")]
     #[serde(rename = "network")]
     pub virtual_network_reference: Option<String>,
-    /// Physical host interface for a bridged attachment.
-    #[arg(long)]
-    pub bridge_interface: Option<String>,
     #[arg(long, value_parser = clap::value_parser!(u32),
         help = format!("{CPU_HELP}. Defaults to {DEFAULT_CPUS}"))]
     pub cpus: Option<u32>,
@@ -497,12 +492,6 @@ fn validate_command(command: &Command, output: results::Output) -> Result<(), cl
         MachineCommand::Update(a) => &a.host,
         _ => return Ok(()),
     };
-    if host.virtual_network_reference.is_some() && host.bridge_interface.is_some() {
-        return Err(clap::Error::raw(
-            ErrorKind::ArgumentConflict,
-            "--network cannot be used with --bridge-interface",
-        ));
-    }
     if host.cpus == Some(0) {
         return Err(clap::Error::raw(
             ErrorKind::ValueValidation,
@@ -770,7 +759,7 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
             let arg = match arg.get_id().as_str() {
                 "network" if create => append_help(
                     arg,
-                    "Defaults to the shared network unless a bridge interface is set; use none for a machine with no network",
+                    "Defaults to the shared network; use none for a machine with no network",
                 ),
                 "pull" if create => append_help(
                     arg,
@@ -1172,7 +1161,6 @@ fn effective_default(
         && matches!(
             field,
             "network"
-                | "bridge_interface"
                 | "cpus"
                 | "memory"
                 | "pull"
@@ -1189,7 +1177,7 @@ fn effective_default(
         match field {
             "pull" => return json!({"source":"library", "value":host.pull_policy.to_string()}),
             "network" => {
-                return json!({"source":"library", "value":"default", "unless_explicit":"bridge_interface"});
+                return json!({"source":"library", "value":"default"});
             }
             "name" => return json!({"source":"generated_name"}),
             "cpus" => return json!({"source":"backend_default", "value":DEFAULT_CPUS}),

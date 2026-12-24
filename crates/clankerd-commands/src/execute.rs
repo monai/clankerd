@@ -118,26 +118,13 @@ impl HostArgs {
     // An update that names no network leaves the saved one alone.
     fn apply(&self, host: &mut HostConfig) -> Result<(), Error> {
         if let Some(reference) = &self.virtual_network_reference {
-            if reference == "none" {
-                // No network at all: drop any physical attachment too, so
-                // the saved record cannot still look bridged. Omitting
-                // --network leaves host untouched, unlike this explicit
-                // choice, which assigns NetworkSelection::None.
-                host.network = libclankerd::NetworkSelection::None;
-                host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Shared;
-                host.bridge_interface = None;
+            // Omitting --network leaves host untouched, unlike this explicit
+            // choice, which assigns NetworkSelection::None for `none`.
+            host.network = if reference == "none" {
+                libclankerd::NetworkSelection::None
             } else {
-                host.network = libclankerd::NetworkSelection::Reference(reference.clone());
-                // Joining a network replaces any physical attachment; assign
-                // then sets the mode from the network itself.
-                host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Shared;
-                host.bridge_interface = None;
-            }
-        }
-        if let Some(interface) = &self.bridge_interface {
-            host.network = libclankerd::NetworkSelection::None;
-            host.network_attachment_mode = libclankerd::NetworkAttachmentMode::Bridged;
-            host.bridge_interface = Some(interface.clone());
+                libclankerd::NetworkSelection::Reference(reference.clone())
+            };
         }
         if let Some(value) = self.cpus {
             host.cpus = Some(value);
@@ -281,9 +268,14 @@ fn virtual_network(engine: &Engine, cmd: VirtualNetworkCommand) -> Result<Comman
                 .map(Into::into)
                 .collect(),
         )),
-        VirtualNetworkCommand::Create { name, mode, subnet } => Ok(batch(&[name], |name| {
+        VirtualNetworkCommand::Create {
+            name,
+            mode,
+            bridge_interface,
+            subnet,
+        } => Ok(batch(&[name], |name| {
             engine
-                .create_virtual_network(name, mode, subnet.clone())
+                .create_virtual_network(name, mode, subnet.clone(), bridge_interface.clone())
                 .map(|virtual_network| virtual_network.id)
         })),
         VirtualNetworkCommand::Inspect { references } => Ok(inspect(

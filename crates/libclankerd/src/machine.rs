@@ -127,10 +127,8 @@ impl MachineHandle {
         let (record, state) = self.inner.store.load(&self.id)?;
         // A machine with no network has no status to report, so do not
         // contact the guest for one; the helper-lost branch below is
-        // skipped for the same reason. Bridged machines count as attached
-        // even though they join no virtual network.
-        let attached = record.host_config.network_id.is_some()
-            || record.host_config.network_attachment_mode == crate::NetworkAttachmentMode::Bridged;
+        // skipped for the same reason.
+        let attached = record.host_config.network_id.is_some();
         let mut network_status: Option<clankerd_proto::guest::NetworkStatus> = if state.status
             == MachineStatus::Running
             && attached
@@ -262,13 +260,8 @@ impl MachineHandle {
         let attachment = match &self.inner.network_attachment_manager {
             Some(manager) => {
                 let attachment_spec = self.inner.network_attachment_spec(&self.id)?;
-                // No virtual network and no bridge: no interface, and no
-                // helper call. A bridged machine still attaches through
-                // its physical interface despite joining no network.
-                if attachment_spec.network.is_none()
-                    && attachment_spec.network_attachment_mode
-                        != crate::NetworkAttachmentMode::Bridged
-                {
+                // No network: no interface, and no helper call.
+                if attachment_spec.network.is_none() {
                     None
                 } else {
                     let device = manager
@@ -406,7 +399,6 @@ impl MachineHandle {
     /// applied on failure.
     pub fn update(&self, config: &MachineConfig, mut host_config: HostConfig) -> Result<()> {
         crate::tunnel::validate_socket_bindings(&host_config.socket_bindings)?;
-        crate::config::validate_bridge_config(&host_config)?;
         crate::network::validate_host_config(&host_config)?;
         crate::mount::validate(&host_config.mounts)?;
         let networks = crate::networks::VirtualNetworkStore::lock(&self.inner.store)?;
@@ -984,25 +976,19 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
 }
 
 /// What the guest needs about the network: its attachment mode and
-/// which families it carries. The spec's network is resolved from the
-/// stored network ID, so its mode and IPv6 prefix are authoritative;
-/// a bridged machine has no network and uses its stored mode. Until
+/// which families it carries. The network is resolved from the stored
+/// network ID, so its mode and IPv6 prefix are authoritative. Until
 /// networks carry explicit family switches (ticket 13), an IPv6 prefix
-/// is the only sign of IPv6 and every attached machine has an IPv4
-/// subnet, so a prefix means both families and no prefix means IPv4 only.
+/// is the only sign of IPv6, so a prefix means both families and no
+/// prefix means IPv4 only.
 fn guest_network_config(spec: &crate::network::NetworkAttachmentSpec) -> NetworkConfig {
+    let network = spec
+        .network
+        .as_ref()
+        .expect("attached machine has a network");
     NetworkConfig {
-        mode: spec
-            .network
-            .as_ref()
-            .map(|network| network.mode.network_attachment_mode())
-            .unwrap_or(spec.network_attachment_mode),
-        families: if spec
-            .network
-            .as_ref()
-            .and_then(|network| network.ipv6_prefix)
-            .is_some()
-        {
+        mode: network.mode.network_attachment_mode(),
+        families: if network.ipv6_prefix.is_some() {
             clankerd_proto::guest::NetworkFamilies::Both
         } else {
             clankerd_proto::guest::NetworkFamilies::Ipv4Only
@@ -1028,31 +1014,31 @@ mod tests {
     fn guest_network_config_uses_the_mode_and_ipv6_prefix_as_family_proxy() {
         let mut spec = crate::network::NetworkAttachmentSpec {
             machine_id: "machine".into(),
-            network: None,
-            network_attachment_mode: crate::NetworkAttachmentMode::Shared,
-            bridge_interface: None,
+            network: Some(crate::VirtualNetwork {
+                id: "network".into(),
+                name: "lan".into(),
+                mode: crate::VirtualNetworkMode::Bridged,
+                subnet: None,
+                ipv6_prefix: None,
+                bridge_interface: Some("en0".into()),
+                created: SystemTime::now(),
+            }),
             machine_dir: Path::new("/tmp/machine").into(),
         };
         assert_eq!(
             guest_network_config(&spec),
             NetworkConfig {
-                mode: crate::NetworkAttachmentMode::Shared,
+                mode: crate::NetworkAttachmentMode::Bridged,
                 families: NetworkFamilies::Ipv4Only,
             }
         );
-        // A resolved network's mode and IPv6 prefix win over the stored mode.
-        spec.network = Some(crate::VirtualNetwork {
-            id: "network".into(),
-            name: "default".into(),
-            mode: crate::VirtualNetworkMode::HostOnly,
-            subnet: crate::Ipv4Subnet {
-                address: std::net::Ipv4Addr::new(192, 168, 65, 0),
-                prefix_len: 24,
-            },
-            ipv6_prefix: Some(Ipv6Addr::from(u128::from(u64::MAX) << 64)),
-            created: SystemTime::now(),
+        spec.network.as_mut().unwrap().mode = crate::VirtualNetworkMode::HostOnly;
+        spec.network.as_mut().unwrap().subnet = Some(crate::Ipv4Subnet {
+            address: std::net::Ipv4Addr::new(192, 168, 65, 0),
+            prefix_len: 24,
         });
-        spec.network_attachment_mode = crate::NetworkAttachmentMode::Shared;
+        spec.network.as_mut().unwrap().ipv6_prefix =
+            Some(Ipv6Addr::from(u128::from(u64::MAX) << 64));
         assert_eq!(
             guest_network_config(&spec),
             NetworkConfig {

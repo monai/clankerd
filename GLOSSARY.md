@@ -50,14 +50,11 @@ The operating system and software running inside a machine.
 ### Networking
 
 **Virtual network**:
-A named network with a mode and subnet. It can exist before any machine joins.
+A named network with a mode. Shared and host-only networks have a subnet; bridged networks have a bridge interface instead of a subnet. It can exist before any machine joins.
 _Avoid_: Group or domain as the name of the network object; subnet when referring to membership.
 
 **Virtual network mode**:
-The mode of a virtual network. It is either shared or host-only.
-
-**Network attachment mode**:
-The mode of a machine's network connection. It is shared or host-only when the machine joins a virtual network, and bridged when it connects through a selected physical host interface.
+The mode of a virtual network. It is shared, host-only, or bridged.
 
 **Network membership**:
 The relationship between a machine and the virtual network it joins. A machine has at most one network; it may have none.
@@ -81,8 +78,8 @@ _Avoid_: Shared as a synonym for unrestricted communication between virtual netw
 A virtual network that provides connectivity with the host without supplying built-in Internet access.
 _Avoid_: Offline, which suggests that host connectivity is also absent.
 
-**Bridged attachment**:
-A machine's connection to the physical LAN through an explicitly selected host interface, subject to that LAN's connectivity policy.
+**Bridged network**:
+A virtual network that connects its machines to the physical LAN through an explicitly selected host interface, subject to that LAN's connectivity policy.
 _Avoid_: Shared network when referring to a physical LAN attachment.
 
 **Gateway**:

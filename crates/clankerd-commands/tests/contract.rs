@@ -117,3 +117,37 @@ fn stop_uses_the_timeout_after_the_machine_name() {
     assert_eq!(time, 5, "{argv:?}");
     assert_eq!(machines, ["demo"], "{argv:?}");
 }
+
+#[test]
+fn network_create_accepts_bridged_mode_with_a_bridge_interface() {
+    let command = parse_command(
+        "network",
+        "create",
+        &json!({"name": "lan", "mode": "bridged", "bridge_interface": "en0"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    )
+    .unwrap();
+    let Command::Network(clankerd_commands::VirtualNetworkCommand::Create {
+        name,
+        mode,
+        bridge_interface,
+        subnet,
+    }) = command
+    else {
+        panic!("expected network create");
+    };
+    assert_eq!(name, "lan");
+    assert_eq!(mode, libclankerd::VirtualNetworkMode::Bridged);
+    assert_eq!(bridge_interface.as_deref(), Some("en0"));
+    assert_eq!(subnet, None);
+    // Machines no longer take a bridge interface.
+    assert!(
+        parse_machine(
+            "create",
+            &json!({"image": "example", "bridge_interface": "en0"})
+        )
+        .is_err()
+    );
+}

@@ -124,8 +124,9 @@ Linux ownership and permissions in host extended attributes.
 Machines join the `default` network when no `--network` is given; Clankerd
 creates it, shared with both IP families, on first use. Networks are stored
 by ID, and a machine's record holds its network's ID. Choose `host-only`
-for host and peer access without built-in Internet access. Use
-`--bridge-interface en0` to join the physical LAN. Use `--network none` for a
+for host and peer access without built-in Internet access. Create a
+`bridged` network with `--bridge-interface en0` to join the physical LAN.
+Use `--network none` for a
 machine with no network interface; it still runs, and exec, logs, stop,
 mounts and sockets work on it.
 

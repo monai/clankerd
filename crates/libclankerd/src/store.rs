@@ -11,12 +11,12 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
+use crate::PullPolicy;
 use crate::config::{HostConfig, MachineConfig, NetworkSelection};
 use crate::error::{Error, Result};
 use crate::image_config::ImageConfig;
 use crate::mount::StoredMount;
 use crate::state::MachineState;
-use crate::{NetworkAttachmentMode, PullPolicy};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MachineRecord {
@@ -41,9 +41,9 @@ pub struct MachineRecord {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct StoredHostConfig {
+    /// The machine's one network field: a virtual network's ID, or null
+    /// when it has no network.
     pub(crate) network_id: Option<String>,
-    pub(crate) network_attachment_mode: NetworkAttachmentMode,
-    pub(crate) bridge_interface: Option<String>,
     pub(crate) cpus: Option<u32>,
     pub(crate) memory: Option<u64>,
     pub(crate) mounts: Vec<StoredMount>,
@@ -55,8 +55,6 @@ impl StoredHostConfig {
     pub(crate) fn replace(&mut self, config: HostConfig) {
         let HostConfig {
             network,
-            network_attachment_mode,
-            bridge_interface,
             cpus,
             memory,
             mounts,
@@ -68,8 +66,6 @@ impl StoredHostConfig {
                 NetworkSelection::Reference(id) => Some(id),
                 NetworkSelection::Default | NetworkSelection::None => None,
             },
-            network_attachment_mode,
-            bridge_interface,
             cpus,
             memory,
             mounts: StoredMount::reconcile(mounts, &self.mounts),
@@ -84,8 +80,6 @@ impl StoredHostConfig {
                 Some(id) => NetworkSelection::Reference(id),
                 None => NetworkSelection::None,
             },
-            network_attachment_mode: self.network_attachment_mode,
-            bridge_interface: self.bridge_interface,
             cpus: self.cpus,
             memory: self.memory,
             mounts: self

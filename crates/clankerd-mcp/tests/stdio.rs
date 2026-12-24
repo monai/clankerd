@@ -167,7 +167,11 @@ fn lists_canonical_tools_and_returns_structured_results() {
         if tool["name"] == "network_create" {
             assert_eq!(
                 schema["properties"]["mode"]["enum"],
-                json!(["shared", "host-only"])
+                json!(["shared", "host-only", "bridged"])
+            );
+            assert_eq!(
+                schema["properties"]["bridge_interface"]["type"],
+                json!("string")
             );
         }
         if tool["name"] == "machine_inspect" {

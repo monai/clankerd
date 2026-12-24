@@ -85,14 +85,6 @@ fn invalid_invocations_are_rejected_before_execution() {
     for args in [
         vec!["machine", "ls", "--state-dir", "/tmp/invalid"],
         vec!["create", "--name", "one", "--name", "two", "img"],
-        vec![
-            "create",
-            "--network",
-            "team",
-            "--bridge-interface",
-            "en0",
-            "img",
-        ],
         vec!["kill", "--signal", "TERM", "missing"],
         vec!["rm", "-v", "missing"],
         vec!["run", "--output", "json", "img", "true"],
@@ -264,13 +256,32 @@ fn exported_contract_is_deterministic_and_describes_public_resources() {
     }
     let run = commands.iter().find(|c| c["name"] == "run").unwrap();
     let arguments = &run["arguments"];
-    assert_eq!(
-        find(arguments, "network")["conflicts"],
-        serde_json::json!(["bridge_interface"])
+    // Bridged is a network mode now, not a machine option.
+    assert!(
+        arguments
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|arg| arg["name"] != "bridge_interface")
     );
     assert_eq!(
-        find(arguments, "bridge_interface")["conflicts"],
-        serde_json::json!(["network"])
+        find(arguments, "network")["conflicts"],
+        serde_json::json!([])
+    );
+    let network = commands.iter().find(|c| c["name"] == "network").unwrap();
+    let create = network["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "create")
+        .unwrap();
+    assert_eq!(
+        find(&create["arguments"], "mode")["values"],
+        serde_json::json!(["shared", "host-only", "bridged"])
+    );
+    assert_eq!(
+        find(&create["arguments"], "bridge_interface")["long"],
+        "bridge-interface"
     );
     assert_eq!(
         find(arguments, "output")["condition"]["requires"]["detach"],
@@ -585,11 +596,24 @@ fn lists_use_shared_tables_and_typed_json_for_every_resource() {
 }
 
 #[test]
-fn stopped_attachment_switching_clears_the_previous_alternative() {
+fn stopped_membership_switching_to_a_bridged_network() {
     let dir = tempfile::tempdir().unwrap();
     let guestd = guestd();
     let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
     assert!(v(&["network", "create", "team"]).status.success());
+    assert!(
+        v(&[
+            "network",
+            "create",
+            "--mode",
+            "bridged",
+            "--bridge-interface",
+            "en0",
+            "lan"
+        ])
+        .status
+        .success()
+    );
     assert!(
         v(&[
             "create",
@@ -603,16 +627,19 @@ fn stopped_attachment_switching_clears_the_previous_alternative() {
         .status
         .success()
     );
-    assert!(
-        v(&["update", "--bridge-interface", "en0", "saved"])
-            .status
-            .success()
-    );
+    assert!(v(&["update", "--network", "lan", "saved"]).status.success());
     let out = v(&["inspect", "saved"]);
     let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(info[0]["host_config"]["virtual_network"].is_null());
+    let lan = v(&["network", "inspect", "lan"]);
+    let lan_id = serde_json::from_slice::<serde_json::Value>(&lan.stdout).unwrap()[0]["id"].clone();
+    assert_eq!(info[0]["host_config"]["virtual_network"], lan_id);
     assert!(info[0]["host_config"].get("ipv6_prefix").is_none());
-    assert_eq!(info[0]["host_config"]["network_attachment_mode"], "bridged");
+    assert!(
+        info[0]["host_config"]
+            .get("network_attachment_mode")
+            .is_none()
+    );
+    assert!(info[0]["host_config"].get("bridge_interface").is_none());
     assert!(v(&["network", "rm", "team"]).status.success());
 }
 

@@ -51,12 +51,15 @@ fn network_cli_creates_assigns_inspects_and_removes_resources() {
     assert!(created.status.success(), "{}", text(&created.stderr));
     let output = v(&["inspect", "member"]);
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    // Inspection holds the network's ID, not its name.
+    // Inspection holds the network's ID, not its name, and no copy of
+    // the network's mode or addresses.
     assert_eq!(info[0]["host_config"]["virtual_network"], id);
-    assert_eq!(
-        info[0]["host_config"]["network_attachment_mode"],
-        "host-only"
+    assert!(
+        info[0]["host_config"]
+            .get("network_attachment_mode")
+            .is_none()
     );
+    assert!(info[0]["host_config"].get("bridge_interface").is_none());
     assert!(!v(&["network", "rm", short]).status.success());
     assert!(v(&["network", "inspect", "team"]).status.success());
     assert!(v(&["network", "ls", "--output", "json"]).status.success());
@@ -157,16 +160,9 @@ fn update_network_preserves_workload_resources_and_created_state() {
         after["host_config"]["virtual_network"],
         network_id(dir.path(), &guestd, "second")
     );
-    assert_eq!(after["host_config"]["network_attachment_mode"], "host-only");
     assert!(after["host_config"].get("subnet").is_none());
     assert!(after["host_config"].get("ipv6_prefix").is_none());
-    for field in [
-        "virtual_network",
-        "network_attachment_mode",
-        "bridge_interface",
-    ] {
-        after["host_config"][field] = before["host_config"][field].clone();
-    }
+    after["host_config"]["virtual_network"] = before["host_config"]["virtual_network"].clone();
     assert_eq!(after["host_config"], before["host_config"]);
     assert!(v(&["network", "rm", "first"]).status.success());
     assert!(!v(&["network", "rm", "second"]).status.success());
@@ -207,7 +203,7 @@ fn update_network_requires_stopped_membership_and_persists_across_starts() {
         inspect(dir.path(), &guestd, "member")["host_config"],
         before["host_config"]
     );
-    for (name, mode) in [("second", "host-only"), ("first", "shared")] {
+    for name in ["second", "first"] {
         assert!(v(&["stop", "member"]).status.success());
         let changed = v(&["update", "--network", name, "member"]);
         assert!(changed.status.success(), "{}", text(&changed.stderr));
@@ -216,7 +212,6 @@ fn update_network_requires_stopped_membership_and_persists_across_starts() {
             assigned["virtual_network"],
             network_id(dir.path(), &guestd, name)
         );
-        assert_eq!(assigned["network_attachment_mode"], mode);
         for _ in 0..2 {
             let started = v(&["start", "member"]);
             assert!(started.status.success(), "{}", text(&started.stderr));
@@ -246,14 +241,6 @@ fn update_network_rejects_invalid_requests_without_changing_saved_configuration(
         vec!["update", "--network", "missing", "member"],
         vec!["update", "member"],
         vec!["update", "--network", "missing"],
-        vec![
-            "update",
-            "--network",
-            "missing",
-            "--network-mode",
-            "bridged",
-            "member",
-        ],
     ] {
         let rejected = v(&args);
         let expected = if args == ["update", "--network", "missing", "member"] {
@@ -279,7 +266,7 @@ fn update_network_rejects_invalid_requests_without_changing_saved_configuration(
 }
 
 #[test]
-fn update_network_clears_the_previous_physical_attachment() {
+fn update_network_replaces_bridged_membership() {
     let dir = tempfile::tempdir().unwrap();
     let guestd = guestd();
     let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
@@ -290,11 +277,24 @@ fn update_network_clears_the_previous_physical_attachment() {
     );
     assert!(
         v(&[
+            "network",
+            "create",
+            "--mode",
+            "bridged",
+            "--bridge-interface",
+            "en0",
+            "lan"
+        ])
+        .status
+        .success()
+    );
+    assert!(
+        v(&[
             "create",
             "--name",
             "member",
-            "--bridge-interface",
-            "en0",
+            "--network",
+            "lan",
             "img",
             "true"
         ])
@@ -308,8 +308,8 @@ fn update_network_clears_the_previous_physical_attachment() {
         after["host_config"]["virtual_network"],
         network_id(dir.path(), &guestd, "target")
     );
-    assert_eq!(after["host_config"]["network_attachment_mode"], "host-only");
-    assert!(after["host_config"]["bridge_interface"].is_null());
+    assert!(after["host_config"].get("bridge_interface").is_none());
+    assert!(v(&["network", "rm", "lan"]).status.success());
 }
 
 #[test]
@@ -370,7 +370,6 @@ fn unnamed_machines_create_and_share_one_default_network() {
     );
     let id = one["host_config"]["virtual_network"].as_str().unwrap();
     assert!(!id.is_empty());
-    assert_eq!(one["host_config"]["network_attachment_mode"], "shared");
     assert!(one["host_config"].get("subnet").is_none());
     assert!(one["host_config"].get("ipv6_prefix").is_none());
     let networks: serde_json::Value =
@@ -492,7 +491,6 @@ fn machines_without_a_network_run_and_switch_networks() {
     );
     let disconnected = inspect(dir.path(), &guestd, "offline");
     assert!(disconnected["host_config"]["virtual_network"].is_null());
-    assert!(disconnected["host_config"]["bridge_interface"].is_null());
     assert!(v(&["update", "--cpus", "2", "offline"]).status.success());
     assert!(inspect(dir.path(), &guestd, "offline")["host_config"]["virtual_network"].is_null());
     assert!(v(&["start", "offline"]).status.success());
@@ -559,4 +557,91 @@ fn selecting_a_network_by_id_keeps_its_canonical_name_on_update() {
         second_id
     );
     assert_eq!(network_id(&first_id), first_id);
+}
+
+#[test]
+fn bridged_network_cli_validates_interface_and_joins_several_machines() {
+    let dir = tempfile::tempdir().unwrap();
+    let guestd = guestd();
+    let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
+    // A bridged network needs an explicit interface, and no subnet: the
+    // LAN supplies the addresses. Other modes take no bridge interface.
+    for args in [
+        vec!["network", "create", "--mode", "bridged", "lan"],
+        vec![
+            "network",
+            "create",
+            "--mode",
+            "bridged",
+            "--bridge-interface",
+            "en0",
+            "--subnet",
+            "192.168.109.0/24",
+            "lan",
+        ],
+        vec![
+            "network",
+            "create",
+            "--mode",
+            "shared",
+            "--bridge-interface",
+            "en0",
+            "lan",
+        ],
+    ] {
+        let rejected = v(&args);
+        assert!(!rejected.status.success(), "{args:?}");
+        let output = format!("{}{}", text(&rejected.stdout), text(&rejected.stderr));
+        assert!(
+            output.contains("interface") || output.contains("LAN"),
+            "{args:?}: {output}"
+        );
+    }
+    let created = v(&[
+        "network",
+        "create",
+        "--mode",
+        "bridged",
+        "--bridge-interface",
+        "en0",
+        "lan",
+    ]);
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    let network: serde_json::Value =
+        serde_json::from_slice(&v(&["network", "inspect", "lan"]).stdout).unwrap();
+    assert_eq!(network[0]["mode"], "bridged");
+    assert!(network[0]["subnet"].is_null());
+    assert!(network[0]["ipv6_prefix"].is_null());
+    assert_eq!(network[0]["bridge_interface"], "en0");
+    let lan_id = network[0]["id"].as_str().unwrap().to_owned();
+    // Machines join by network only; there is no machine-level bridge flag.
+    assert!(
+        !v(&[
+            "create",
+            "--name",
+            "bad",
+            "--bridge-interface",
+            "en0",
+            "img",
+            "true"
+        ])
+        .status
+        .success()
+    );
+    for name in ["one", "two", "three"] {
+        assert!(
+            v(&["create", "--name", name, "--network", "lan", "img", "true"])
+                .status
+                .success()
+        );
+        let info = inspect(dir.path(), &guestd, name);
+        assert_eq!(info["host_config"]["virtual_network"], lan_id);
+        assert!(info["host_config"].get("network_attachment_mode").is_none());
+        assert!(info["host_config"].get("bridge_interface").is_none());
+    }
+    assert!(!v(&["network", "rm", "lan"]).status.success());
+    for name in ["one", "two", "three"] {
+        assert!(v(&["rm", name]).status.success());
+    }
+    assert!(v(&["network", "rm", "lan"]).status.success());
 }

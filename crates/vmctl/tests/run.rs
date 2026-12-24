@@ -308,9 +308,10 @@ fn host_only_cli_persists_membership_by_network_id() {
     );
     let inspected = vmctl(dir.path(), &guestd, &["inspect", "host-only"]);
     let info: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
-    assert_eq!(
-        info[0]["host_config"]["network_attachment_mode"],
-        "host-only"
+    assert!(
+        info[0]["host_config"]
+            .get("network_attachment_mode")
+            .is_none()
     );
     let network: serde_json::Value = serde_json::from_slice(
         &vmctl(dir.path(), &guestd, &["network", "inspect", "local"]).stdout,

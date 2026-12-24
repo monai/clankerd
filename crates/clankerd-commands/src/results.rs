@@ -59,11 +59,9 @@ pub struct ConfigRecord {
 #[derive(Serialize, JsonSchema)]
 pub struct HostRecord {
     /// The virtual network's ID, or null when the machine has no network
-    /// (bridged, or `--network none`). Its subnet and IPv6
-    /// prefix are on the network record, not copied here.
+    /// (`--network none`). Its mode, subnet, IPv6 prefix and bridge
+    /// interface are on the network record, not copied here.
     pub virtual_network: Option<String>,
-    pub network_attachment_mode: String,
-    pub bridge_interface: Option<String>,
     pub cpus: Option<u32>,
     pub memory: Option<u64>,
     pub mounts: Vec<MountRecord>,
@@ -156,8 +154,11 @@ pub struct VirtualNetworkRecord {
     pub id: String,
     pub name: String,
     pub mode: String,
-    pub subnet: SubnetRecord,
+    /// Null for bridged networks: the LAN supplies the addresses.
+    pub subnet: Option<SubnetRecord>,
     pub ipv6_prefix: Option<String>,
+    /// The physical host interface for a bridged network; null otherwise.
+    pub bridge_interface: Option<String>,
     pub created: EpochMillis,
 }
 #[derive(Serialize, JsonSchema)]
@@ -249,8 +250,6 @@ impl From<MachineSummary> for MachineSummaryRecord {
                     libclankerd::NetworkSelection::Default
                     | libclankerd::NetworkSelection::None => None,
                 },
-                network_attachment_mode: h.network_attachment_mode.as_str().into(),
-                bridge_interface: h.bridge_interface,
                 cpus: h.cpus,
                 memory: h.memory,
                 mounts: h
@@ -333,11 +332,12 @@ impl From<VirtualNetwork> for VirtualNetworkRecord {
             id: n.id,
             name: n.name,
             mode: n.mode.as_str().into(),
-            subnet: SubnetRecord {
-                address: n.subnet.address.to_string(),
-                prefix_len: n.subnet.prefix_len,
-            },
+            subnet: n.subnet.map(|subnet| SubnetRecord {
+                address: subnet.address.to_string(),
+                prefix_len: subnet.prefix_len,
+            }),
             ipv6_prefix: n.ipv6_prefix.map(|p| p.to_string()),
+            bridge_interface: n.bridge_interface,
             created: timestamp(n.created),
         }
     }
@@ -424,7 +424,10 @@ impl TableRecord for VirtualNetworkRecord {
             libclankerd::short_generated_id(&self.id).to_owned(),
             self.name.clone(),
             self.mode.clone(),
-            format!("{}/{}", self.subnet.address, self.subnet.prefix_len),
+            self.subnet.as_ref().map_or_else(
+                || "-".to_owned(),
+                |subnet| format!("{}/{}", subnet.address, subnet.prefix_len),
+            ),
         ]
     }
 }

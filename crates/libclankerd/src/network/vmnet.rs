@@ -106,32 +106,28 @@ fn read_lease(dir: &Path) -> Option<NetworkAttachmentLease> {
 }
 impl NetworkAttachmentManager {
     pub(crate) fn prepare_device(&self, spec: &NetworkAttachmentSpec) -> Result<NetworkDeviceSpec> {
-        // The network's mode is authoritative; a bridged machine has no
-        // network, so fall back to the stored attachment mode.
-        let mode = spec
+        let network = spec
             .network
             .as_ref()
-            .map(|network| network.mode.network_attachment_mode())
-            .unwrap_or(spec.network_attachment_mode);
-        if mode == NetworkAttachmentMode::Shared
-            && spec
-                .network
-                .as_ref()
-                .and_then(|network| network.ipv6_prefix)
-                .is_none()
-        {
+            .ok_or_else(|| Error::invalid_parameter("machine has no network to attach"))?;
+        let mode = network.mode.network_attachment_mode();
+        if mode == NetworkAttachmentMode::Shared && network.ipv6_prefix.is_none() {
             return Err(Error::invalid_parameter(
                 "shared attachment requires its virtual network's persisted IPv6 prefix",
             ));
         }
         if mode == NetworkAttachmentMode::Bridged {
-            let interface = spec.bridge_interface.as_deref().unwrap();
+            let interface = network.bridge_interface.as_deref().ok_or_else(|| {
+                Error::invalid_parameter(
+                    "bridged networking requires an explicit physical bridge interface name",
+                )
+            })?;
             let supported = self.request(&Request::List {})?.interfaces;
             super::bridge::validate_interface(interface, &supported)?;
         }
         self.stop(spec)?;
         let key = spec.machine_dir.to_string_lossy().into_owned();
-        let settings = interface_settings(spec, mode)?;
+        let settings = interface_settings(spec, network, mode)?;
         Ok(NetworkDeviceSpec {
             key,
             settings,
@@ -166,21 +162,19 @@ impl NetworkAttachmentManager {
 }
 fn interface_settings(
     spec: &NetworkAttachmentSpec,
+    network: &crate::VirtualNetwork,
     mode: NetworkAttachmentMode,
 ) -> Result<NetworkInterfaceSettings> {
     let bridged = mode == NetworkAttachmentMode::Bridged;
-    // Bridged machines take their addresses from the LAN, so the subnet
+    // Bridged networks take their addresses from the LAN, so the subnet
     // string is only a placeholder for the egress policy; the address
     // range itself is left unset below.
-    let subnet = match &spec.network {
-        Some(network) => network.subnet.clone(),
-        None if bridged => crate::Ipv4Subnet {
+    let subnet = match &network.subnet {
+        Some(subnet) => subnet.clone(),
+        None => crate::Ipv4Subnet {
             address: std::net::Ipv4Addr::new(192, 168, 105, 0),
             prefix_len: 24,
         },
-        None => {
-            return Err(Error::invalid_parameter("machine has no network to attach"));
-        }
     };
     let (start, end, mask) = subnet.addresses()?;
     Ok(NetworkInterfaceSettings {
@@ -193,12 +187,8 @@ fn interface_settings(
         start_address: (!bridged).then(|| start.to_string()),
         end_address: (!bridged).then(|| end.to_string()),
         subnet_mask: (!bridged).then(|| mask.to_string()),
-        ipv6_prefix: spec
-            .network
-            .as_ref()
-            .and_then(|network| network.ipv6_prefix)
-            .map(|p| p.to_string()),
-        bridge_interface: spec.bridge_interface.clone(),
+        ipv6_prefix: network.ipv6_prefix.map(|p| p.to_string()),
+        bridge_interface: network.bridge_interface.clone(),
         subnet: format!("{}/{}", subnet.address, subnet.prefix_len),
     })
 }

@@ -1,6 +1,5 @@
 //! Machine configuration, split like Docker's `Config` / `HostConfig`.
 
-use crate::NetworkAttachmentMode;
 pub use clankerd_proto::tunnel::SocketBinding;
 
 use serde::{Deserialize, Serialize};
@@ -154,8 +153,7 @@ pub enum NetworkSelection {
     /// Join an existing network by name, full ID, or unique ID prefix.
     /// The name `default` also creates the network when it is missing.
     Reference(String),
-    /// No network. Bridged machines also use this with
-    /// [`HostConfig::network_attachment_mode`] set to bridged.
+    /// No network.
     None,
 }
 
@@ -167,10 +165,10 @@ pub enum NetworkSelection {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HostConfig {
+    /// The machine's one network choice: `default`, a reference, or none.
+    /// A resolved network's mode, subnet, IPv6 prefix and bridge interface
+    /// live only on the [`crate::VirtualNetwork`].
     pub network: NetworkSelection,
-    pub network_attachment_mode: NetworkAttachmentMode,
-    /// Explicit physical interface for bridged networking; never follows the host default route.
-    pub bridge_interface: Option<String>,
     pub cpus: Option<u32>,
     /// Bytes.
     pub memory: Option<u64>,
@@ -180,25 +178,4 @@ pub struct HostConfig {
     pub socket_bindings: Vec<SocketBinding>,
     /// Applies whenever the machine's image is resolved (create, image change).
     pub pull_policy: PullPolicy,
-}
-
-pub(crate) fn validate_bridge_config(host: &HostConfig) -> crate::error::Result<()> {
-    match (&host.network_attachment_mode, &host.bridge_interface) {
-        (NetworkAttachmentMode::Bridged, Some(interface))
-            if !interface.is_empty()
-                && interface.len() < libc::IFNAMSIZ
-                && interface
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')) =>
-        {
-            Ok(())
-        }
-        (NetworkAttachmentMode::Bridged, _) => Err(crate::error::Error::invalid_parameter(
-            "bridged networking requires an explicit physical bridge interface name",
-        )),
-        (_, Some(_)) => Err(crate::error::Error::invalid_parameter(
-            "bridge interface is only valid for bridged networking",
-        )),
-        (_, None) => Ok(()),
-    }
 }
