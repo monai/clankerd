@@ -435,28 +435,16 @@ fn wait_for_ready(
     deadline: Instant,
 ) -> Result<Option<NetworkState>, String> {
     loop {
-        let (own_removal, network_removal, network_unfinished) = {
-            let removals = machine_removals().lock().unwrap();
-            let own = removals.get(machine_id).cloned();
-            let network_removal = removals
-                .values()
-                .any(|removal| removal.network_id == network_id);
-            let network_unfinished = removals.iter().any(|(id, removal)| {
-                removal.network_id == network_id
-                    && removal.progress == RemovalProgress::Unfinished
-                    && id != machine_id
-            });
-            (own, network_removal, network_unfinished)
-        };
+        // Only this machine's own removal and the network's own
+        // `Removing` entry gate the start; a peer machine's removal on
+        // this network is its own interface, not this start's.
+        let own_removal = machine_removals().lock().unwrap().get(machine_id).cloned();
         let entry = network_states().lock().unwrap().get(network_id).copied();
         if let Some(NetworkEntry::Removing {
             progress: RemovalProgress::Unfinished,
             ..
         }) = entry
         {
-            return Err(removal_unfinished_error(network_id));
-        }
-        if network_unfinished {
             return Err(removal_unfinished_error(network_id));
         }
         if let Some(removal) = &own_removal
@@ -466,16 +454,14 @@ fn wait_for_ready(
         }
         let network_removing = matches!(entry, Some(NetworkEntry::Removing { .. }));
         match entry {
-            Some(NetworkEntry::Running(state))
-                if own_removal.is_none() && !network_removal && !network_removing =>
-            {
+            Some(NetworkEntry::Running(state)) if own_removal.is_none() => {
                 return Ok(Some(state));
             }
-            None if own_removal.is_none() && !network_removal => return Ok(None),
+            None if own_removal.is_none() => return Ok(None),
             _ => {}
         }
         if Instant::now() >= deadline {
-            let error_network = if network_removing || network_removal {
+            let error_network = if network_removing {
                 network_id
             } else {
                 own_removal
@@ -596,6 +582,18 @@ fn validate(
                 return Err("attach subnet for a family the network lacks".into());
             }
         }
+    }
+    // Every present subnet, chosen or automatic, in every request:
+    // `choose` is skipped on a running network, so this is the only
+    // range check a second machine's subnet gets. The family check
+    // inside `validate` also rejects a subnet in the wrong field.
+    // Each field holds at most one subnet, so there is at most one
+    // per family to check.
+    if let Some(spec) = ipv4 {
+        crate::subnets::validate(crate::subnets::Family::Ipv4, spec.subnet)?;
+    }
+    if let Some(spec) = ipv6 {
+        crate::subnets::validate(crate::subnets::Family::Ipv6, spec.subnet)?;
     }
     Ok(())
 }

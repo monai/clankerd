@@ -105,7 +105,12 @@ fn pick_automatic(family: Family, in_use: &[(Subnet, String)]) -> Result<Subnet,
     }
 }
 
-fn validate(family: Family, subnet: Subnet) -> Result<(), String> {
+/// Validate one subnet against its family: IPv4 aligned and RFC 1918
+/// /8 through /30, IPv6 an aligned /64 from fd00::/8. The daemon
+/// calls this for every subnet in every attach request, so a subnet
+/// from a machine joining a running network is checked too, not only
+/// the first machine's when [`choose`] runs.
+pub(crate) fn validate(family: Family, subnet: Subnet) -> Result<(), String> {
     match family {
         Family::Ipv4 => {
             let IpAddr::V4(address) = subnet.address else {
@@ -402,6 +407,24 @@ mod tests {
         assert!(error.contains("not supported yet"), "{error}");
         assert!(error.contains("--subnet"), "{error}");
         assert!(!error.contains("macOS"), "{error}");
+    }
+
+    #[test]
+    fn validate_rejects_unaligned_non_private_and_wrong_family_subnets() {
+        // The daemon validates every attach request with this, so a
+        // second machine joining a running network (where `choose`
+        // is skipped) gets the same range checks as a first start.
+        assert!(validate(Family::Ipv4, v4("192.168.105.0/24")).is_ok());
+        assert!(validate(Family::Ipv4, v4("192.168.105.1/24")).is_err());
+        assert!(validate(Family::Ipv4, v4("8.8.8.0/24")).is_err());
+        assert!(validate(Family::Ipv4, v4("192.168.105.0/31")).is_err());
+        assert!(validate(Family::Ipv4, v6("fd42:1::/64")).is_err());
+        assert!(validate(Family::Ipv6, v6("fd42:1::/64")).is_ok());
+        assert!(validate(Family::Ipv6, v6("fd42:1::1/64")).is_err());
+        assert!(validate(Family::Ipv6, v6("fe80::/64")).is_err());
+        assert!(validate(Family::Ipv6, v6("2001:db8::/64")).is_err());
+        assert!(validate(Family::Ipv6, v6("fd42::/63")).is_err());
+        assert!(validate(Family::Ipv6, v4("192.168.105.0/24")).is_err());
     }
 
     #[test]
