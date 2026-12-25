@@ -1213,9 +1213,6 @@ fn effective_default(
     if resource == Some("volume") && action == "create" && field == "size" {
         return json!({"source":"library", "value":libclankerd::DEFAULT_VOLUME_SIZE});
     }
-    if resource == Some("network") && action == "create" && field == "subnet" {
-        return json!({"source":"automatic", "range":"IPv4: unused /24 in 192.168.65.0/24 through 192.168.254.0/24; IPv6: random /64 from fd00::/8 on shared networks"});
-    }
     if defaults.is_empty() {
         json!({"source":"absent"})
     } else {

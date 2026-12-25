@@ -17,7 +17,7 @@ fn network_id(host: &libclankerd::HostConfig) -> &str {
 }
 
 #[test]
-fn virtual_network_lifecycle_rejects_overlapping_subnets_and_persists() {
+fn virtual_network_lifecycle_allows_overlapping_chosen_subnets_and_persists() {
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
         libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
@@ -48,20 +48,24 @@ fn virtual_network_lifecycle_rejects_overlapping_subnets_and_persists() {
             .is_file()
     );
     assert!(!env.root().join("state/networks/team.json").exists());
+    // Creation no longer checks overlap: a second network may hold
+    // an overlapping chosen subnet, and only the helper, at start,
+    // fails when both run at once.
+    let overlapping = engine
+        .create_virtual_network(
+            "overlap",
+            VirtualNetworkMode::HostOnly,
+            false,
+            false,
+            vec!["192.168.120.0/25".parse().unwrap()],
+            None,
+        )
+        .unwrap();
     assert_eq!(
-        engine
-            .create_virtual_network(
-                "overlap",
-                VirtualNetworkMode::HostOnly,
-                false,
-                false,
-                vec!["192.168.120.0/25".parse().unwrap()],
-                None,
-            )
-            .unwrap_err()
-            .kind(),
-        ErrorKind::Conflict
+        overlapping.ipv4.unwrap().subnets,
+        vec!["192.168.120.0/25".parse().unwrap()]
     );
+    engine.remove_virtual_network("overlap").unwrap();
     engine.remove_virtual_network("team").unwrap();
     assert_eq!(
         engine.inspect_virtual_network("team").unwrap_err().kind(),
@@ -137,7 +141,7 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
 }
 
 #[test]
-fn concurrent_engines_allocate_distinct_subnets_and_duplicate_names_conflict() {
+fn concurrent_engines_create_automatic_networks_and_duplicate_names_conflict() {
     let env = Env::new();
     let state = env.root().join("state");
     let runtime = env.root().join("runtime");
@@ -159,17 +163,13 @@ fn concurrent_engines_allocate_distinct_subnets_and_duplicate_names_conflict() {
                 .unwrap()
         }));
     }
-    let allocated: Vec<_> = workers
-        .into_iter()
-        .map(|worker| worker.join().unwrap().ipv4.unwrap().subnets[0].address)
-        .collect();
-    assert_eq!(
-        allocated
-            .iter()
-            .collect::<std::collections::HashSet<_>>()
-            .len(),
-        8
-    );
+    // Automatic subnets are unknown until first start, so concurrent
+    // creators all record empty families; only the names must differ.
+    for worker in workers {
+        let network = worker.join().unwrap();
+        assert!(network.ipv4.unwrap().subnets.is_empty());
+        assert!(network.ipv6.unwrap().subnets.is_empty());
+    }
     let engine = Engine::new(libclankerd::EngineConfig::new(state, runtime)).unwrap();
     assert_eq!(engine.virtual_networks().unwrap().len(), 8);
     assert_eq!(
@@ -226,7 +226,7 @@ fn concurrent_creates_share_one_default_network() {
     assert_eq!(networks.len(), 1);
     assert_eq!(networks[0].name, "default");
     assert_eq!(networks[0].mode, VirtualNetworkMode::Shared);
-    assert!(networks[0].ipv6.as_ref().unwrap().subnets[0].is_ipv6());
+    assert!(networks[0].ipv6.as_ref().unwrap().subnets.is_empty());
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn explicit_default_creates_when_missing_and_keeps_a_precreated_default() {
         default.id
     );
     assert_eq!(default.mode, VirtualNetworkMode::Shared);
-    assert!(default.ipv6.as_ref().unwrap().subnets[0].is_ipv6());
+    assert!(default.ipv6.as_ref().unwrap().subnets.is_empty());
     // A second machine joins the same one, and the ID resolves directly.
     let second = engine
         .create(Some("second"), sh("true"), Default::default())
@@ -309,7 +309,7 @@ fn missing_network_update_does_not_create_a_volume() {
 }
 
 #[test]
-fn shared_prefixes_follow_membership_through_the_network_record() {
+fn automatic_networks_have_no_subnets_until_start_but_follow_membership() {
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
         libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
@@ -335,15 +335,11 @@ fn shared_prefixes_follow_membership_through_the_network_record() {
             None,
         )
         .unwrap();
-    let prefixes =
-        |network: &libclankerd::VirtualNetwork| network.ipv6.as_ref().unwrap().subnets[0].address;
-    assert_ne!(prefixes(&one), prefixes(&two));
-    for address in [prefixes(&one), prefixes(&two)] {
-        let std::net::IpAddr::V6(prefix) = address else {
-            panic!("expected an IPv6 subnet, got {address}");
-        };
-        assert_eq!(prefix.octets()[0], 0xfd);
-        assert_eq!(u128::from(prefix) & u128::from(u64::MAX), 0);
+    // Neither network has a subnet yet: the helper picks them on
+    // first start, so creation records no prefix for either.
+    for network in [&one, &two] {
+        assert!(network.ipv4.as_ref().unwrap().subnets.is_empty());
+        assert!(network.ipv6.as_ref().unwrap().subnets.is_empty());
     }
     let machine = engine
         .create(Some("member"), sh("true"), on_network("one"))
@@ -395,11 +391,11 @@ fn networks_own_family_parts_matching_their_mode() {
             .unwrap();
         match mode {
             VirtualNetworkMode::Shared => {
-                assert!(network.ipv4.as_ref().unwrap().subnets[0].is_ipv4());
-                assert!(network.ipv6.as_ref().unwrap().subnets[0].is_ipv6());
+                assert!(network.ipv4.as_ref().unwrap().subnets.is_empty());
+                assert!(network.ipv6.as_ref().unwrap().subnets.is_empty());
             }
             VirtualNetworkMode::HostOnly => {
-                assert!(network.ipv4.as_ref().unwrap().subnets[0].is_ipv4());
+                assert!(network.ipv4.as_ref().unwrap().subnets.is_empty());
                 assert!(network.ipv6.as_ref().unwrap().subnets.is_empty());
             }
             VirtualNetworkMode::Bridged => {

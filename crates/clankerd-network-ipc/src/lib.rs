@@ -72,7 +72,8 @@ impl Subnet {
 }
 
 /// A subnet as requested for one family: chosen by the developer, or an
-/// automatic subnet the helper/library has already saved for the network.
+/// automatic subnet the helper has already reported and the library
+/// saved for the network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SubnetSpec {

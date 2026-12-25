@@ -537,20 +537,78 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
             .next()
             .unwrap()
     };
+    // Automatic subnets are unknown until the first start.
     let before = network_subnets("net-restart");
-    assert!(before["ipv4"]["subnets"][0]["address"].is_string());
-    assert!(before["ipv6"]["subnets"].is_array());
+    assert_eq!(before["ipv4"]["subnets"], serde_json::json!([]));
+    assert_eq!(before["ipv6"]["subnets"], serde_json::json!([]));
     run_sleep_machine(&native, "net-restart-check", "net-restart", &image);
+    // The attach saved the helper's subnets even before any later
+    // failure could occur; stopping and at once starting keeps them.
+    let picked = network_subnets("net-restart");
+    assert!(picked["ipv4"]["subnets"][0]["address"].is_string());
+    assert!(picked["ipv6"]["subnets"].is_array());
     native.ok(&["machine", "stop", "-t", "15", "net-restart-check"]);
     native.ok(&["machine", "start", "net-restart-check"]);
     let after = network_subnets("net-restart");
-    assert_eq!(after["ipv4"], before["ipv4"]);
-    assert_eq!(after["ipv6"], before["ipv6"]);
+    assert_eq!(after["ipv4"], picked["ipv4"]);
+    assert_eq!(after["ipv6"], picked["ipv6"]);
     eprintln!(
         "networking restart: only machine stopped and at once started; subnets kept ({})",
-        before["ipv4"]
+        picked["ipv4"]
     );
     stop_machine(&native, "net-restart-check");
+
+    // (6) A new network avoids a subnet another network already uses,
+    // in each family. The first network stays running, so the helper
+    // table holds its subnets while the second starts; comparing two
+    // live networks needs no assumption that e.g. 192.168.231.0/24 is
+    // free on this Mac.
+    for name in ["net-avoid-first", "net-avoid-second"] {
+        native.ok(&["network", "create", "--mode", "shared", name]);
+        native.remember_network(name);
+    }
+    run_sleep_machine(&native, "net-avoid-first-check", "net-avoid-first", &image);
+    run_sleep_machine(
+        &native,
+        "net-avoid-second-check",
+        "net-avoid-second",
+        &image,
+    );
+    let routable = |record: &serde_json::Value, family: &str| {
+        record[family]["subnets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|subnet| !subnet["address"].as_str().unwrap().starts_with("fe80:"))
+            .map(|subnet| subnet["address"].as_str().unwrap().to_owned())
+    };
+    let first = network_subnets("net-avoid-first");
+    let second = network_subnets("net-avoid-second");
+    let first_ipv4 = routable(&first, "ipv4");
+    let second_ipv4 = routable(&second, "ipv4");
+    let first_ipv6 = routable(&first, "ipv6");
+    let second_ipv6 = routable(&second, "ipv6");
+    assert!(
+        first_ipv4.is_some() && second_ipv4.is_some(),
+        "{first} {second}"
+    );
+    assert_ne!(
+        first_ipv4, second_ipv4,
+        "IPv4 subnets must differ: {first} {second}"
+    );
+    assert!(
+        first_ipv6.is_some() && second_ipv6.is_some(),
+        "{first} {second}"
+    );
+    assert_ne!(
+        first_ipv6, second_ipv6,
+        "IPv6 subnets must differ: {first} {second}"
+    );
+    eprintln!(
+        "networking avoid: first ipv4={first_ipv4:?} ipv6={first_ipv6:?}; second ipv4={second_ipv4:?} ipv6={second_ipv6:?}"
+    );
+    stop_machine(&native, "net-avoid-first-check");
+    stop_machine(&native, "net-avoid-second-check");
     native.ok(&["network", "create", "--mode", "host-only", "net-hostonly"]);
     native.remember_network("net-hostonly");
 

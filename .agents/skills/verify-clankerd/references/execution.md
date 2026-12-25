@@ -29,7 +29,7 @@ vmctl=build/artifact/darwin-arm64/vmctl
 
 Keep `darwin-arm64/` and `linux-arm64/guest-management-environment/` together. Retain the source revision, dirty patch and build output. Version alone does not identify a dirty build. The read-only doctor is version plus contract metadata from that exact executable. Once isolated state is selected, `machine ls --all --output json` checks that it can be read before driving it.
 
-`CLANKERD_STATE_DIR`, `CLANKERD_RUNTIME_DIR` and `CLANKERD_CACHE_DIR` select independent state, sockets and cache. Use short temporary runtime paths for Unix sockets. Native subnet allocation checks the selected state directory; separate state directories do not prevent native network conflicts. Installing or restarting the system network helper requires administrator authorization. The VM runs as the operator's user.
+`CLANKERD_STATE_DIR`, `CLANKERD_RUNTIME_DIR` and `CLANKERD_CACHE_DIR` select independent state, sockets and cache. Use short temporary runtime paths for Unix sockets. The network helper picks subnets at first start and treats the Mac's interface subnets and every network it is running as in use, so separate state directories do not prevent native network conflicts. Installing or restarting the system network helper requires administrator authorization. The VM runs as the operator's user.
 
 ## Network helper
 
@@ -69,8 +69,9 @@ helper installed from the same bundle (see [Network helper](#network-helper);
 installation requires administrator authorization) and registry access for
 `IMAGE` (default `ghcr.io/monai/clankers:slim`). It uses a fresh
 evidence/state directory and removes only the machines and networks it
-registered (`net-shared`, `net-hostonly`, `net-dead`, `net-shared-check`,
-`net-host-check`). On Linux the target fails with a reason instead of
+registered (`net-shared`, `net-hostonly`, `net-restart`,
+`net-avoid-first`, `net-avoid-second`, `net-dead`, `net-shared-check`,
+`net-host-check`, and their machines). On Linux the target fails with a reason instead of
 running: Linux tests cannot show boot timing, DHCP behaviour or real
 traffic.
 
@@ -109,6 +110,13 @@ Checks, each reported on one line and quiet otherwise:
    The shared IPv6 line therefore reports `ipv6-omitted-subnet: unknown`
    and claims IPv6 works, without claiming the omitted case was
    exercised. No field was added for this.
+
+6. **Avoiding a subnet already in use.** Two shared networks are
+   started, the first staying running, and their saved routable IPv4
+   and IPv6 subnets must differ. This compares two live networks, so
+   it does not assume a fixed subnet such as `192.168.231.0/24` is
+   free. A separate restart check confirms subnets are empty at
+   creation, saved after the first start, and kept after a restart.
 
 A failure shows what failed, what was expected and what happened (the
 poll reports all three families' first-seen values). A skipped check

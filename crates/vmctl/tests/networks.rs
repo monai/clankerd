@@ -85,7 +85,7 @@ fn network_cli_creates_assigns_inspects_and_removes_resources() {
 }
 
 #[test]
-fn independent_cli_processes_allocate_unique_network_subnets() {
+fn independent_cli_processes_create_automatic_networks_without_subnets() {
     let dir = tempfile::tempdir().unwrap();
     let guestd = guestd();
     let mut children = Vec::new();
@@ -107,18 +107,13 @@ fn independent_cli_processes_allocate_unique_network_subnets() {
     let output = vmctl(dir.path(), &guestd, &["network", "ls", "--output", "json"]);
     assert!(output.status.success(), "{}", text(&output.stderr));
     let networks: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let addresses: std::collections::HashSet<_> = networks
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|network| {
-            network["ipv4"]["subnets"][0]["address"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        })
-        .collect();
-    assert_eq!(addresses.len(), 8);
+    // Automatic subnets are unknown until first start, so every
+    // concurrent creator records empty families.
+    assert_eq!(networks.as_array().unwrap().len(), 8);
+    for network in networks.as_array().unwrap() {
+        assert_eq!(network["ipv4"]["subnets"], serde_json::json!([]));
+        assert_eq!(network["ipv6"]["subnets"], serde_json::json!([]));
+    }
 }
 
 fn inspect(dir: &std::path::Path, guestd: &std::path::Path, name: &str) -> serde_json::Value {
@@ -388,7 +383,9 @@ fn unnamed_machines_create_and_share_one_default_network() {
     assert_eq!(networks[0]["name"], "default");
     assert_eq!(networks[0]["id"], id);
     assert_eq!(networks[0]["mode"], "shared");
-    assert!(networks[0]["ipv6"]["subnets"][0]["address"].is_string());
+    // Automatic subnets are unknown until the default first starts.
+    assert_eq!(networks[0]["ipv4"]["subnets"], serde_json::json!([]));
+    assert_eq!(networks[0]["ipv6"]["subnets"], serde_json::json!([]));
     // Naming default explicitly also creates it; other missing names fail.
     assert!(
         v(&[
@@ -666,14 +663,14 @@ fn network_cli_selects_families_with_switches_and_subnets() {
         assert!(output.status.success(), "{name}: {}", text(&output.stderr));
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()[0].clone()
     };
-    // --ipv4 alone: IPv4 only, with an automatic subnet known before start.
+    // --ipv4 alone: IPv4 only, with no automatic subnet until start.
     assert!(
         v(&["network", "create", "--ipv4", "v4only"])
             .status
             .success()
     );
     let v4 = inspect_network("v4only");
-    assert_eq!(v4["ipv4"]["subnets"][0]["prefix_len"], 24);
+    assert_eq!(v4["ipv4"], serde_json::json!({"subnets": []}));
     assert!(v4["ipv6"].is_null());
     // --ipv6 alone: IPv6 only.
     assert!(
@@ -716,6 +713,51 @@ fn network_cli_selects_families_with_switches_and_subnets() {
         .status
         .success()
     );
+    // Two IPv6 subnets fail too; one of each family is both families.
+    assert!(
+        !v(&[
+            "network",
+            "create",
+            "--subnet",
+            "fd42:1::/64",
+            "--subnet",
+            "fd42:2::/64",
+            "dup6"
+        ])
+        .status
+        .success()
+    );
+    assert!(
+        v(&[
+            "network",
+            "create",
+            "--subnet",
+            "192.168.132.0/24",
+            "--subnet",
+            "fd42:3::/64",
+            "mixed"
+        ])
+        .status
+        .success()
+    );
+    let mixed = inspect_network("mixed");
+    assert_eq!(
+        mixed["ipv4"],
+        serde_json::json!({"subnets": [{"address": "192.168.132.0", "prefix_len": 24}]})
+    );
+    assert_eq!(
+        mixed["ipv6"],
+        serde_json::json!({"subnets": [{"address": "fd42:3::", "prefix_len": 64}]})
+    );
+    // An IPv6 subnet must be an aligned /64 from fd00::/8.
+    for bad in ["2001:db8::/64", "fd00::1/64", "fd42:1::/63"] {
+        assert!(
+            !v(&["network", "create", "--subnet", bad, "bad6"])
+                .status
+                .success(),
+            "{bad} should fail"
+        );
+    }
     // Naming neither family gives both, and the table shows one
     // column per family.
     assert!(v(&["network", "create", "dual"]).status.success());

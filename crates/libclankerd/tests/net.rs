@@ -121,8 +121,8 @@ fn interfaces_follow_machine_lifetime_and_not_workload_lifetime() {
     b.start().unwrap();
     let second = rig.last_spec().network_device.unwrap();
 
-    // Both machines share the default network with the same subnets,
-    // but each has its own identity and MAC.
+    // Both machines share the default network, but each has its own
+    // identity and MAC.
     assert_eq!(first.network_id, second.network_id);
     assert_eq!(first.ipv4, second.ipv4);
     assert_eq!(first.ipv6, second.ipv6);
@@ -225,22 +225,13 @@ fn attach_requests_carry_mode_bridge_and_subnets_per_mode() {
             }
         );
         assert_eq!(initial.bridge_interface.as_deref(), bridge);
-        let expected_spec = |part: Option<&libclankerd::FamilyPart>| {
-            part.and_then(|part| {
-                part.routable_subnet()
-                    .map(|subnet| clankerd_network_ipc::SubnetSpec {
-                        subnet: clankerd_network_ipc::Subnet {
-                            address: subnet.address,
-                            prefix_len: subnet.prefix_len,
-                        },
-                        chosen: part.chosen,
-                    })
-            })
-        };
         assert_eq!(initial.has_ipv4, network.ipv4.is_some());
         assert_eq!(initial.has_ipv6, network.ipv6.is_some());
-        assert_eq!(initial.ipv4, expected_spec(network.ipv4.as_ref()));
-        assert_eq!(initial.ipv6, expected_spec(network.ipv6.as_ref()));
+        // Automatic families carry no subnet until the helper has
+        // picked one, so the first request marks them present with
+        // no subnet, in every mode.
+        assert_eq!(initial.ipv4, None);
+        assert_eq!(initial.ipv6, None);
         m.stop(Duration::from_secs(10)).unwrap();
         m.start().unwrap();
         assert_eq!(rig.service.last(), initial);
@@ -328,16 +319,11 @@ fn simulated_helper_requests_mark_families_in_every_mode() {
         let initial = rig.service.last();
         assert_eq!(initial.has_ipv4, ipv4, "{network_name}");
         assert_eq!(initial.has_ipv6, ipv6, "{network_name}");
-        assert_eq!(
-            initial.ipv4.is_some(),
-            ipv4 && mode != VirtualNetworkMode::Bridged,
-            "{network_name}"
-        );
-        assert_eq!(
-            initial.ipv6.is_some(),
-            ipv6 && mode != VirtualNetworkMode::Bridged && mode != VirtualNetworkMode::HostOnly,
-            "{network_name}"
-        );
+        // No family has a known subnet before first start, in any
+        // mode: the helper picks automatic subnets, the simulated
+        // helper only echoes what it is sent.
+        assert_eq!(initial.ipv4, None, "{network_name}");
+        assert_eq!(initial.ipv6, None, "{network_name}");
         assert_eq!(
             rig.last_spec().workload.network.as_ref().unwrap().families,
             families,
@@ -370,23 +356,25 @@ fn reported_subnets_are_saved_and_sent_again() {
         ..Default::default()
     }));
     let m = long_running(&rig.engine, "reported");
+    // First start: no subnet known yet, so the request carries none.
     m.start().unwrap();
+    assert_eq!(rig.service.last().ipv4, None);
+    assert_eq!(rig.service.last().ipv6, None);
     let saved = rig.engine.virtual_networks().unwrap();
     assert_eq!(saved.len(), 1);
+    // The reported IPv4 subnet is saved as automatic, not chosen.
+    let ipv4 = saved[0].ipv4.as_ref().unwrap();
+    assert_eq!(ipv4.subnets.len(), 1);
+    assert_eq!(ipv4.subnets[0].address.to_string(), "192.168.200.0");
+    assert!(!ipv4.chosen);
+    // The simulated helper echoes no routable IPv6, so only its
+    // link-local report is saved.
     assert_eq!(
-        saved[0].ipv4.as_ref().unwrap().subnets[0]
-            .address
-            .to_string(),
-        "192.168.200.0"
-    );
-    assert!(
-        saved[0]
-            .ipv6
-            .as_ref()
-            .unwrap()
-            .subnets
-            .iter()
-            .any(|s| !s.is_link_local())
+        saved[0].ipv6.as_ref().unwrap().subnets,
+        vec![libclankerd::Subnet {
+            address: "fe80::".parse().unwrap(),
+            prefix_len: 64,
+        }]
     );
     m.stop(Duration::from_secs(10)).unwrap();
     m.start().unwrap();
@@ -395,6 +383,56 @@ fn reported_subnets_are_saved_and_sent_again() {
         again.ipv4.unwrap().subnet.address.to_string(),
         "192.168.200.0"
     );
+    assert!(!again.ipv4.unwrap().chosen);
+    assert_eq!(again.ipv6, None);
+    m.remove(true).unwrap();
+}
+
+#[test]
+fn chosen_subnets_are_sent_as_chosen_and_saved_chosen_stays_chosen() {
+    let rig = rig();
+    rig.engine
+        .create_virtual_network(
+            "chosen-net",
+            libclankerd::VirtualNetworkMode::Shared,
+            false,
+            false,
+            vec![
+                "192.168.140.0/24".parse().unwrap(),
+                "fd42:9::/64".parse().unwrap(),
+            ],
+            None,
+        )
+        .unwrap();
+    let m = rig
+        .engine
+        .create(
+            Some("chosen"),
+            sh("sleep 60"),
+            HostConfig {
+                network: libclankerd::NetworkSelection::Reference("chosen-net".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    m.start().unwrap();
+    let first = rig.service.last();
+    assert_eq!(
+        first.ipv4.unwrap().subnet.address.to_string(),
+        "192.168.140.0"
+    );
+    assert!(first.ipv4.unwrap().chosen);
+    assert_eq!(first.ipv6.unwrap().subnet.address.to_string(), "fd42:9::");
+    assert!(first.ipv6.unwrap().chosen);
+    // The reply echoes the chosen subnets; saving it keeps `chosen`.
+    let saved = rig.engine.inspect_virtual_network("chosen-net").unwrap();
+    assert!(saved.ipv4.as_ref().unwrap().chosen);
+    assert!(saved.ipv6.as_ref().unwrap().chosen);
+    m.stop(Duration::from_secs(10)).unwrap();
+    m.start().unwrap();
+    let again = rig.service.last();
+    assert!(again.ipv4.unwrap().chosen);
+    assert!(again.ipv6.unwrap().chosen);
     m.remove(true).unwrap();
 }
 #[test]
@@ -403,7 +441,29 @@ fn wrong_prefix_rolls_back_interface_before_vm_boot() {
         wrong_prefix: true,
         ..Default::default()
     }));
-    let m = long_running(&rig.engine, "prefix");
+    // A chosen IPv6 subnet is requested, so a different reported
+    // routable subnet means the machine joined another network.
+    rig.engine
+        .create_virtual_network(
+            "prefix-net",
+            libclankerd::VirtualNetworkMode::Shared,
+            false,
+            false,
+            vec!["fd42:1::/64".parse().unwrap()],
+            None,
+        )
+        .unwrap();
+    let m = rig
+        .engine
+        .create(
+            Some("prefix"),
+            sh("sleep 60"),
+            HostConfig {
+                network: libclankerd::NetworkSelection::Reference("prefix-net".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     assert!(m.start().is_err());
     assert_eq!(rig.service.count(), 0);
     assert!(rig.vmm.specs.lock().unwrap().is_empty());
@@ -418,7 +478,11 @@ fn missing_prefix_starts_successfully() {
     m.start().unwrap();
     assert_eq!(rig.service.count(), 1);
     assert!(!rig.vmm.specs.lock().unwrap().is_empty());
-    assert!(rig.last_spec().network_device.unwrap().ipv6.is_some());
+    // The device asked for IPv6 with no subnet known yet; the
+    // helper's missing routable report does not fail the start.
+    let device = rig.last_spec().network_device.unwrap();
+    assert!(device.has_ipv6);
+    assert_eq!(device.ipv6, None);
     m.stop(Duration::from_secs(10)).unwrap();
     m.remove(true).unwrap();
     // Stop and remove do not contact the helper; its entry ends
@@ -462,10 +526,8 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
         )
         .unwrap();
     m.start().unwrap();
-    assert_eq!(
-        rig.service.last().ipv4.unwrap().subnet.address,
-        a.ipv4.as_ref().unwrap().subnets[0].address
-    );
+    assert_eq!(rig.service.last().network_id, a.id);
+    assert_eq!(rig.service.last().ipv4, None);
     let info = m.inspect().unwrap();
     let next = HostConfig {
         network: libclankerd::NetworkSelection::Reference(b.name),
@@ -478,10 +540,8 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
     m.stop(Duration::from_secs(10)).unwrap();
     m.update(&info.config, next).unwrap();
     m.start().unwrap();
-    assert_eq!(
-        rig.service.last().ipv4.unwrap().subnet.address,
-        b.ipv4.as_ref().unwrap().subnets[0].address
-    );
+    assert_eq!(rig.service.last().network_id, b.id);
+    assert_eq!(rig.service.last().ipv4, None);
     m.remove(true).unwrap();
 }
 #[test]

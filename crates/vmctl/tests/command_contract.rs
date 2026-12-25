@@ -735,6 +735,20 @@ fn metadata_declares_effective_defaults_separately_from_omitted_updates() {
         arg(update, "pull")["effective_default"]["source"],
         "preserve_saved_value"
     );
+    let network = commands.iter().find(|c| c["name"] == "network").unwrap();
+    let create = network["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "create")
+        .unwrap();
+    // `--subnet` repeats, so MCP sees an array; it has no default
+    // range because the helper picks automatic subnets at first start.
+    assert_eq!(arg(create, "subnet")["repetition"], "accumulate");
+    assert_eq!(
+        arg(create, "subnet")["effective_default"]["source"],
+        "absent"
+    );
     let volume = commands.iter().find(|c| c["name"] == "volume").unwrap();
     let create = volume["commands"]
         .as_array()

@@ -130,6 +130,26 @@ Use `--network none` for a
 machine with no network interface; it still runs, and exec, logs, stop,
 mounts and sockets work on it.
 
+Choose a network's subnets with `--subnet`, once for each family:
+
+```sh
+"$vmctl" network create --subnet 192.168.120.0/24 --subnet fd42:1::/64 team
+```
+
+An IPv4 subnet is an aligned RFC 1918 prefix from /8 to /30; an IPv6
+subnet is an aligned /64 from `fd00::/8`. Naming a subnet also selects
+its family, so `--subnet 192.168.120.0/24` alone makes an IPv4-only
+network. In MCP, `subnet` is an array with the same entries. Without
+`--subnet`, the network helper picks subnets when the network first
+starts, avoiding subnets already in use on the Mac, and the network
+keeps them between starts. A chosen subnet that is already in use
+fails the start with an error naming the subnet and what uses it;
+two networks may hold the same chosen subnet, but they cannot run
+at the same time. A chosen IPv6 subnet on a host-only network is
+accepted at creation and fails at start; create such a network
+without `--subnet` instead. Bridged networks take no `--subnet`:
+the LAN supplies the addresses.
+
 Change network membership with `vmctl machine update --network NAME MACHINE`
 while the machine is stopped. Remove a virtual network after all machines leave it. Cross-network access
 follows macOS routing and firewall policy.

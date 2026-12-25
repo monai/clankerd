@@ -5,7 +5,6 @@ use clankerd_network_ipc::{
 use std::{
     collections::{BTreeMap, HashMap},
     ffi::CStr,
-    io::Read,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     os::unix::net::UnixDatagram,
     sync::{
@@ -37,6 +36,9 @@ impl Drop for Session {
 struct NetworkState {
     ipv4: Option<Subnet>,
     ipv6: Option<Subnet>,
+    /// Private IPv4 range an IPv6-only network needs for vmnet. Kept
+    /// only in the helper table and never reported or saved.
+    internal_ipv4: Option<Subnet>,
 }
 type Sessions = BTreeMap<u64, Session>;
 type Networks = BTreeMap<String, NetworkState>;
@@ -146,24 +148,53 @@ fn attach(
         }
     }
     let state = network_states().lock().unwrap().get(&network_id).copied();
-    let (ipv4, ipv6) = match state {
-        Some(state) => (state.ipv4, state.ipv6),
+    let (ipv4, ipv6, internal_ipv4) = match state {
+        Some(state) => (state.ipv4, state.ipv6, state.internal_ipv4),
         None => {
             let in_use = in_use_subnets();
-            let ipv4 = choose_ipv4(mode, has_ipv4, ipv4, &in_use)?;
-            let ipv6 = choose_ipv6(mode, has_ipv6, ipv6, &in_use)?;
-            (ipv4, ipv6)
+            let ipv4 = if has_ipv4 {
+                crate::subnets::choose(&in_use, crate::subnets::Family::Ipv4, mode, ipv4)?
+            } else {
+                None
+            };
+            let ipv6 = if has_ipv6 {
+                crate::subnets::choose(&in_use, crate::subnets::Family::Ipv6, mode, ipv6)?
+            } else {
+                None
+            };
+            let internal_ipv4 = if !has_ipv4 && mode != NetworkAttachmentMode::Bridged {
+                crate::subnets::choose(&in_use, crate::subnets::Family::Ipv4, mode, None)?
+            } else {
+                None
+            };
+            if let Some(subnet) = internal_ipv4 {
+                eprintln!(
+                    "clankerd-network: IPv6-only network {network_id} uses internal IPv4 subnet {}/{}",
+                    subnet.address, subnet.prefix_len
+                );
+            }
+            (ipv4, ipv6, internal_ipv4)
         }
     };
+    let interface_ipv4 = ipv4.or(internal_ipv4);
     let policy = crate::egress::Policy::new(mode, has_ipv4, has_ipv6, ipv4, ipv6)?;
     let interface_id = interface_identity(&format!("{uid}:{machine_id}"));
-    let (interface, _) =
-        Interface::create(&interface_id, mode, bridge_interface.as_deref(), ipv4, ipv6)?;
+    let (interface, _) = Interface::create(
+        &interface_id,
+        mode,
+        bridge_interface.as_deref(),
+        interface_ipv4,
+        ipv6,
+    )?;
     if state.is_none() {
-        network_states()
-            .lock()
-            .unwrap()
-            .insert(network_id.clone(), NetworkState { ipv4, ipv6 });
+        network_states().lock().unwrap().insert(
+            network_id.clone(),
+            NetworkState {
+                ipv4,
+                ipv6,
+                internal_ipv4,
+            },
+        );
     }
     let wake = interface.wake();
     let (socket, guest) = crate::packets::socket_pair().map_err(|e| e.to_string())?;
@@ -206,6 +237,7 @@ fn attach(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate(
     network_id: &str,
     mode: NetworkAttachmentMode,
@@ -254,162 +286,18 @@ fn validate(
     Ok(())
 }
 
-fn overlaps(a: Subnet, b: Subnet) -> bool {
-    if a.is_ipv4() != b.is_ipv4() || a.is_link_local() || b.is_link_local() {
-        return false;
-    }
-    if a.is_ipv4() {
-        let (IpAddr::V4(address_a), IpAddr::V4(address_b)) = (a.address, b.address) else {
-            return false;
-        };
-        let prefix = a.prefix_len.min(b.prefix_len);
-        let mask = u32::MAX << (32 - prefix);
-        u32::from(address_a) & mask == u32::from(address_b) & mask
-    } else {
-        let (IpAddr::V6(address_a), IpAddr::V6(address_b)) = (a.address, b.address) else {
-            return false;
-        };
-        let prefix = a.prefix_len.min(b.prefix_len);
-        let mask = u128::MAX << (128 - prefix);
-        u128::from(address_a) & mask == u128::from(address_b) & mask
-    }
-}
-
-fn in_use_error(subnet: Subnet, in_use: &[(Subnet, String)]) -> Option<String> {
-    in_use
-        .iter()
-        .find(|(other, _)| overlaps(subnet, *other))
-        .map(|(other, owner)| {
-            format!(
-                "subnet {}/{} is already in use by {owner}",
-                other.address, other.prefix_len
-            )
-        })
-}
-
-fn pick_automatic_ipv4(in_use: &[(Subnet, String)]) -> Result<Subnet, String> {
-    (65..=254)
-        .map(|third| Subnet {
-            address: IpAddr::V4(Ipv4Addr::new(192, 168, third, 0)),
-            prefix_len: 24,
-        })
-        .find(|candidate| in_use_error(*candidate, in_use).is_none())
-        .ok_or_else(|| "no free automatic IPv4 subnet".to_owned())
-}
-
-fn pick_automatic_ipv6(in_use: &[(Subnet, String)]) -> Result<Subnet, String> {
-    for _ in 0..100 {
-        let mut bytes = [0u8; 8];
-        std::fs::File::open("/dev/urandom")
-            .and_then(|mut f| f.read_exact(&mut bytes))
-            .map_err(|e| e.to_string())?;
-        let candidate = Subnet {
-            address: IpAddr::V6(Ipv6Addr::from(
-                u128::from((0xfd_u64 << 56) | u64::from_le_bytes(bytes)) << 64,
-            )),
-            prefix_len: 64,
-        };
-        if in_use_error(candidate, in_use).is_none() {
-            return Ok(candidate);
-        }
-    }
-    Err("no free automatic IPv6 subnet".into())
-}
-
-fn choose_ipv4(
-    mode: NetworkAttachmentMode,
-    has_ipv4: bool,
-    spec: Option<SubnetSpec>,
-    in_use: &[(Subnet, String)],
-) -> Result<Option<Subnet>, String> {
-    if !has_ipv4 {
-        return Ok(None);
-    }
-    if mode == NetworkAttachmentMode::Bridged {
-        return Ok(None);
-    }
-    let Some(spec) = spec else {
-        // Present but unknown: pick an automatic subnet.
-        return pick_automatic_ipv4(in_use).map(Some);
-    };
-    let subnet = spec.subnet;
-    let IpAddr::V4(address) = subnet.address else {
-        return Err("IPv4 subnet must be an IPv4 address".into());
-    };
-    if !(8..=30).contains(&subnet.prefix_len) {
-        return Err("IPv4 subnet must be /8 through /30".into());
-    }
-    let mask = u32::MAX << (32 - subnet.prefix_len);
-    if u32::from(address) & !mask != 0 || !address.is_private() {
-        return Err("IPv4 subnet must be aligned and private".into());
-    }
-    if spec.chosen {
-        return match in_use_error(subnet, in_use) {
-            Some(error) => Err(error),
-            None => Ok(Some(subnet)),
-        };
-    }
-    if in_use_error(subnet, in_use).is_none() {
-        return Ok(Some(subnet));
-    }
-    pick_automatic_ipv4(in_use).map(Some)
-}
-
-fn choose_ipv6(
-    mode: NetworkAttachmentMode,
-    has_ipv6: bool,
-    spec: Option<SubnetSpec>,
-    in_use: &[(Subnet, String)],
-) -> Result<Option<Subnet>, String> {
-    if !has_ipv6 {
-        return Ok(None);
-    }
-    if mode == NetworkAttachmentMode::Bridged {
-        return Ok(None);
-    }
-    let Some(spec) = spec else {
-        // Present but unknown: shared networks get a routable
-        // automatic subnet; host-only IPv6 stays link-local only.
-        return if mode == NetworkAttachmentMode::HostOnly {
-            Ok(None)
-        } else {
-            pick_automatic_ipv6(in_use).map(Some)
-        };
-    };
-    let subnet = spec.subnet;
-    let IpAddr::V6(address) = subnet.address else {
-        return Err("IPv6 subnet must be an IPv6 address".into());
-    };
-    if subnet.prefix_len != 64
-        || address.octets()[0] != 0xfd
-        || u128::from(address) & u128::from(u64::MAX) != 0
-    {
-        return Err("IPv6 subnet must be a fd00::/8 /64".into());
-    }
-    if mode == NetworkAttachmentMode::HostOnly && spec.chosen {
-        return Err(
-            "chosen IPv6 subnet on a host-only network is not supported yet; create the network without --subnet"
-                .into(),
-        );
-    }
-    if spec.chosen {
-        return match in_use_error(subnet, in_use) {
-            Some(error) => Err(error),
-            None => Ok(Some(subnet)),
-        };
-    }
-    if in_use_error(subnet, in_use).is_none() {
-        return Ok(Some(subnet));
-    }
-    pick_automatic_ipv6(in_use).map(Some)
-}
-
 /// Subnets already taken: Clankerd's running networks, plus the Mac's
 /// own interface subnets (other tools and other state directories).
+/// A network's state is dropped only when its last session ends, so
+/// a network macOS has not finished removing still counts as in use
+/// (and a re-attach under the per-network guard reuses its state).
 fn in_use_subnets() -> Vec<(Subnet, String)> {
     let mut in_use = Vec::new();
     for (id, state) in network_states().lock().unwrap().iter() {
-        for subnet in [state.ipv4, state.ipv6].into_iter().flatten() {
+        for subnet in [state.ipv4, state.ipv6, state.internal_ipv4]
+            .into_iter()
+            .flatten()
+        {
             in_use.push((subnet, format!("Clankerd network {id}")));
         }
     }
@@ -434,7 +322,7 @@ fn local_subnets() -> Vec<(Subnet, String)> {
                         let addr = &*(item.ifa_addr as *const libc::sockaddr_in);
                         let mask = &*(item.ifa_netmask as *const libc::sockaddr_in);
                         let prefix = mask.sin_addr.s_addr.count_ones() as u8;
-                        if (8..=30).contains(&prefix) {
+                        if (1..=32).contains(&prefix) {
                             let address = Ipv4Addr::from(addr.sin_addr.s_addr.to_ne_bytes());
                             let masked =
                                 Ipv4Addr::from(u32::from(address) & (u32::MAX << (32 - prefix)));
@@ -456,14 +344,15 @@ fn local_subnets() -> Vec<(Subnet, String)> {
                             .iter()
                             .map(|b| b.count_ones())
                             .sum::<u32>() as u8;
-                        if prefix == 64 {
+                        if (1..=128).contains(&prefix) {
                             let address = Ipv6Addr::from(addr.sin6_addr.s6_addr);
-                            let masked = Ipv6Addr::from(u128::from(address) & (u128::MAX << 64));
+                            let masked =
+                                Ipv6Addr::from(u128::from(address) & (u128::MAX << (128 - prefix)));
                             if !masked.is_unicast_link_local() {
                                 subnets.push((
                                     Subnet {
                                         address: IpAddr::V6(masked),
-                                        prefix_len: 64,
+                                        prefix_len: prefix,
                                     },
                                     format!(
                                         "Mac network interface {name} (not a Clankerd network)"
@@ -566,143 +455,4 @@ pub fn run() -> ! {
         disconnected,
         shutdown,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn v4(text: &str) -> Subnet {
-        let (address, prefix_len) = text.split_once('/').unwrap();
-        Subnet {
-            address: address.parse().unwrap(),
-            prefix_len: prefix_len.parse().unwrap(),
-        }
-    }
-    fn v6(text: &str) -> Subnet {
-        let (address, prefix_len) = text.split_once('/').unwrap();
-        Subnet {
-            address: address.parse().unwrap(),
-            prefix_len: prefix_len.parse().unwrap(),
-        }
-    }
-    fn spec(subnet: Subnet, chosen: bool) -> SubnetSpec {
-        SubnetSpec { subnet, chosen }
-    }
-    fn in_use(entries: Vec<Subnet>) -> Vec<(Subnet, String)> {
-        entries
-            .into_iter()
-            .map(|s| (s, "owner".to_owned()))
-            .collect()
-    }
-
-    #[test]
-    fn automatic_ipv4_uses_a_free_saved_subnet_and_picks_a_new_one_when_taken() {
-        let free = choose_ipv4(
-            NetworkAttachmentMode::Shared,
-            true,
-            Some(spec(v4("192.168.105.0/24"), false)),
-            &in_use(vec![v4("192.168.106.0/24")]),
-        )
-        .unwrap();
-        assert_eq!(free, Some(v4("192.168.105.0/24")));
-        let picked = choose_ipv4(
-            NetworkAttachmentMode::Shared,
-            true,
-            Some(spec(v4("192.168.105.0/24"), false)),
-            &in_use(vec![v4("192.168.105.0/24")]),
-        )
-        .unwrap();
-        assert_eq!(picked, Some(v4("192.168.65.0/24")));
-    }
-
-    #[test]
-    fn chosen_ipv4_that_is_in_use_fails_naming_the_subnet_and_owner() {
-        let error = choose_ipv4(
-            NetworkAttachmentMode::Shared,
-            true,
-            Some(spec(v4("192.168.105.0/24"), true)),
-            &in_use(vec![v4("192.168.105.0/24")]),
-        )
-        .unwrap_err();
-        assert!(error.contains("192.168.105.0"), "{error}");
-        assert!(error.contains("owner"), "{error}");
-    }
-
-    #[test]
-    fn automatic_ipv6_uses_a_free_saved_subnet_and_picks_a_new_one_when_taken() {
-        let free = choose_ipv6(
-            NetworkAttachmentMode::Shared,
-            true,
-            Some(spec(v6("fd42:1::/64"), false)),
-            &in_use(vec![v6("fd42:2::/64")]),
-        )
-        .unwrap();
-        assert_eq!(free, Some(v6("fd42:1::/64")));
-        let picked = choose_ipv6(
-            NetworkAttachmentMode::Shared,
-            true,
-            Some(spec(v6("fd42:1::/64"), false)),
-            &in_use(vec![v6("fd42:1::/64")]),
-        )
-        .unwrap();
-        assert!(picked.is_some_and(|subnet| {
-            subnet.is_ipv6()
-                && subnet.prefix_len == 64
-                && subnet.address != v6("fd42:1::/64").address
-        }));
-    }
-
-    #[test]
-    fn chosen_ipv6_that_is_in_use_fails_and_host_only_chosen_ipv6_is_unsupported() {
-        assert!(
-            choose_ipv6(
-                NetworkAttachmentMode::Shared,
-                true,
-                Some(spec(v6("fd42:1::/64"), true)),
-                &in_use(vec![v6("fd42:1::/64")])
-            )
-            .unwrap_err()
-            .contains("fd42:1::")
-        );
-        let error = choose_ipv6(
-            NetworkAttachmentMode::HostOnly,
-            true,
-            Some(spec(v6("fd42:1::/64"), true)),
-            &[],
-        )
-        .unwrap_err();
-        assert!(error.contains("host-only"), "{error}");
-        assert!(error.contains("--subnet"), "{error}");
-    }
-
-    #[test]
-    fn an_ipv6_only_network_needs_no_ipv4() {
-        assert_eq!(
-            choose_ipv4(NetworkAttachmentMode::Shared, false, None, &[]).unwrap(),
-            None
-        );
-    }
-
-    #[test]
-    fn present_families_without_a_known_subnet_are_picked_by_the_helper() {
-        assert_eq!(
-            choose_ipv4(NetworkAttachmentMode::Shared, true, None, &[]).unwrap(),
-            Some(v4("192.168.65.0/24"))
-        );
-        assert!(
-            choose_ipv6(NetworkAttachmentMode::Shared, true, None, &[])
-                .unwrap()
-                .is_some()
-        );
-        // Host-only IPv6 stays link-local only: no routable subnet.
-        assert_eq!(
-            choose_ipv6(NetworkAttachmentMode::HostOnly, true, None, &[]).unwrap(),
-            None
-        );
-        assert_eq!(
-            choose_ipv6(NetworkAttachmentMode::Shared, false, None, &[]).unwrap(),
-            None
-        );
-    }
 }
