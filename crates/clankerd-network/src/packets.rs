@@ -95,7 +95,7 @@ fn timeout(ready: bool, deadlines: [Option<Instant>; 2]) -> i32 {
 }
 
 pub fn forward(
-    mut interface: impl PacketIo,
+    interface: &mut impl PacketIo,
     socket: UnixDatagram,
     active: Arc<AtomicBool>,
     policy: Policy,
@@ -328,7 +328,7 @@ mod tests {
             let writes = Arc::new(AtomicUsize::new(0));
             let blocked = Arc::new(AtomicBool::new(blocked));
             let (tx, outgoing) = mpsc::channel();
-            let interface = TestInterface {
+            let mut interface = TestInterface {
                 notifications,
                 incoming: Arc::new(Mutex::new(incoming.into())),
                 outgoing: tx,
@@ -337,7 +337,8 @@ mod tests {
                 blocked: blocked.clone(),
             };
             let running = active.clone();
-            let worker = std::thread::spawn(move || forward(interface, socket, running, policy));
+            let worker =
+                std::thread::spawn(move || forward(&mut interface, socket, running, policy));
             wake.send(&[0]).unwrap();
             Self {
                 guest,

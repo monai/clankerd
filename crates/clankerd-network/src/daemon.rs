@@ -1,4 +1,4 @@
-use crate::interface::{self, Interface};
+use crate::interface::{self, CreateError, Interface, StopOutcome, discard_interface};
 use clankerd_network_ipc::{
     Caller, NetworkAttachmentMode, Reply, Request, Response, Server, Subnet, SubnetSpec,
 };
@@ -10,25 +10,27 @@ use std::{
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
-    thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 struct Session {
     network_id: String,
     machine_id: String,
     active: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
     wake: Arc<UnixDatagram>,
+    stop: mpsc::Sender<()>,
 }
 impl Drop for Session {
     fn drop(&mut self) {
+        // Never join the worker or stop vmnet here: that could hold a
+        // registry lock across a macOS call or panic on a worker failure.
+        // The worker waits for `stop` and removes its interface in the
+        // background.
         self.active.store(false, Ordering::Relaxed);
         let _ = self.wake.send(&[0]);
-        if let Some(worker) = self.worker.take() {
-            worker.join().unwrap();
-        }
+        let _ = self.stop.send(());
     }
 }
 /// Routable subnets a running network resolved, shared by its machines.
@@ -40,28 +42,112 @@ struct NetworkState {
     /// only in the helper table and never reported or saved.
     internal_ipv4: Option<Subnet>,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RemovalProgress {
+    InProgress,
+    Unfinished,
+}
+/// A network is either running or waiting for macOS to finish removing
+/// its previous run. Its subnets stay in the table and count as in use
+/// while removing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NetworkEntry {
+    Running(NetworkState),
+    Removing {
+        state: NetworkState,
+        progress: RemovalProgress,
+    },
+}
+impl NetworkEntry {
+    fn state(self) -> NetworkState {
+        match self {
+            Self::Running(state) | Self::Removing { state, .. } => state,
+        }
+    }
+}
+/// One machine interface removal not yet confirmed finished by macOS.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct MachineRemoval {
+    network_id: String,
+    progress: RemovalProgress,
+}
 type Sessions = BTreeMap<u64, Session>;
-type Networks = BTreeMap<String, NetworkState>;
+type Networks = BTreeMap<String, NetworkEntry>;
+type MachineRemovals = BTreeMap<String, MachineRemoval>;
 static SESSIONS: OnceLock<Mutex<Sessions>> = OnceLock::new();
 static NETWORK_STATES: OnceLock<Mutex<Networks>> = OnceLock::new();
-static NETWORK_GUARDS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
+static MACHINE_REMOVALS: OnceLock<Mutex<MachineRemovals>> = OnceLock::new();
 fn sessions() -> &'static Mutex<Sessions> {
     SESSIONS.get_or_init(Mutex::default)
 }
 fn network_states() -> &'static Mutex<Networks> {
     NETWORK_STATES.get_or_init(Mutex::default)
 }
+fn machine_removals() -> &'static Mutex<MachineRemovals> {
+    MACHINE_REMOVALS.get_or_init(Mutex::default)
+}
+
+#[derive(Default)]
+struct PendingStart {
+    waiters: usize,
+    timeout: Option<String>,
+}
 /// One lock per network, held across the vmnet call so two machines
 /// starting one network at the same time resolve the same subnets
-/// without holding the registry locks across the call.
-fn network_guard(network_id: &str) -> Arc<Mutex<()>> {
+/// without holding the registry locks across the call. A timed-out
+/// start records its error here so every machine waiting on the same
+/// start fails with that error instead of calling vmnet again.
+struct StartSlot {
+    guard: Mutex<()>,
+    pending: Mutex<PendingStart>,
+}
+impl StartSlot {
+    fn timeout(&self) -> Option<String> {
+        self.pending.lock().unwrap().timeout.clone()
+    }
+    fn set_timeout(&self, message: String) {
+        self.pending.lock().unwrap().timeout = Some(message);
+    }
+}
+struct PendingGuard<'a> {
+    slot: &'a StartSlot,
+}
+impl Drop for PendingGuard<'_> {
+    fn drop(&mut self) {
+        let mut pending = self.slot.pending.lock().unwrap();
+        pending.waiters -= 1;
+        if pending.waiters == 0 {
+            pending.timeout = None;
+        }
+    }
+}
+type Slots = HashMap<String, Arc<StartSlot>>;
+static NETWORK_GUARDS: OnceLock<Mutex<Slots>> = OnceLock::new();
+fn start_slot(network_id: &str) -> Arc<StartSlot> {
     NETWORK_GUARDS
         .get_or_init(Mutex::default)
         .lock()
         .unwrap()
         .entry(network_id.to_owned())
-        .or_default()
+        .or_insert_with(|| {
+            Arc::new(StartSlot {
+                guard: Mutex::default(),
+                pending: Mutex::default(),
+            })
+        })
         .clone()
+}
+
+const REMOVAL_WAIT: Duration = Duration::from_secs(20);
+const REMOVAL_POLL: Duration = Duration::from_millis(25);
+
+fn start_timeout_error(network_id: &str) -> String {
+    format!("network {network_id} start timed out after 15 seconds")
+}
+fn removal_unfinished_error(network_id: &str) -> String {
+    format!(
+        "network {network_id} is still being removed; the previous vmnet removal has not finished; restart the network helper if it remains stuck"
+    )
 }
 
 fn request(request: Request, caller: Caller) -> Result<Reply, String> {
@@ -133,21 +219,20 @@ fn attach(
         ipv4,
         ipv6,
     )?;
-    let guard = network_guard(&network_id);
-    let _guard = guard.lock().unwrap();
-    // A previous interface for this machine is gone once its session
-    // drop joins the worker, which stops the vmnet interface.
+    remove_previous_machine_session(&machine_id);
+    let slot = start_slot(&network_id);
     {
-        let mut entries = sessions().lock().unwrap();
-        if let Some((connection, _)) = entries
-            .iter()
-            .find(|(_, s)| s.machine_id == machine_id)
-            .map(|(c, s)| (*c, s))
-        {
-            entries.remove(&connection);
-        }
+        let mut pending = slot.pending.lock().unwrap();
+        pending.waiters += 1;
     }
-    let state = network_states().lock().unwrap().get(&network_id).copied();
+    let _guard = slot.guard.lock().unwrap();
+    let _pending = PendingGuard { slot: &slot };
+    if let Some(error) = slot.timeout() {
+        return Err(error);
+    }
+
+    let deadline = Instant::now() + REMOVAL_WAIT;
+    let state = wait_for_ready(&network_id, &machine_id, deadline)?;
     let (ipv4, ipv6, internal_ipv4) = match state {
         Some(state) => (state.ipv4, state.ipv6, state.internal_ipv4),
         None => {
@@ -179,34 +264,76 @@ fn attach(
     let interface_ipv4 = ipv4.or(internal_ipv4);
     let policy = crate::egress::Policy::new(mode, has_ipv4, has_ipv6, ipv4, ipv6)?;
     let interface_id = interface_identity(&format!("{uid}:{machine_id}"));
-    let (interface, _) = Interface::create(
+    let (interface, _) = match Interface::create(
         &interface_id,
         mode,
         bridge_interface.as_deref(),
         interface_ipv4,
         ipv6,
-    )?;
+    ) {
+        Ok(created) => created,
+        Err(CreateError::TimedOut) => {
+            let error = start_timeout_error(&network_id);
+            slot.set_timeout(error.clone());
+            return Err(error);
+        }
+        Err(CreateError::Other(error)) => {
+            return Err(format!("network {network_id}: {error}"));
+        }
+    };
+    let wake = interface.wake();
+    let (socket, guest) = match crate::packets::socket_pair() {
+        Ok(pair) => pair,
+        Err(error) => {
+            discard_interface(interface);
+            return Err(format!(
+                "network {network_id}: cannot create packet socket: {error}"
+            ));
+        }
+    };
+    let active = Arc::new(AtomicBool::new(true));
+    let running = active.clone();
+    let forward_active = running.clone();
+    let (stop_tx, stop_rx) = mpsc::channel();
+    let worker_network = network_id.clone();
+    let worker_machine = machine_id.clone();
+    let _worker = std::thread::spawn(move || {
+        let mut interface = interface;
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::packets::forward(&mut interface, socket, forward_active, policy)
+        }));
+        match outcome {
+            Ok(Ok(counters)) => eprintln!("clankerd-network: packets {counters:?}"),
+            Ok(Err(error)) => eprintln!("clankerd-network: packet forwarding: {error}"),
+            Err(_) => eprintln!("clankerd-network: packet forwarding panicked"),
+        }
+        running.store(false, Ordering::Relaxed);
+        let _ = stop_rx.recv();
+        let late_network = worker_network.clone();
+        let late_machine = worker_machine.clone();
+        match interface.stop(move |success| removal_finished(&late_network, &late_machine, success))
+        {
+            Ok(StopOutcome::Stopped) => removal_finished(&worker_network, &worker_machine, true),
+            Ok(StopOutcome::TimedOut) => {
+                mark_removal_unfinished(
+                    &worker_network,
+                    &worker_machine,
+                    "timed out after 15 seconds",
+                );
+            }
+            Err(error) => mark_removal_unfinished(&worker_network, &worker_machine, &error),
+        }
+    });
     if state.is_none() {
         network_states().lock().unwrap().insert(
             network_id.clone(),
-            NetworkState {
+            NetworkEntry::Running(NetworkState {
                 ipv4,
                 ipv6,
                 internal_ipv4,
-            },
+            }),
         );
     }
-    let wake = interface.wake();
-    let (socket, guest) = crate::packets::socket_pair().map_err(|e| e.to_string())?;
-    let active = Arc::new(AtomicBool::new(true));
-    let running = active.clone();
-    let worker = std::thread::spawn(move || {
-        match crate::packets::forward(interface, socket, running.clone(), policy) {
-            Ok(counters) => eprintln!("clankerd-network: packets {counters:?}"),
-            Err(error) => eprintln!("clankerd-network: packet forwarding: {error}"),
-        }
-        running.store(false, Ordering::Relaxed);
-    });
     let mut response = Response {
         ipv4: ipv4.into_iter().collect(),
         ipv6: ipv6.into_iter().collect(),
@@ -227,14 +354,201 @@ fn attach(
             network_id,
             machine_id,
             active,
-            worker: Some(worker),
             wake,
+            stop: stop_tx,
         },
     );
     Ok(Reply {
         response,
         packet: Some(guest.into()),
     })
+}
+
+/// Remove the machine's previous session under its own network's guard,
+/// before this attach takes the requested network's guard. A machine
+/// moving networks therefore never holds two network guards. The old
+/// worker removes its interface in the background; this start waits for
+/// it in `wait_for_ready` (ticket 12) and fails if it times out.
+fn remove_previous_machine_session(machine_id: &str) {
+    let network_id = sessions()
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(_, session)| session.machine_id == machine_id)
+        .map(|(_, session)| session.network_id.clone());
+    let Some(network_id) = network_id else {
+        return;
+    };
+    let slot = start_slot(&network_id);
+    let _guard = slot.guard.lock().unwrap();
+    if let Some((session, last_of_network)) = take_machine_session(machine_id) {
+        begin_machine_removal(&session.machine_id, &session.network_id);
+        if last_of_network {
+            begin_network_removal(&session.network_id);
+        }
+        drop(session);
+    }
+}
+
+fn take_machine_session(machine_id: &str) -> Option<(Session, bool)> {
+    let mut entries = sessions().lock().unwrap();
+    let connection = entries
+        .iter()
+        .find(|(_, session)| session.machine_id == machine_id)
+        .map(|(connection, _)| *connection)?;
+    let session = entries.remove(&connection)?;
+    let last_of_network = !entries
+        .values()
+        .any(|other| other.network_id == session.network_id);
+    Some((session, last_of_network))
+}
+
+fn begin_network_removal(network_id: &str) {
+    let mut states = network_states().lock().unwrap();
+    if let Some(NetworkEntry::Running(state)) = states.get(network_id).copied() {
+        states.insert(
+            network_id.to_owned(),
+            NetworkEntry::Removing {
+                state,
+                progress: RemovalProgress::InProgress,
+            },
+        );
+    }
+}
+fn begin_machine_removal(machine_id: &str, network_id: &str) {
+    machine_removals().lock().unwrap().insert(
+        machine_id.to_owned(),
+        MachineRemoval {
+            network_id: network_id.to_owned(),
+            progress: RemovalProgress::InProgress,
+        },
+    );
+}
+
+/// Wait for a previous network run and the machine's own previous
+/// interface to finish removing. An in-flight removal waits; a timed-out
+/// or failed removal fails the start immediately. No registry lock is
+/// held between polls.
+fn wait_for_ready(
+    network_id: &str,
+    machine_id: &str,
+    deadline: Instant,
+) -> Result<Option<NetworkState>, String> {
+    loop {
+        let (own_removal, network_removal, network_unfinished) = {
+            let removals = machine_removals().lock().unwrap();
+            let own = removals.get(machine_id).cloned();
+            let network_removal = removals
+                .values()
+                .any(|removal| removal.network_id == network_id);
+            let network_unfinished = removals.iter().any(|(id, removal)| {
+                removal.network_id == network_id
+                    && removal.progress == RemovalProgress::Unfinished
+                    && id != machine_id
+            });
+            (own, network_removal, network_unfinished)
+        };
+        let entry = network_states().lock().unwrap().get(network_id).copied();
+        if let Some(NetworkEntry::Removing {
+            progress: RemovalProgress::Unfinished,
+            ..
+        }) = entry
+        {
+            return Err(removal_unfinished_error(network_id));
+        }
+        if network_unfinished {
+            return Err(removal_unfinished_error(network_id));
+        }
+        if let Some(removal) = &own_removal
+            && removal.progress == RemovalProgress::Unfinished
+        {
+            return Err(removal_unfinished_error(&removal.network_id));
+        }
+        let network_removing = matches!(entry, Some(NetworkEntry::Removing { .. }));
+        match entry {
+            Some(NetworkEntry::Running(state))
+                if own_removal.is_none() && !network_removal && !network_removing =>
+            {
+                return Ok(Some(state));
+            }
+            None if own_removal.is_none() && !network_removal => return Ok(None),
+            _ => {}
+        }
+        if Instant::now() >= deadline {
+            let error_network = if network_removing || network_removal {
+                network_id
+            } else {
+                own_removal
+                    .as_ref()
+                    .map_or(network_id, |removal| removal.network_id.as_str())
+            };
+            eprintln!(
+                "clankerd-network: network {error_network} vmnet removal has not finished after {} seconds; the network stays in the helper table until macOS finishes removing it or the helper restarts",
+                REMOVAL_WAIT.as_secs()
+            );
+            return Err(removal_unfinished_error(error_network));
+        }
+        std::thread::sleep(REMOVAL_POLL);
+    }
+}
+
+fn mark_removal_unfinished(network_id: &str, machine_id: &str, reason: &str) {
+    let mut still_in_table = false;
+    {
+        let mut removals = machine_removals().lock().unwrap();
+        if let Some(removal) = removals.get_mut(machine_id)
+            && removal.network_id == network_id
+        {
+            removal.progress = RemovalProgress::Unfinished;
+            still_in_table = true;
+        }
+    }
+    {
+        let mut states = network_states().lock().unwrap();
+        if let Some(NetworkEntry::Removing { progress, .. }) = states.get_mut(network_id) {
+            *progress = RemovalProgress::Unfinished;
+            still_in_table = true;
+        }
+    }
+    if still_in_table {
+        eprintln!(
+            "clankerd-network: network {network_id} vmnet interface removal {reason}; the network stays in the helper table until macOS finishes removing it or the helper restarts"
+        );
+    } else {
+        eprintln!(
+            "clankerd-network: network {network_id} vmnet interface removal {reason}; macOS has already finished removing it"
+        );
+    }
+}
+
+fn removal_finished(network_id: &str, machine_id: &str, success: bool) {
+    {
+        let mut removals = machine_removals().lock().unwrap();
+        let matches_machine = removals
+            .get(machine_id)
+            .is_some_and(|removal| removal.network_id == network_id);
+        if matches_machine {
+            if success {
+                removals.remove(machine_id);
+            } else if let Some(removal) = removals.get_mut(machine_id) {
+                removal.progress = RemovalProgress::Unfinished;
+            }
+        }
+    }
+    let mut states = network_states().lock().unwrap();
+    let removing = matches!(states.get(network_id), Some(NetworkEntry::Removing { .. }));
+    if success {
+        if removing {
+            states.remove(network_id);
+        }
+    } else {
+        if let Some(NetworkEntry::Removing { progress, .. }) = states.get_mut(network_id) {
+            *progress = RemovalProgress::Unfinished;
+        }
+        eprintln!(
+            "clankerd-network: late vmnet removal for network {network_id} did not succeed; the network stays in the helper table until the helper restarts"
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -286,14 +600,21 @@ fn validate(
     Ok(())
 }
 
-/// Subnets already taken: Clankerd's running networks, plus the Mac's
-/// own interface subnets (other tools and other state directories).
-/// A network's state is dropped only when its last session ends, so
-/// a network macOS has not finished removing still counts as in use
-/// (and a re-attach under the per-network guard reuses its state).
+/// Subnets already taken: Clankerd's running or removing networks, plus
+/// the Mac's own interface subnets (other tools and other state
+/// directories). A network remains in the table until macOS finishes
+/// removing it, so its subnets count as in use until then or until the
+/// helper restarts.
 fn in_use_subnets() -> Vec<(Subnet, String)> {
+    let entries: Vec<(String, NetworkState)> = {
+        let states = network_states().lock().unwrap();
+        states
+            .iter()
+            .map(|(id, entry)| (id.clone(), entry.state()))
+            .collect()
+    };
     let mut in_use = Vec::new();
-    for (id, state) in network_states().lock().unwrap().iter() {
+    for (id, state) in entries {
         for subnet in [state.ipv4, state.ipv6, state.internal_ipv4]
             .into_iter()
             .flatten()
@@ -372,31 +693,39 @@ fn local_subnets() -> Vec<(Subnet, String)> {
 }
 
 fn disconnected(connection: u64) {
-    let network_ids: Vec<String> = sessions()
+    let network_id = sessions()
         .lock()
         .unwrap()
-        .iter()
-        .filter(|(c, _)| **c == connection)
-        .map(|(_, s)| s.network_id.clone())
-        .collect();
-    for network_id in network_ids {
-        let guard = network_guard(&network_id);
-        let _guard = guard.lock().unwrap();
-        sessions().lock().unwrap().remove(&connection);
-        let still_used = sessions()
-            .lock()
-            .unwrap()
-            .values()
-            .any(|s| s.network_id == network_id);
-        if !still_used {
-            network_states().lock().unwrap().remove(&network_id);
+        .get(&connection)
+        .map(|session| session.network_id.clone());
+    let Some(network_id) = network_id else {
+        return;
+    };
+    let slot = start_slot(&network_id);
+    let _guard = slot.guard.lock().unwrap();
+    let (session, last_of_network) = {
+        let mut entries = sessions().lock().unwrap();
+        let session = entries.remove(&connection);
+        let last_of_network = session.as_ref().is_some_and(|session| {
+            !entries
+                .values()
+                .any(|other| other.network_id == session.network_id)
+        });
+        (session, last_of_network)
+    };
+    if let Some(session) = session {
+        begin_machine_removal(&session.machine_id, &session.network_id);
+        if last_of_network {
+            begin_network_removal(&session.network_id);
         }
+        drop(session);
     }
 }
 
 fn shutdown() {
     sessions().lock().unwrap().clear();
     network_states().lock().unwrap().clear();
+    machine_removals().lock().unwrap().clear();
 }
 
 fn identity_bytes(id: &str) -> [u8; 32] {
