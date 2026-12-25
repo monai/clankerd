@@ -81,7 +81,7 @@ def smoke(server, state, image, host_only_subnet=None):
                     "prefix_len": host_only_subnet.prefixlen,
                 }
                 created = call("network_create", {
-                    "name": network_name, "mode": "host-only", "subnet": str(host_only_subnet),
+                    "name": network_name, "mode": "host-only", "subnet": [str(host_only_subnet)],
                 })
                 require(created["result"][0]["success"], created)
                 inspection = call("network_inspect", {"names": [network_name]})
