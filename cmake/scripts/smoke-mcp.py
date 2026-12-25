@@ -92,6 +92,7 @@ def smoke(server, state, image, host_only_subnet=None):
                     and network["ipv6"] is None,  # the subnet alone selects IPv4
                     inspection,
                 )
+                network_id = network["id"]
                 run_args["network"] = network_name
 
             started = call("machine_run", run_args, timeout_seconds=300)
@@ -101,8 +102,8 @@ def smoke(server, state, image, host_only_subnet=None):
                 machine, = inspection["result"]
                 config = machine["host_config"]
                 # The mode and subnets live on the network record; the
-                # machine holds only the network's name.
-                require(config["virtual_network"] == network_name, inspection)
+                # machine holds only the network's ID.
+                require(config["virtual_network"] == network_id, inspection)
             result = call("machine_exec", {
                 "machine": "smoke", "cmd": ["/bin/sh", "-c", "printf smoke-ok"],
                 "wait_seconds": 0, "timeout_seconds": 30,
