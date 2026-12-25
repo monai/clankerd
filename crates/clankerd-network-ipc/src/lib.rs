@@ -35,8 +35,26 @@ impl std::str::FromStr for NetworkAttachmentMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Subnet {
+    #[serde(
+        serialize_with = "serialize_ip_address",
+        deserialize_with = "deserialize_ip_address"
+    )]
     pub address: std::net::IpAddr,
     pub prefix_len: u8,
+}
+fn serialize_ip_address<S: serde::Serializer>(
+    address: &std::net::IpAddr,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&address.to_string())
+}
+fn deserialize_ip_address<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<std::net::IpAddr, D::Error> {
+    let address = <String as serde::Deserialize>::deserialize(deserializer)?;
+    address
+        .parse::<std::net::IpAddr>()
+        .map_err(<D::Error as serde::de::Error>::custom)
 }
 impl Subnet {
     pub const fn is_ipv4(self) -> bool {
@@ -151,7 +169,12 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
-    use super::NetworkAttachmentMode;
+    use super::{NetworkAttachmentMode, Request, Response, Subnet, SubnetSpec};
+    use serde::ser::{
+        Serialize, SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant,
+        SerializeTuple, SerializeTupleStruct, SerializeTupleVariant, Serializer,
+    };
+    use serde_json::Value;
 
     #[test]
     fn network_attachment_modes_use_canonical_wire_names() {
@@ -168,6 +191,367 @@ mod tests {
                 serde_json::from_value::<NetworkAttachmentMode>(wire).unwrap(),
                 mode
             );
+        }
+    }
+
+    #[test]
+    fn attach_with_subnets_round_trips_across_non_human_readable_serialization_and_content_replay()
+    {
+        let request = Request::Attach {
+            network_id: "network-1".into(),
+            mode: NetworkAttachmentMode::HostOnly,
+            bridge_interface: None,
+            machine_id: "machine-1".into(),
+            has_ipv4: true,
+            has_ipv6: true,
+            ipv4: Some(SubnetSpec {
+                subnet: Subnet {
+                    address: "192.168.231.0".parse().unwrap(),
+                    prefix_len: 24,
+                },
+                chosen: true,
+            }),
+            ipv6: Some(SubnetSpec {
+                subnet: Subnet {
+                    address: "fd42::".parse().unwrap(),
+                    prefix_len: 64,
+                },
+                chosen: false,
+            }),
+        };
+        let wire = request.serialize(WireSerializer).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Request>(wire.clone()).unwrap(),
+            request
+        );
+        assert_eq!(wire["action"], Value::from("attach"));
+        assert_eq!(
+            wire["ipv4"]["subnet"]["address"],
+            Value::from("192.168.231.0")
+        );
+        assert_eq!(wire["ipv6"]["subnet"]["address"], Value::from("fd42::"));
+
+        let response = Response {
+            ipv4: vec![Subnet {
+                address: "192.168.231.0".parse().unwrap(),
+                prefix_len: 24,
+            }],
+            ipv6: vec![Subnet {
+                address: "fd42::".parse().unwrap(),
+                prefix_len: 64,
+            }],
+            connected: true,
+            interfaces: vec!["bridge1".into()],
+        };
+        let wire = response.serialize(WireSerializer).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Response>(wire.clone()).unwrap(),
+            response
+        );
+        assert_eq!(wire["ipv4"][0]["address"], Value::from("192.168.231.0"));
+        assert_eq!(wire["ipv6"][0]["address"], Value::from("fd42::"));
+    }
+
+    struct WireSerializer;
+
+    fn wire_error(message: &'static str) -> serde_json::Error {
+        <serde_json::Error as serde::ser::Error>::custom(message)
+    }
+
+    macro_rules! wire_number {
+        ($method:ident, $ty:ty) => {
+            fn $method(self, value: $ty) -> Result<Value, serde_json::Error> {
+                Ok(Value::from(value))
+            }
+        };
+    }
+
+    impl Serializer for WireSerializer {
+        type Ok = Value;
+        type Error = serde_json::Error;
+        type SerializeSeq = WireSeq;
+        type SerializeTuple = WireSeq;
+        type SerializeTupleStruct = WireSeq;
+        type SerializeTupleVariant = WireSeq;
+        type SerializeMap = WireDict;
+        type SerializeStruct = WireDict;
+        type SerializeStructVariant = WireDict;
+
+        wire_number!(serialize_bool, bool);
+        wire_number!(serialize_i8, i8);
+        wire_number!(serialize_i16, i16);
+        wire_number!(serialize_i32, i32);
+        wire_number!(serialize_i64, i64);
+        wire_number!(serialize_u8, u8);
+        wire_number!(serialize_u16, u16);
+        wire_number!(serialize_u32, u32);
+        wire_number!(serialize_u64, u64);
+        wire_number!(serialize_f32, f32);
+        wire_number!(serialize_f64, f64);
+
+        fn serialize_i128(self, value: i128) -> Result<Value, Self::Error> {
+            Ok(Value::from(
+                i64::try_from(value).map_err(|_| wire_error("i128 out of range"))?,
+            ))
+        }
+        fn serialize_u128(self, value: u128) -> Result<Value, Self::Error> {
+            Ok(Value::from(
+                u64::try_from(value).map_err(|_| wire_error("u128 out of range"))?,
+            ))
+        }
+        fn serialize_char(self, value: char) -> Result<Value, Self::Error> {
+            Ok(Value::String(value.to_string()))
+        }
+        fn serialize_str(self, value: &str) -> Result<Value, Self::Error> {
+            Ok(Value::String(value.to_owned()))
+        }
+        fn serialize_bytes(self, value: &[u8]) -> Result<Value, Self::Error> {
+            Ok(Value::Array(
+                value.iter().map(|byte| Value::from(*byte)).collect(),
+            ))
+        }
+        fn serialize_none(self) -> Result<Value, Self::Error> {
+            Ok(Value::Null)
+        }
+        fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Result<Value, Self::Error> {
+            value.serialize(WireSerializer)
+        }
+        fn serialize_unit(self) -> Result<Value, Self::Error> {
+            Ok(Value::Null)
+        }
+        fn serialize_unit_struct(self, _: &'static str) -> Result<Value, Self::Error> {
+            Ok(Value::Null)
+        }
+        fn serialize_unit_variant(
+            self,
+            _: &'static str,
+            _: u32,
+            variant: &'static str,
+        ) -> Result<Value, Self::Error> {
+            Ok(Value::String(variant.to_owned()))
+        }
+        fn serialize_newtype_struct<T: ?Sized + Serialize>(
+            self,
+            _: &'static str,
+            value: &T,
+        ) -> Result<Value, Self::Error> {
+            value.serialize(WireSerializer)
+        }
+        fn serialize_newtype_variant<T: ?Sized + Serialize>(
+            self,
+            _: &'static str,
+            _: u32,
+            variant: &'static str,
+            value: &T,
+        ) -> Result<Value, Self::Error> {
+            let mut dict = serde_json::Map::new();
+            dict.insert(variant.to_owned(), value.serialize(WireSerializer)?);
+            Ok(Value::Object(dict))
+        }
+        fn serialize_seq(self, _: Option<usize>) -> Result<WireSeq, Self::Error> {
+            Ok(WireSeq::new(None))
+        }
+        fn serialize_tuple(self, _: usize) -> Result<WireSeq, Self::Error> {
+            Ok(WireSeq::new(None))
+        }
+        fn serialize_tuple_struct(self, _: &'static str, _: usize) -> Result<WireSeq, Self::Error> {
+            Ok(WireSeq::new(None))
+        }
+        fn serialize_tuple_variant(
+            self,
+            _: &'static str,
+            _: u32,
+            variant: &'static str,
+            _: usize,
+        ) -> Result<WireSeq, Self::Error> {
+            Ok(WireSeq::new(Some(variant)))
+        }
+        fn serialize_map(self, _: Option<usize>) -> Result<WireDict, Self::Error> {
+            Ok(WireDict::new(None))
+        }
+        fn serialize_struct(self, _: &'static str, _: usize) -> Result<WireDict, Self::Error> {
+            Ok(WireDict::new(None))
+        }
+        fn serialize_struct_variant(
+            self,
+            _: &'static str,
+            _: u32,
+            variant: &'static str,
+            _: usize,
+        ) -> Result<WireDict, Self::Error> {
+            Ok(WireDict::new(Some(variant)))
+        }
+        fn collect_str<T: ?Sized + std::fmt::Display>(
+            self,
+            value: &T,
+        ) -> Result<Value, Self::Error> {
+            Ok(Value::String(value.to_string()))
+        }
+        fn is_human_readable(&self) -> bool {
+            false
+        }
+    }
+
+    struct WireSeq {
+        values: Vec<Value>,
+        variant: Option<&'static str>,
+    }
+    impl WireSeq {
+        fn new(variant: Option<&'static str>) -> Self {
+            Self {
+                values: Vec::new(),
+                variant,
+            }
+        }
+        fn push<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), serde_json::Error> {
+            self.values.push(value.serialize(WireSerializer)?);
+            Ok(())
+        }
+        fn finish(self) -> Result<Value, serde_json::Error> {
+            let array = Value::Array(self.values);
+            Ok(match self.variant {
+                Some(key) => {
+                    let mut dict = serde_json::Map::new();
+                    dict.insert(key.to_owned(), array);
+                    Value::Object(dict)
+                }
+                None => array,
+            })
+        }
+    }
+    impl SerializeSeq for WireSeq {
+        type Ok = Value;
+        type Error = serde_json::Error;
+        fn serialize_element<T: ?Sized + Serialize>(
+            &mut self,
+            value: &T,
+        ) -> Result<(), Self::Error> {
+            self.push(value)
+        }
+        fn end(self) -> Result<Value, Self::Error> {
+            self.finish()
+        }
+    }
+    impl SerializeTuple for WireSeq {
+        type Ok = Value;
+        type Error = serde_json::Error;
+        fn serialize_element<T: ?Sized + Serialize>(
+            &mut self,
+            value: &T,
+        ) -> Result<(), Self::Error> {
+            self.push(value)
+        }
+        fn end(self) -> Result<Value, Self::Error> {
+            self.finish()
+        }
+    }
+    impl SerializeTupleStruct for WireSeq {
+        type Ok = Value;
+        type Error = serde_json::Error;
+        fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
+            self.push(value)
+        }
+        fn end(self) -> Result<Value, Self::Error> {
+            self.finish()
+        }
+    }
+    impl SerializeTupleVariant for WireSeq {
+        type Ok = Value;
+        type Error = serde_json::Error;
+        fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
+            self.push(value)
+        }
+        fn end(self) -> Result<Value, Self::Error> {
+            self.finish()
+        }
+    }
+
+    struct WireDict {
+        values: serde_json::Map<String, Value>,
+        key: Option<String>,
+        variant: Option<&'static str>,
+    }
+    impl WireDict {
+        fn new(variant: Option<&'static str>) -> Self {
+            Self {
+                values: serde_json::Map::new(),
+                key: None,
+                variant,
+            }
+        }
+        fn insert<T: ?Sized + Serialize>(
+            &mut self,
+            key: &str,
+            value: &T,
+        ) -> Result<(), serde_json::Error> {
+            self.values
+                .insert(key.to_owned(), value.serialize(WireSerializer)?);
+            Ok(())
+        }
+        fn finish(self) -> Result<Value, serde_json::Error> {
+            if self.key.is_some() {
+                return Err(wire_error("map key without value"));
+            }
+            let dict = Value::Object(self.values);
+            Ok(match self.variant {
+                Some(key) => {
+                    let mut outer = serde_json::Map::new();
+                    outer.insert(key.to_owned(), dict);
+                    Value::Object(outer)
+                }
+                None => dict,
+            })
+        }
+    }
+    impl SerializeMap for WireDict {
+        type Ok = Value;
+        type Error = serde_json::Error;
+        fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Result<(), Self::Error> {
+            match key.serialize(WireSerializer)? {
+                Value::String(key) => {
+                    self.key = Some(key);
+                    Ok(())
+                }
+                _ => Err(wire_error("wire map keys must serialize as strings")),
+            }
+        }
+        fn serialize_value<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
+            let key = self
+                .key
+                .take()
+                .ok_or_else(|| wire_error("map key missing"))?;
+            self.insert(&key, value)
+        }
+        fn end(self) -> Result<Value, Self::Error> {
+            self.finish()
+        }
+    }
+    impl SerializeStruct for WireDict {
+        type Ok = Value;
+        type Error = serde_json::Error;
+        fn serialize_field<T: ?Sized + Serialize>(
+            &mut self,
+            key: &'static str,
+            value: &T,
+        ) -> Result<(), Self::Error> {
+            self.insert(key, value)
+        }
+        fn end(self) -> Result<Value, Self::Error> {
+            self.finish()
+        }
+    }
+    impl SerializeStructVariant for WireDict {
+        type Ok = Value;
+        type Error = serde_json::Error;
+        fn serialize_field<T: ?Sized + Serialize>(
+            &mut self,
+            key: &'static str,
+            value: &T,
+        ) -> Result<(), Self::Error> {
+            self.insert(key, value)
+        }
+        fn end(self) -> Result<Value, Self::Error> {
+            self.finish()
         }
     }
 }

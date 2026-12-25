@@ -20,6 +20,10 @@ fn protocol_models_round_trip_through_native_objects() {
         address: "192.168.231.0".parse().unwrap(),
         prefix_len: 24,
     };
+    let ipv6 = Subnet {
+        address: IpAddr::from([0xfd, 0x42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        prefix_len: 64,
+    };
     for request in [
         Request::Attach {
             network_id: "network-1".into(),
@@ -44,6 +48,19 @@ fn protocol_models_round_trip_through_native_objects() {
             ipv4: None,
             ipv6: None,
         },
+        Request::Attach {
+            network_id: "network-3".into(),
+            mode: NetworkAttachmentMode::HostOnly,
+            bridge_interface: None,
+            machine_id: "machine-3".into(),
+            has_ipv4: false,
+            has_ipv6: true,
+            ipv4: None,
+            ipv6: Some(SubnetSpec {
+                subnet: ipv6,
+                chosen: false,
+            }),
+        },
         Request::Status {
             machine_id: "machine-1".into(),
         },
@@ -53,10 +70,7 @@ fn protocol_models_round_trip_through_native_objects() {
     }
     round_trip(Ok::<_, String>(Response {
         ipv4: vec![ipv4],
-        ipv6: vec![Subnet {
-            address: IpAddr::from([0xfd, 0x42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-            prefix_len: 64,
-        }],
+        ipv6: vec![ipv6],
         connected: true,
         interfaces: vec!["bridge1".into()],
     }));
@@ -84,6 +98,26 @@ fn fields_use_native_types_and_preserve_full_width_integers() {
         (c"enabled", &raw const ffi::_xpc_type_bool),
     ] {
         assert!(object.borrow().get(key).unwrap().unwrap().is(ty));
+    }
+    for subnet in [
+        Subnet {
+            address: "192.168.231.0".parse().unwrap(),
+            prefix_len: 24,
+        },
+        Subnet {
+            address: "fd42::".parse().unwrap(),
+            prefix_len: 64,
+        },
+    ] {
+        let object = to_object(&subnet).unwrap();
+        assert!(
+            object
+                .borrow()
+                .get(c"address")
+                .unwrap()
+                .unwrap()
+                .is(&raw const ffi::_xpc_type_string)
+        );
     }
     assert!(to_object(&u128::MAX).is_err());
     assert!(to_object("embedded\0nul").is_err());
