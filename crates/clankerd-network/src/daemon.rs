@@ -225,13 +225,13 @@ fn attach(
     let (ipv4, ipv6) = match state {
         Some(state) => (state.ipv4, state.ipv6),
         None => {
-            let in_use = in_use_subnets();
+            let in_use = in_use_subnets()?;
             let ipv4 = crate::subnets::choose(&in_use, crate::subnets::Family::Ipv4, mode, ipv4)?;
             let ipv6 = crate::subnets::choose(&in_use, crate::subnets::Family::Ipv6, mode, ipv6)?;
             (ipv4, ipv6)
         }
     };
-    let policy = crate::egress::Policy::new(mode, ipv4, ipv6)?;
+    let policy = crate::egress::Policy::new(mode, ipv4, ipv6);
     let interface_id = interface_identity(&format!("{uid}:{machine_id}"));
     let (interface, _) =
         match Interface::create(&interface_id, mode, bridge_interface.as_deref(), ipv4, ipv6) {
@@ -263,13 +263,9 @@ fn attach(
     let worker_machine = machine_id.clone();
     let _worker = std::thread::spawn(move || {
         let mut interface = interface;
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::packets::forward(&mut interface, socket, forward_active, policy)
-        }));
-        match outcome {
-            Ok(Ok(counters)) => eprintln!("clankerd-network: packets {counters:?}"),
-            Ok(Err(error)) => eprintln!("clankerd-network: packet forwarding: {error}"),
-            Err(_) => eprintln!("clankerd-network: packet forwarding panicked"),
+        match crate::packets::forward(&mut interface, socket, forward_active, policy) {
+            Ok(counters) => eprintln!("clankerd-network: packets {counters:?}"),
+            Err(error) => eprintln!("clankerd-network: packet forwarding: {error}"),
         }
         running.store(false, Ordering::Relaxed);
         let _ = stop_rx.recv();
@@ -555,7 +551,7 @@ fn validate(
 /// directories). A network remains in the table until macOS finishes
 /// removing it, so its subnets count as in use until then or until the
 /// helper restarts.
-fn in_use_subnets() -> Vec<(Subnet, String)> {
+fn in_use_subnets() -> Result<Vec<(Subnet, String)>, String> {
     let entries: Vec<(String, NetworkState)> = {
         let states = network_states().lock().unwrap();
         states
@@ -569,14 +565,20 @@ fn in_use_subnets() -> Vec<(Subnet, String)> {
             in_use.push((subnet, format!("Clankerd network {id}")));
         }
     }
-    in_use.extend(local_subnets());
-    in_use
+    in_use.extend(local_subnets()?);
+    Ok(in_use)
 }
 
-fn local_subnets() -> Vec<(Subnet, String)> {
+fn local_subnets() -> Result<Vec<(Subnet, String)>, String> {
     let mut head = std::ptr::null_mut();
-    if unsafe { libc::getifaddrs(&mut head) } != 0 || head.is_null() {
-        return Vec::new();
+    if unsafe { libc::getifaddrs(&mut head) } != 0 {
+        return Err(format!(
+            "cannot list the Mac's network addresses: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    if head.is_null() {
+        return Ok(Vec::new());
     }
     let mut subnets = Vec::new();
     unsafe {
@@ -636,7 +638,7 @@ fn local_subnets() -> Vec<(Subnet, String)> {
         }
         libc::freeifaddrs(head);
     }
-    subnets
+    Ok(subnets)
 }
 
 fn disconnected(connection: u64) {

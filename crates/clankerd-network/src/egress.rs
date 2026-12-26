@@ -16,45 +16,25 @@ pub struct Policy {
     prefix: Option<Ipv6Addr>,
 }
 impl Policy {
-    pub fn new(
-        mode: NetworkAttachmentMode,
-        ipv4: Option<Subnet>,
-        ipv6: Option<Subnet>,
-    ) -> Result<Self, String> {
-        let ipv4 = ipv4
-            .map(|subnet| {
-                let std::net::IpAddr::V4(address) = subnet.address else {
-                    return Err("IPv4 subnet must be an IPv4 address".to_owned());
-                };
-                let bits = subnet.prefix_len;
-                if !(8..=30).contains(&bits) {
-                    return Err("expected aligned subnet /8 through /30".into());
-                }
-                let mask = u32::MAX << (32 - bits);
-                let base = u32::from(address);
-                if base & !mask != 0 {
-                    return Err("expected aligned subnet /8 through /30".into());
-                }
-                Ok((base, mask))
-            })
-            .transpose()?;
-        let prefix = ipv6
-            .map(|subnet| {
-                let std::net::IpAddr::V6(address) = subnet.address else {
-                    return Err("IPv6 subnet must be an IPv6 address".to_owned());
-                };
-                if subnet.prefix_len != 64 {
-                    return Err("expected IPv6 subnet /64".into());
-                }
-                Ok(address)
-            })
-            .transpose()?;
-        Ok(Self {
+    pub fn new(mode: NetworkAttachmentMode, ipv4: Option<Subnet>, ipv6: Option<Subnet>) -> Self {
+        let ipv4 = ipv4.map(|subnet| {
+            let std::net::IpAddr::V4(address) = subnet.address else {
+                unreachable!("validate checked the IPv4 subnet");
+            };
+            (u32::from(address), u32::MAX << (32 - subnet.prefix_len))
+        });
+        let prefix = ipv6.map(|subnet| {
+            let std::net::IpAddr::V6(address) = subnet.address else {
+                unreachable!("validate checked the IPv6 subnet");
+            };
+            address
+        });
+        Self {
             bridged: mode == NetworkAttachmentMode::Bridged,
             host_only: mode == NetworkAttachmentMode::HostOnly,
             ipv4,
             prefix,
-        })
+        }
     }
 
     /// Unwrap 802.1Q / 802.1ad tags, returning the payload kind and offset.
@@ -216,7 +196,6 @@ mod tests {
             Some(subnet("192.168.105.0/24")),
             None,
         )
-        .unwrap()
     }
     fn with_ipv6(prefix: &str) -> Policy {
         Policy::new(
@@ -224,7 +203,6 @@ mod tests {
             Some(subnet("192.168.105.0/24")),
             Some(subnet(&format!("{prefix}/64"))),
         )
-        .unwrap()
     }
     fn without_ipv4_subnet() -> Policy {
         Policy::new(
@@ -232,7 +210,6 @@ mod tests {
             None,
             Some(subnet("fd42:1::/64")),
         )
-        .unwrap()
     }
     fn host_only() -> Policy {
         // Host-only with an IPv4 subnet and no routable IPv6 subnet yet.
@@ -241,7 +218,6 @@ mod tests {
             Some(subnet("192.168.105.0/24")),
             None,
         )
-        .unwrap()
     }
 
     fn packet(source: [u8; 4]) -> Vec<u8> {
@@ -319,7 +295,7 @@ mod tests {
         other[12..14].copy_from_slice(&0x88ccu16.to_be_bytes());
         assert!(host.permits(&other));
         assert!(!host.permits(b"VFKT"));
-        let bridged = Policy::new(NetworkAttachmentMode::Bridged, None, None).unwrap();
+        let bridged = Policy::new(NetworkAttachmentMode::Bridged, None, None);
         assert!(bridged.permits(&packet([203, 0, 113, 2])));
         assert!(bridged.permits(&arp([203, 0, 113, 2])));
         assert!(bridged.permits(&ipv6_packet("2001:db8::2", "2001:db8::3", 17, &[0; 8])));

@@ -67,9 +67,7 @@ unsafe extern "C" fn late_completion(context: *mut c_void, success: c_int) {
     }
     let completion = unsafe { Box::from_raw(context.cast::<LateCompletion>()) };
     let LateCompletion { callback } = *completion;
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(success != 0))).is_err() {
-        eprintln!("clankerd-network: late interface removal callback panicked");
-    }
+    callback(success != 0);
 }
 
 pub struct Interface {
@@ -117,10 +115,7 @@ impl Interface {
             },
             None => None,
         };
-        let range: Option<(Ipv4Addr, Ipv4Addr, Ipv4Addr)> = match ipv4 {
-            Some(subnet) => Some(ipv4_range(subnet)?),
-            None => None,
-        };
+        let range = ipv4.map(ipv4_range);
         let (start, end, mask) = (
             range.as_ref().map(|r| r.0),
             range.as_ref().map(|r| r.1),
@@ -300,29 +295,17 @@ pub(crate) fn discard_interface(interface: Interface) {
     });
 }
 
-fn ipv4_range(subnet: Subnet) -> Result<(Ipv4Addr, Ipv4Addr, Ipv4Addr), CreateError> {
+fn ipv4_range(subnet: Subnet) -> (Ipv4Addr, Ipv4Addr, Ipv4Addr) {
     let IpAddr::V4(address) = subnet.address else {
-        return Err(CreateError::Other(
-            "IPv4 subnet must be an IPv4 address".into(),
-        ));
+        unreachable!("validate checked the IPv4 subnet");
     };
-    if !(8..=30).contains(&subnet.prefix_len) {
-        return Err(CreateError::Other(
-            "expected aligned subnet /8 through /30".into(),
-        ));
-    }
     let mask = u32::MAX << (32 - subnet.prefix_len);
     let base = u32::from(address);
-    if base & !mask != 0 {
-        return Err(CreateError::Other(
-            "expected aligned subnet /8 through /30".into(),
-        ));
-    }
-    Ok((
+    (
         Ipv4Addr::from(base + 1),
         Ipv4Addr::from(base | (!mask - 1)),
         Ipv4Addr::from(mask),
-    ))
+    )
 }
 
 pub fn list() -> Result<Vec<String>, String> {

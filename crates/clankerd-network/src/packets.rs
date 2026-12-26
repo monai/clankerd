@@ -289,8 +289,7 @@ mod tests {
                         prefix_len: 24,
                     }),
                     None,
-                )
-                .unwrap(),
+                ),
             )
         }
         fn with_policy(incoming: Vec<Vec<u8>>, blocked: bool, policy: Policy) -> Self {

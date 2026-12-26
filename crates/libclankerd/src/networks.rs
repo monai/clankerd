@@ -262,15 +262,9 @@ impl VirtualNetworkStore {
     ) -> Result<()> {
         let mut network = self.get_by_id(id)?;
         if !ipv4.is_empty() {
-            for subnet in &ipv4 {
-                validate_saved(subnet)?;
-            }
             network.ipv4.subnets = ipv4;
         }
         if !ipv6.is_empty() {
-            for subnet in &ipv6 {
-                validate_saved(subnet)?;
-            }
             network.ipv6.subnets = ipv6;
         }
         network.validate()?;

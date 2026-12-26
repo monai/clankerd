@@ -214,14 +214,12 @@ fn lock(state: &Path) -> io::Result<File> {
 /// router-advertisement entries (RFC 8106 section 5.3.1). A server
 /// learned twice is listed once, deduplicated by parsed address so a
 /// `%zone` suffix does not make one server look like two; the first
-/// spelling wins. Entries that do not parse as an address are kept,
-/// deduplicated by spelling, after the interleaved addresses.
+/// spelling wins.
 fn order_servers(dhcp: &[String], dhcp6: &[String], ra: &[String]) -> Vec<String> {
     let mut seen: HashSet<IpAddr> = HashSet::new();
-    let mut unparsed: Vec<&str> = Vec::new();
-    let ipv6 = family_servers(&[dhcp6, ra, dhcp], true, &mut seen, &mut unparsed);
-    let ipv4 = family_servers(&[dhcp, dhcp6, ra], false, &mut seen, &mut unparsed);
-    let mut ordered = Vec::with_capacity(ipv6.len() + ipv4.len() + unparsed.len());
+    let ipv6 = family_servers(&[dhcp6, ra, dhcp], true, &mut seen);
+    let ipv4 = family_servers(&[dhcp, dhcp6, ra], false, &mut seen);
+    let mut ordered = Vec::with_capacity(ipv6.len() + ipv4.len());
     let mut ipv6 = ipv6.into_iter();
     let mut ipv4 = ipv4.into_iter();
     loop {
@@ -243,16 +241,10 @@ fn order_servers(dhcp: &[String], dhcp6: &[String], ra: &[String]) -> Vec<String
             (None, None) => break,
         }
     }
-    ordered.extend(unparsed.into_iter().map(str::to_string));
     ordered
 }
 
-fn family_servers<'a>(
-    sources: &[&'a [String]],
-    want_v6: bool,
-    seen: &mut HashSet<IpAddr>,
-    unparsed: &mut Vec<&'a str>,
-) -> Vec<String> {
+fn family_servers(sources: &[&[String]], want_v6: bool, seen: &mut HashSet<IpAddr>) -> Vec<String> {
     let mut out = Vec::new();
     for source in sources {
         for server in *source {
@@ -261,9 +253,6 @@ fn family_servers<'a>(
                 .next()
                 .and_then(|bare| bare.parse::<IpAddr>().ok())
             else {
-                if !unparsed.contains(&server.as_str()) {
-                    unparsed.push(server.as_str());
-                }
                 continue;
             };
             if address.is_ipv6() != want_v6 || !seen.insert(address) {
