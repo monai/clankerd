@@ -380,23 +380,9 @@ mod tests {
     }
 
     #[test]
-    fn an_ipv6_only_network_needs_no_ipv4_and_host_only_chosen_ipv6_fails_at_start() {
-        // The caller asks only for present families; an absent IPv4
-        // family is never asked for, and a host-only chosen IPv6
-        // (accepted at creation) fails here, without a macOS version.
-        assert!(
-            choose(&[], Family::Ipv6, NetworkAttachmentMode::Shared, None,)
-                .unwrap()
-                .is_some_and(|subnet| matches!(subnet.address, IpAddr::V6(a)
-                if subnet.prefix_len == 64 && a.octets()[0] == 0xfd))
-        );
-        // An IPv6-only network still asks this function for a private
-        // IPv4 range for the Mac; it is logged only, never reported.
-        let in_use = in_use(vec![(v4("192.168.65.0/24"), "owner")]);
-        assert_eq!(
-            choose(&in_use, Family::Ipv4, NetworkAttachmentMode::Shared, None,).unwrap(),
-            Some(v4("192.168.66.0/24"))
-        );
+    fn host_only_chosen_ipv6_fails_at_start() {
+        // A host-only chosen IPv6 (accepted at creation) fails here,
+        // without a macOS version.
         let error = choose(
             &[],
             Family::Ipv6,

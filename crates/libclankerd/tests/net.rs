@@ -33,8 +33,6 @@ impl Vmm for Recording {
                     mode: device.mode,
                     bridge_interface: device.bridge_interface.clone(),
                     machine_id: device.machine_id.clone(),
-                    has_ipv4: device.has_ipv4,
-                    has_ipv6: device.has_ipv6,
                     ipv4: device.ipv4,
                     ipv6: device.ipv6,
                 })
@@ -167,16 +165,8 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
     let info = m.inspect().unwrap();
     assert_eq!(info.state.status, MachineStatus::Running);
     let status = info.network_status.unwrap();
-    assert!(
-        status
-            .ipv4
-            .is_some_and(|f| !f.local_available && !f.default_route)
-    );
-    assert!(
-        status
-            .ipv6
-            .is_some_and(|f| !f.local_available && !f.default_route)
-    );
+    assert!(!status.ipv4.local_available && !status.ipv4.default_route);
+    assert!(!status.ipv6.local_available && !status.ipv6.default_route);
     assert_eq!(rig.service.history.lock().unwrap().len(), 1);
     m.stop(Duration::from_secs(10)).unwrap();
     m.start().unwrap();
@@ -223,11 +213,8 @@ fn attach_requests_carry_mode_bridge_and_subnets_per_mode() {
             }
         );
         assert_eq!(initial.bridge_interface.as_deref(), bridge);
-        assert!(initial.has_ipv4);
-        assert!(initial.has_ipv6);
         // Automatic families carry no subnet until the helper has
-        // picked one, so the first request marks them present with
-        // no subnet, in every mode.
+        // picked one; a missing subnet means automatic, in every mode.
         assert_eq!(initial.ipv4, None);
         assert_eq!(initial.ipv6, None);
         m.stop(Duration::from_secs(10)).unwrap();
@@ -368,7 +355,6 @@ fn missing_prefix_starts_successfully() {
     // The device asked for IPv6 with no subnet known yet; the
     // helper's missing routable report does not fail the start.
     let device = rig.last_spec().network_device.unwrap();
-    assert!(device.has_ipv6);
     assert_eq!(device.ipv6, None);
     m.stop(Duration::from_secs(10)).unwrap();
     m.remove(true).unwrap();

@@ -9,8 +9,6 @@ pub struct AttachRecord {
     pub mode: NetworkAttachmentMode,
     pub bridge_interface: Option<String>,
     pub machine_id: String,
-    pub has_ipv4: bool,
-    pub has_ipv6: bool,
     pub ipv4: Option<SubnetSpec>,
     pub ipv6: Option<SubnetSpec>,
 }
@@ -48,8 +46,6 @@ impl NetworkHelperTransport for Service {
                 mode,
                 bridge_interface,
                 machine_id,
-                has_ipv4,
-                has_ipv6,
                 ipv4,
                 ipv6,
             } => {
@@ -58,8 +54,6 @@ impl NetworkHelperTransport for Service {
                     mode: *mode,
                     bridge_interface: bridge_interface.clone(),
                     machine_id: machine_id.clone(),
-                    has_ipv4: *has_ipv4,
-                    has_ipv6: *has_ipv6,
                     ipv4: *ipv4,
                     ipv6: *ipv6,
                 });
@@ -77,9 +71,9 @@ impl NetworkHelperTransport for Service {
                 } else {
                     ipv6.map(|spec| vec![spec.subnet]).unwrap_or_default()
                 };
-                // Like the daemon, a reply for a network with IPv6
-                // also carries its link-local subnet.
-                if *has_ipv6 && *mode != NetworkAttachmentMode::Bridged {
+                // Like the daemon, a non-bridged reply also carries
+                // its link-local subnet.
+                if *mode != NetworkAttachmentMode::Bridged {
                     response.ipv6.push(Subnet {
                         address: "fe80::".parse::<IpAddr>().unwrap(),
                         prefix_len: 64,

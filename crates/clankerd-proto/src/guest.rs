@@ -150,48 +150,18 @@ pub enum GuestMount {
     },
 }
 
-/// Which IP families a network carries. The guest needs this only to
-/// decide whether dhcpcd runs IPv4, IPv6, or both; the interface itself
-/// is always `eth0` and is not part of the settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NetworkFamilies {
-    Ipv4Only,
-    Ipv6Only,
-    Both,
-}
-impl NetworkFamilies {
-    pub const fn has_ipv4(self) -> bool {
-        !matches!(self, Self::Ipv6Only)
-    }
-    pub const fn has_ipv6(self) -> bool {
-        !matches!(self, Self::Ipv4Only)
-    }
-    /// The families named by `has_ipv4`/`has_ipv6`, or `None` when
-    /// neither is named (a network always has at least one family).
-    pub const fn from_parts(has_ipv4: bool, has_ipv6: bool) -> Option<Self> {
-        match (has_ipv4, has_ipv6) {
-            (true, false) => Some(Self::Ipv4Only),
-            (false, true) => Some(Self::Ipv6Only),
-            (true, true) => Some(Self::Both),
-            (false, false) => None,
-        }
-    }
-}
-
 /// Guest network setup done before the workload starts (DHCP, resolv.conf
-/// and forwarding sysctls). The mode and families come from the machine's
-/// host configuration; boot succeeds once the interface is up and
-/// addresses may arrive later.
+/// and forwarding sysctls). The mode comes from the machine's host
+/// configuration; boot succeeds once the interface is up and addresses
+/// may arrive later.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetworkConfig {
     pub mode: NetworkAttachmentMode,
-    pub families: NetworkFamilies,
 }
 
 pub const METHOD_NETWORK_STATUS: &str = "io.clankerd.Guest.NetworkStatus";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NetworkStatus {
     /// Live assigned addresses, retaining their standard application ordering.
     pub addresses: Vec<std::net::IpAddr>,
@@ -199,27 +169,9 @@ pub struct NetworkStatus {
     pub routes: Vec<NetworkRoute>,
     pub nameservers: Vec<String>,
     pub search: Vec<String>,
-    /// `None` when the network lacks that family.
-    pub ipv4: Option<FamilyConnectivity>,
-    pub ipv6: Option<FamilyConnectivity>,
+    pub ipv4: FamilyConnectivity,
+    pub ipv6: FamilyConnectivity,
     pub diagnostic: String,
-}
-impl Default for NetworkStatus {
-    // Families are unknown before a boot reports them, so both are
-    // present (and unavailable) rather than absent; a snapshot taken
-    // for a known network sets an absent family to `None`.
-    fn default() -> Self {
-        Self {
-            addresses: Vec::new(),
-            address_details: Vec::new(),
-            routes: Vec::new(),
-            nameservers: Vec::new(),
-            search: Vec::new(),
-            ipv4: Some(FamilyConnectivity::default()),
-            ipv6: Some(FamilyConnectivity::default()),
-            diagnostic: String::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -403,15 +355,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn network_config_carries_mode_and_families_not_an_interface() {
-        // The host sends this on every boot; the guest reads mode and
-        // families only. A hostname belongs to Workload, not the network.
+    fn network_config_carries_only_the_mode_not_an_interface() {
+        // The host sends this on every boot; the guest reads mode only.
+        // A hostname belongs to Workload, not the network.
         let config = NetworkConfig {
             mode: NetworkAttachmentMode::HostOnly,
-            families: NetworkFamilies::Ipv4Only,
         };
         let wire = serde_json::to_string(&config).unwrap();
-        assert_eq!(wire, r#"{"mode":"host-only","families":"ipv4_only"}"#);
+        assert_eq!(wire, r#"{"mode":"host-only"}"#);
         assert_eq!(
             serde_json::from_str::<NetworkConfig>(&wire).unwrap(),
             config

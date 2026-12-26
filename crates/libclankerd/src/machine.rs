@@ -149,11 +149,7 @@ impl MachineHandle {
             (&mut network_status, &self.inner.network_attachment_manager)
             && !manager.connected(&self.id)
         {
-            // Only present families are zeroed; an absent family stays null.
-            for family in [&mut network_status.ipv4, &mut network_status.ipv6]
-                .into_iter()
-                .flatten()
-            {
+            for family in [&mut network_status.ipv4, &mut network_status.ipv6] {
                 family.local_available = false;
                 family.default_route = false;
             }
@@ -961,8 +957,6 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
     record_exit(inner, id, code, state.pid);
 }
 
-/// What the guest needs about the network: its attachment mode and
-/// which families it carries, from the network's IPv4/IPv6 parts.
 fn guest_network_config(spec: &crate::network::NetworkAttachmentSpec) -> NetworkConfig {
     let network = spec
         .network
@@ -970,7 +964,6 @@ fn guest_network_config(spec: &crate::network::NetworkAttachmentSpec) -> Network
         .expect("attached machine has a network");
     NetworkConfig {
         mode: network.mode.network_attachment_mode(),
-        families: clankerd_proto::guest::NetworkFamilies::Both,
     }
 }
 
@@ -985,7 +978,6 @@ fn kill_group(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clankerd_proto::guest::NetworkFamilies;
 
     fn network(mode: crate::VirtualNetworkMode) -> crate::VirtualNetwork {
         let part = || crate::FamilyPart {
@@ -1004,7 +996,7 @@ mod tests {
     }
 
     #[test]
-    fn guest_network_config_always_reports_both_families() {
+    fn guest_network_config_reports_only_the_mode() {
         for mode in [
             crate::VirtualNetworkMode::Bridged,
             crate::VirtualNetworkMode::Shared,
@@ -1019,7 +1011,6 @@ mod tests {
                 guest_network_config(&spec),
                 NetworkConfig {
                     mode: mode.network_attachment_mode(),
-                    families: NetworkFamilies::Both,
                 }
             );
         }

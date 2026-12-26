@@ -86,18 +86,15 @@ pub struct SubnetSpec {
 pub enum Request {
     /// Attach one machine to a network. The VM process makes this request
     /// so the connection ends with it; the helper frees the machine's
-    /// interface when that connection drops. `has_ipv4`/`has_ipv6` mark
-    /// which families the network has; `ipv4`/`ipv6` carry a subnet only
-    /// when one is known yet (a present family with no subnet is
-    /// automatic, and the helper picks one on first start). Bridged
-    /// networks carry no subnets: the LAN supplies addresses.
+    /// interface when that connection drops. `ipv4`/`ipv6` carry a subnet
+    /// only when one is known yet; a missing subnet means automatic, and
+    /// the helper picks one on first start. Bridged networks carry no
+    /// subnets: the LAN supplies addresses.
     Attach {
         network_id: String,
         mode: NetworkAttachmentMode,
         bridge_interface: Option<String>,
         machine_id: String,
-        has_ipv4: bool,
-        has_ipv6: bool,
         ipv4: Option<SubnetSpec>,
         ipv6: Option<SubnetSpec>,
     },
@@ -203,8 +200,6 @@ mod tests {
             mode: NetworkAttachmentMode::HostOnly,
             bridge_interface: None,
             machine_id: "machine-1".into(),
-            has_ipv4: true,
-            has_ipv6: true,
             ipv4: Some(SubnetSpec {
                 subnet: Subnet {
                     address: "192.168.231.0".parse().unwrap(),

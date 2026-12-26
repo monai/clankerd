@@ -109,9 +109,8 @@ pub struct NetworkStatusRecord {
     pub routes: Vec<RouteRecord>,
     pub nameservers: Vec<String>,
     pub search: Vec<String>,
-    /// Null when the network lacks that family.
-    pub ipv4: Option<FamilyRecord>,
-    pub ipv6: Option<FamilyRecord>,
+    pub ipv4: FamilyRecord,
+    pub ipv6: FamilyRecord,
     pub diagnostic: String,
 }
 #[derive(Serialize, JsonSchema)]
@@ -325,8 +324,8 @@ impl From<MachineSummary> for MachineSummaryRecord {
                     .collect(),
                 nameservers: n.nameservers,
                 search: n.search,
-                ipv4: n.ipv4.map(Into::into),
-                ipv6: n.ipv6.map(Into::into),
+                ipv4: n.ipv4.into(),
+                ipv6: n.ipv6.into(),
                 diagnostic: n.diagnostic,
             }),
         }

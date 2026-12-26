@@ -117,16 +117,8 @@ impl Interface {
             },
             None => None,
         };
-        // Derive the macOS range from the resolved IPv4 subnet. An
-        // IPv6-only network has no IPv4 family, but the daemon still
-        // supplies the private range macOS needs and keeps it internal.
         let range: Option<(Ipv4Addr, Ipv4Addr, Ipv4Addr)> = match ipv4 {
             Some(subnet) => Some(ipv4_range(subnet)?),
-            None if mode != NetworkAttachmentMode::Bridged => {
-                return Err(CreateError::Other(
-                    "network needs an IPv4 range for vmnet".into(),
-                ));
-            }
             None => None,
         };
         let (start, end, mask) = (

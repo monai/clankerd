@@ -48,8 +48,6 @@ impl NetworkInterfaceHandle {
             mode: device.mode,
             bridge_interface: device.bridge_interface.clone(),
             machine_id: device.machine_id.clone(),
-            has_ipv4: device.has_ipv4,
-            has_ipv6: device.has_ipv6,
             ipv4: device.ipv4,
             ipv6: device.ipv6,
         })?;
@@ -138,8 +136,7 @@ pub fn save_reported_subnets(
 }
 
 /// The attach spec for one family part, or `None` when it has no
-/// subnet known yet (the helper marks the family present and picks
-/// an automatic subnet on first start).
+/// subnet known yet (a missing subnet means automatic).
 fn family_spec(part: &crate::FamilyPart) -> Option<SubnetSpec> {
     let subnet = part.routable_subnet()?;
     Some(SubnetSpec {
@@ -174,8 +171,6 @@ impl NetworkAttachmentManager {
             mode,
             bridge_interface: network.bridge_interface.clone(),
             machine_id: spec.machine_id.clone(),
-            has_ipv4: true,
-            has_ipv6: true,
             ipv4: family_spec(&network.ipv4),
             ipv6: family_spec(&network.ipv6),
             state_dir: spec.state_dir.clone(),

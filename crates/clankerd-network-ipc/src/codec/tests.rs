@@ -30,8 +30,6 @@ fn protocol_models_round_trip_through_native_objects() {
             mode: NetworkAttachmentMode::HostOnly,
             bridge_interface: None,
             machine_id: "machine-1".into(),
-            has_ipv4: true,
-            has_ipv6: false,
             ipv4: Some(SubnetSpec {
                 subnet: ipv4,
                 chosen: true,
@@ -43,8 +41,6 @@ fn protocol_models_round_trip_through_native_objects() {
             mode: NetworkAttachmentMode::Bridged,
             bridge_interface: Some("en0".into()),
             machine_id: "machine-2".into(),
-            has_ipv4: true,
-            has_ipv6: true,
             ipv4: None,
             ipv6: None,
         },
@@ -53,8 +49,6 @@ fn protocol_models_round_trip_through_native_objects() {
             mode: NetworkAttachmentMode::HostOnly,
             bridge_interface: None,
             machine_id: "machine-3".into(),
-            has_ipv4: false,
-            has_ipv6: true,
             ipv4: None,
             ipv6: Some(SubnetSpec {
                 subnet: ipv6,

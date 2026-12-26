@@ -2,11 +2,9 @@ use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
-use clankerd_proto::guest::{
-    FamilyConnectivity, NetworkAddress, NetworkFamilies, NetworkRoute, NetworkStatus,
-};
+use clankerd_proto::guest::{FamilyConnectivity, NetworkAddress, NetworkRoute, NetworkStatus};
 
-pub fn read(interface: &str, families: NetworkFamilies) -> NetworkStatus {
+pub fn read(interface: &str) -> NetworkStatus {
     let mut status = NetworkStatus::default();
     let ipv6 = fs::read_to_string("/proc/net/if_inet6").unwrap_or_default();
     let mut head = std::ptr::null_mut();
@@ -169,13 +167,9 @@ pub fn read(interface: &str, families: NetworkFamilies) -> NetworkStatus {
             default_route,
         }
     };
-    // Only present families are computed; an absent family stays null.
-    status.ipv4 = families.has_ipv4().then(|| family(true));
-    status.ipv6 = families.has_ipv6().then(|| family(false));
-    let no_usable_address = [status.ipv4.as_ref(), status.ipv6.as_ref()]
-        .into_iter()
-        .flatten()
-        .all(|family| !family.local_available);
+    status.ipv4 = family(true);
+    status.ipv6 = family(false);
+    let no_usable_address = !status.ipv4.local_available && !status.ipv6.local_available;
     status.diagnostic = if !running {
         "automatic configuration client is not running"
     } else if !carrier {

@@ -38,9 +38,6 @@ impl Drop for Session {
 struct NetworkState {
     ipv4: Option<Subnet>,
     ipv6: Option<Subnet>,
-    /// Private IPv4 range an IPv6-only network needs for vmnet. Kept
-    /// only in the helper table and never reported or saved.
-    internal_ipv4: Option<Subnet>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RemovalProgress {
@@ -177,8 +174,6 @@ fn request(request: Request, caller: Caller) -> Result<Reply, String> {
             mode,
             bridge_interface,
             machine_id,
-            has_ipv4,
-            has_ipv6,
             ipv4,
             ipv6,
         } => attach(
@@ -188,8 +183,6 @@ fn request(request: Request, caller: Caller) -> Result<Reply, String> {
             mode,
             bridge_interface,
             machine_id,
-            has_ipv4,
-            has_ipv6,
             ipv4,
             ipv6,
         ),
@@ -204,8 +197,6 @@ fn attach(
     mode: NetworkAttachmentMode,
     bridge_interface: Option<String>,
     machine_id: String,
-    has_ipv4: bool,
-    has_ipv6: bool,
     ipv4: Option<SubnetSpec>,
     ipv6: Option<SubnetSpec>,
 ) -> Result<Reply, String> {
@@ -214,8 +205,6 @@ fn attach(
         mode,
         &bridge_interface,
         &machine_id,
-        has_ipv4,
-        has_ipv6,
         ipv4,
         ipv6,
     )?;
@@ -233,54 +222,29 @@ fn attach(
 
     let deadline = Instant::now() + REMOVAL_WAIT;
     let state = wait_for_ready(&network_id, &machine_id, deadline)?;
-    let (ipv4, ipv6, internal_ipv4) = match state {
-        Some(state) => (state.ipv4, state.ipv6, state.internal_ipv4),
+    let (ipv4, ipv6) = match state {
+        Some(state) => (state.ipv4, state.ipv6),
         None => {
             let in_use = in_use_subnets();
-            let ipv4 = if has_ipv4 {
-                crate::subnets::choose(&in_use, crate::subnets::Family::Ipv4, mode, ipv4)?
-            } else {
-                None
-            };
-            let ipv6 = if has_ipv6 {
-                crate::subnets::choose(&in_use, crate::subnets::Family::Ipv6, mode, ipv6)?
-            } else {
-                None
-            };
-            let internal_ipv4 = if !has_ipv4 && mode != NetworkAttachmentMode::Bridged {
-                crate::subnets::choose(&in_use, crate::subnets::Family::Ipv4, mode, None)?
-            } else {
-                None
-            };
-            if let Some(subnet) = internal_ipv4 {
-                eprintln!(
-                    "clankerd-network: IPv6-only network {network_id} uses internal IPv4 subnet {}/{}",
-                    subnet.address, subnet.prefix_len
-                );
-            }
-            (ipv4, ipv6, internal_ipv4)
+            let ipv4 = crate::subnets::choose(&in_use, crate::subnets::Family::Ipv4, mode, ipv4)?;
+            let ipv6 = crate::subnets::choose(&in_use, crate::subnets::Family::Ipv6, mode, ipv6)?;
+            (ipv4, ipv6)
         }
     };
-    let interface_ipv4 = ipv4.or(internal_ipv4);
-    let policy = crate::egress::Policy::new(mode, has_ipv4, has_ipv6, ipv4, ipv6)?;
+    let policy = crate::egress::Policy::new(mode, ipv4, ipv6)?;
     let interface_id = interface_identity(&format!("{uid}:{machine_id}"));
-    let (interface, _) = match Interface::create(
-        &interface_id,
-        mode,
-        bridge_interface.as_deref(),
-        interface_ipv4,
-        ipv6,
-    ) {
-        Ok(created) => created,
-        Err(CreateError::TimedOut) => {
-            let error = start_timeout_error(&network_id);
-            slot.set_timeout(error.clone());
-            return Err(error);
-        }
-        Err(CreateError::Other(error)) => {
-            return Err(format!("network {network_id}: {error}"));
-        }
-    };
+    let (interface, _) =
+        match Interface::create(&interface_id, mode, bridge_interface.as_deref(), ipv4, ipv6) {
+            Ok(created) => created,
+            Err(CreateError::TimedOut) => {
+                let error = start_timeout_error(&network_id);
+                slot.set_timeout(error.clone());
+                return Err(error);
+            }
+            Err(CreateError::Other(error)) => {
+                return Err(format!("network {network_id}: {error}"));
+            }
+        };
     let wake = interface.wake();
     let (socket, guest) = match crate::packets::socket_pair() {
         Ok(pair) => pair,
@@ -327,11 +291,7 @@ fn attach(
     if state.is_none() {
         network_states().lock().unwrap().insert(
             network_id.clone(),
-            NetworkEntry::Running(NetworkState {
-                ipv4,
-                ipv6,
-                internal_ipv4,
-            }),
+            NetworkEntry::Running(NetworkState { ipv4, ipv6 }),
         );
     }
     let mut response = Response {
@@ -339,9 +299,9 @@ fn attach(
         ipv6: ipv6.into_iter().collect(),
         ..Response::default()
     };
-    // Link-local is reported after any routable IPv6, on networks
-    // with IPv6. Host-only networks report only it.
-    if mode != NetworkAttachmentMode::Bridged && has_ipv6 {
+    // Link-local is reported after any routable IPv6. Host-only
+    // networks report only it.
+    if mode != NetworkAttachmentMode::Bridged {
         response.ipv6.push(Subnet {
             address: IpAddr::V6("fe80::".parse::<Ipv6Addr>().unwrap()),
             prefix_len: 64,
@@ -543,8 +503,6 @@ fn validate(
     mode: NetworkAttachmentMode,
     bridge_interface: &Option<String>,
     machine_id: &str,
-    has_ipv4: bool,
-    has_ipv6: bool,
     ipv4: Option<SubnetSpec>,
     ipv6: Option<SubnetSpec>,
 ) -> Result<(), String> {
@@ -574,12 +532,6 @@ fn validate(
         NetworkAttachmentMode::Shared | NetworkAttachmentMode::HostOnly => {
             if bridge_interface.is_some() {
                 return Err("bridge interface is only valid for bridged attach".into());
-            }
-            if !has_ipv4 && !has_ipv6 {
-                return Err("attach requires at least one IP family".into());
-            }
-            if ipv4.is_some() && !has_ipv4 || ipv6.is_some() && !has_ipv6 {
-                return Err("attach subnet for a family the network lacks".into());
             }
         }
     }
@@ -613,10 +565,7 @@ fn in_use_subnets() -> Vec<(Subnet, String)> {
     };
     let mut in_use = Vec::new();
     for (id, state) in entries {
-        for subnet in [state.ipv4, state.ipv6, state.internal_ipv4]
-            .into_iter()
-            .flatten()
-        {
+        for subnet in [state.ipv4, state.ipv6].into_iter().flatten() {
             in_use.push((subnet, format!("Clankerd network {id}")));
         }
     }
