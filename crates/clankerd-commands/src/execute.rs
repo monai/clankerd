@@ -272,19 +272,10 @@ fn virtual_network(engine: &Engine, cmd: VirtualNetworkCommand) -> Result<Comman
             name,
             mode,
             bridge_interface,
-            ipv4,
-            ipv6,
             subnet,
         } => Ok(batch(&[name], |name| {
             engine
-                .create_virtual_network(
-                    name,
-                    mode,
-                    ipv4,
-                    ipv6,
-                    subnet.clone(),
-                    bridge_interface.clone(),
-                )
+                .create_virtual_network(name, mode, subnet.clone(), bridge_interface.clone())
                 .map(|virtual_network| virtual_network.id)
         })),
         VirtualNetworkCommand::Inspect { references } => Ok(inspect(

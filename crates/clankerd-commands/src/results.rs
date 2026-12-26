@@ -159,11 +159,10 @@ pub struct VirtualNetworkRecord {
     pub id: String,
     pub name: String,
     pub mode: String,
-    /// Null when the network has no IPv4. Subnets are empty until the
-    /// network first starts, except for a subnet the developer chose.
-    pub ipv4: Option<FamilyPartRecord>,
-    /// Null when the network has no IPv6.
-    pub ipv6: Option<FamilyPartRecord>,
+    /// Subnets are empty until the network first starts, except for a
+    /// subnet the developer chose.
+    pub ipv4: FamilyPartRecord,
+    pub ipv6: FamilyPartRecord,
     /// The physical host interface for a bridged network; null otherwise.
     pub bridge_interface: Option<String>,
     pub created: EpochMillis,
@@ -333,8 +332,8 @@ impl From<MachineSummary> for MachineSummaryRecord {
         }
     }
 }
-fn family_part_record(part: Option<libclankerd::FamilyPart>) -> Option<FamilyPartRecord> {
-    part.map(|part| FamilyPartRecord {
+fn family_part_record(part: libclankerd::FamilyPart) -> FamilyPartRecord {
+    FamilyPartRecord {
         subnets: part
             .subnets
             .into_iter()
@@ -343,7 +342,7 @@ fn family_part_record(part: Option<libclankerd::FamilyPart>) -> Option<FamilyPar
                 prefix_len: subnet.prefix_len,
             })
             .collect(),
-    })
+    }
 }
 impl From<VirtualNetwork> for VirtualNetworkRecord {
     fn from(n: VirtualNetwork) -> Self {
@@ -433,16 +432,15 @@ impl TableRecord for MachineSummaryRecord {
         ]
     }
 }
-fn family_cell(part: &Option<FamilyPartRecord>) -> String {
-    match part {
-        None => "-".to_owned(),
-        Some(part) if part.subnets.is_empty() => "automatic".to_owned(),
-        Some(part) => part
-            .subnets
+fn family_cell(part: &FamilyPartRecord) -> String {
+    if part.subnets.is_empty() {
+        "automatic".to_owned()
+    } else {
+        part.subnets
             .iter()
             .map(|subnet| format!("{}/{}", subnet.address, subnet.prefix_len))
             .collect::<Vec<_>>()
-            .join(", "),
+            .join(", ")
     }
 }
 impl TableRecord for VirtualNetworkRecord {

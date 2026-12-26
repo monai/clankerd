@@ -256,7 +256,7 @@ fn virtual_network_creation_owns_subnet_validation() {
         network[0]["ipv4"],
         serde_json::json!({"subnets": [{"address":"192.168.109.0","prefix_len":24}]})
     );
-    assert!(network[0]["ipv6"].is_null()); // a subnet alone selects its family
+    assert_eq!(network[0]["ipv6"], serde_json::json!({"subnets": []}));
     let output = v(&["inspect", "member"]);
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(info[0]["host_config"]["virtual_network"], network[0]["id"]);

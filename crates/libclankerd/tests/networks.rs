@@ -27,14 +27,12 @@ fn virtual_network_lifecycle_allows_overlapping_chosen_subnets_and_persists() {
         .create_virtual_network(
             "team",
             VirtualNetworkMode::Shared,
-            false,
-            false,
             vec!["192.168.120.0/24".parse().unwrap()],
             None,
         )
         .unwrap();
-    assert!(network.ipv4.as_ref().unwrap().chosen);
-    assert_eq!(network.ipv6, None); // an IPv4 subnet alone selects IPv4 only
+    assert!(network.ipv4.chosen);
+    assert!(network.ipv6.subnets.is_empty() && !network.ipv6.chosen);
     assert_eq!(engine.inspect_virtual_network("team").unwrap(), network);
     assert_eq!(
         engine.inspect_virtual_network(&network.id).unwrap(),
@@ -55,14 +53,12 @@ fn virtual_network_lifecycle_allows_overlapping_chosen_subnets_and_persists() {
         .create_virtual_network(
             "overlap",
             VirtualNetworkMode::HostOnly,
-            false,
-            false,
             vec!["192.168.120.0/25".parse().unwrap()],
             None,
         )
         .unwrap();
     assert_eq!(
-        overlapping.ipv4.unwrap().subnets,
+        overlapping.ipv4.subnets,
         vec!["192.168.120.0/25".parse().unwrap()]
     );
     engine.remove_virtual_network("overlap").unwrap();
@@ -81,14 +77,7 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
     )))
     .unwrap();
     let network = engine
-        .create_virtual_network(
-            "team",
-            VirtualNetworkMode::HostOnly,
-            false,
-            false,
-            Vec::new(),
-            None,
-        )
+        .create_virtual_network("team", VirtualNetworkMode::HostOnly, Vec::new(), None)
         .unwrap();
     let machine = engine
         .create(
@@ -115,14 +104,7 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
         ErrorKind::Conflict
     );
     let next = engine
-        .create_virtual_network(
-            "next",
-            VirtualNetworkMode::Shared,
-            false,
-            false,
-            Vec::new(),
-            None,
-        )
+        .create_virtual_network("next", VirtualNetworkMode::Shared, Vec::new(), None)
         .unwrap();
     machine.start().unwrap();
     assert_eq!(
@@ -155,8 +137,6 @@ fn concurrent_engines_create_automatic_networks_and_duplicate_names_conflict() {
                 .create_virtual_network(
                     &format!("network-{i}"),
                     VirtualNetworkMode::Shared,
-                    false,
-                    false,
                     Vec::new(),
                     None,
                 )
@@ -167,21 +147,14 @@ fn concurrent_engines_create_automatic_networks_and_duplicate_names_conflict() {
     // creators all record empty families; only the names must differ.
     for worker in workers {
         let network = worker.join().unwrap();
-        assert!(network.ipv4.unwrap().subnets.is_empty());
-        assert!(network.ipv6.unwrap().subnets.is_empty());
+        assert!(network.ipv4.subnets.is_empty());
+        assert!(network.ipv6.subnets.is_empty());
     }
     let engine = Engine::new(libclankerd::EngineConfig::new(state, runtime)).unwrap();
     assert_eq!(engine.virtual_networks().unwrap().len(), 8);
     assert_eq!(
         engine
-            .create_virtual_network(
-                "network-0",
-                VirtualNetworkMode::HostOnly,
-                false,
-                false,
-                Vec::new(),
-                None
-            )
+            .create_virtual_network("network-0", VirtualNetworkMode::HostOnly, Vec::new(), None)
             .unwrap_err()
             .kind(),
         ErrorKind::Conflict
@@ -226,7 +199,7 @@ fn concurrent_creates_share_one_default_network() {
     assert_eq!(networks.len(), 1);
     assert_eq!(networks[0].name, "default");
     assert_eq!(networks[0].mode, VirtualNetworkMode::Shared);
-    assert!(networks[0].ipv6.as_ref().unwrap().subnets.is_empty());
+    assert!(networks[0].ipv6.subnets.is_empty());
 }
 
 #[test]
@@ -245,7 +218,7 @@ fn explicit_default_creates_when_missing_and_keeps_a_precreated_default() {
         default.id
     );
     assert_eq!(default.mode, VirtualNetworkMode::Shared);
-    assert!(default.ipv6.as_ref().unwrap().subnets.is_empty());
+    assert!(default.ipv6.subnets.is_empty());
     // A second machine joins the same one, and the ID resolves directly.
     let second = engine
         .create(Some("second"), sh("true"), Default::default())
@@ -266,8 +239,6 @@ fn explicit_default_creates_when_missing_and_keeps_a_precreated_default() {
         .create_virtual_network(
             "default",
             VirtualNetworkMode::HostOnly,
-            false,
-            false,
             vec!["192.168.200.0/24".parse().unwrap()],
             None,
         )
@@ -316,30 +287,16 @@ fn automatic_networks_have_no_subnets_until_start_but_follow_membership() {
     )))
     .unwrap();
     let one = engine
-        .create_virtual_network(
-            "one",
-            VirtualNetworkMode::Shared,
-            false,
-            false,
-            Vec::new(),
-            None,
-        )
+        .create_virtual_network("one", VirtualNetworkMode::Shared, Vec::new(), None)
         .unwrap();
     let two = engine
-        .create_virtual_network(
-            "two",
-            VirtualNetworkMode::Shared,
-            false,
-            false,
-            Vec::new(),
-            None,
-        )
+        .create_virtual_network("two", VirtualNetworkMode::Shared, Vec::new(), None)
         .unwrap();
     // Neither network has a subnet yet: the helper picks them on
     // first start, so creation records no prefix for either.
     for network in [&one, &two] {
-        assert!(network.ipv4.as_ref().unwrap().subnets.is_empty());
-        assert!(network.ipv6.as_ref().unwrap().subnets.is_empty());
+        assert!(network.ipv4.subnets.is_empty());
+        assert!(network.ipv6.subnets.is_empty());
     }
     let machine = engine
         .create(Some("member"), sh("true"), on_network("one"))
@@ -355,16 +312,9 @@ fn automatic_networks_have_no_subnets_until_start_but_follow_membership() {
     );
     // Host-only IPv6 is present but link-local only: no routable subnet.
     let host = engine
-        .create_virtual_network(
-            "host",
-            VirtualNetworkMode::HostOnly,
-            false,
-            false,
-            Vec::new(),
-            None,
-        )
+        .create_virtual_network("host", VirtualNetworkMode::HostOnly, Vec::new(), None)
         .unwrap();
-    assert!(host.ipv6.unwrap().subnets.is_empty());
+    assert!(host.ipv6.subnets.is_empty());
 }
 
 #[test]
@@ -380,27 +330,20 @@ fn networks_own_family_parts_matching_their_mode() {
         ("example-bridged", VirtualNetworkMode::Bridged, Some("en0")),
     ] {
         let network = engine
-            .create_virtual_network(
-                name,
-                mode,
-                false,
-                false,
-                Vec::new(),
-                bridge.map(str::to_owned),
-            )
+            .create_virtual_network(name, mode, Vec::new(), bridge.map(str::to_owned))
             .unwrap();
         match mode {
             VirtualNetworkMode::Shared => {
-                assert!(network.ipv4.as_ref().unwrap().subnets.is_empty());
-                assert!(network.ipv6.as_ref().unwrap().subnets.is_empty());
+                assert!(network.ipv4.subnets.is_empty());
+                assert!(network.ipv6.subnets.is_empty());
             }
             VirtualNetworkMode::HostOnly => {
-                assert!(network.ipv4.as_ref().unwrap().subnets.is_empty());
-                assert!(network.ipv6.as_ref().unwrap().subnets.is_empty());
+                assert!(network.ipv4.subnets.is_empty());
+                assert!(network.ipv6.subnets.is_empty());
             }
             VirtualNetworkMode::Bridged => {
-                assert!(network.ipv4.as_ref().unwrap().subnets.is_empty());
-                assert!(network.ipv6.as_ref().unwrap().subnets.is_empty());
+                assert!(network.ipv4.subnets.is_empty());
+                assert!(network.ipv6.subnets.is_empty());
                 assert_eq!(network.bridge_interface.as_deref(), Some("en0"));
             }
         }
@@ -415,7 +358,7 @@ fn networks_own_family_parts_matching_their_mode() {
         network_id(&machine.inspect().unwrap().host_config),
         default.id
     );
-    assert!(default.ipv6.is_some());
+    assert!(default.ipv6.subnets.is_empty());
 }
 
 #[test]
@@ -429,14 +372,7 @@ fn persisted_networks_reject_invalid_family_subnets() {
         )))
         .unwrap();
         let network = engine
-            .create_virtual_network(
-                "example",
-                VirtualNetworkMode::Shared,
-                false,
-                true,
-                Vec::new(),
-                None,
-            )
+            .create_virtual_network("example", VirtualNetworkMode::Shared, Vec::new(), None)
             .unwrap();
         let path = env
             .root()
@@ -451,21 +387,14 @@ fn persisted_networks_reject_invalid_family_subnets() {
         assert!(engine.inspect_virtual_network("example").is_err());
         assert!(engine.virtual_networks().is_err());
     }
-    // A record with no family at all is rejected.
+    // A record with a null IPv4 family is rejected.
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
         libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
     )))
     .unwrap();
     let network = engine
-        .create_virtual_network(
-            "example",
-            VirtualNetworkMode::Shared,
-            true,
-            false,
-            Vec::new(),
-            None,
-        )
+        .create_virtual_network("example", VirtualNetworkMode::Shared, Vec::new(), None)
         .unwrap();
     let path = env
         .root()

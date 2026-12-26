@@ -191,15 +191,7 @@ pub enum VirtualNetworkCommand {
         #[arg(long)]
         #[serde(default)]
         bridge_interface: Option<String>,
-        /// Include IPv4. Naming neither family switch nor a subnet gives both families.
-        #[arg(long, action = clap::ArgAction::SetTrue)]
-        #[serde(default)]
-        ipv4: bool,
-        /// Include IPv6. Naming neither family switch nor a subnet gives both families.
-        #[arg(long, action = clap::ArgAction::SetTrue)]
-        #[serde(default)]
-        ipv6: bool,
-        /// Choose a subnet for its family. Repeat for one IPv4 and one IPv6 subnet.
+        /// Choose a subnet. Repeat for one IPv4 and one IPv6 subnet. A family without one gets an automatic subnet.
         #[arg(long, action = clap::ArgAction::Append)]
         #[serde(default, deserialize_with = "crate::input::subnets")]
         subnet: Vec<Subnet>,
@@ -554,13 +546,6 @@ pub fn parse_command(
         let name = field.get_id().as_str();
         match arguments.get(name) {
             Some(Value::Null) => return Err(format!("invalid value for {name}")),
-            // Family switches only accept `true`: `false` would ask for
-            // a family switch that is off, which clap parses as a flag.
-            Some(Value::Bool(false)) if matches!(name, "ipv4" | "ipv6") => {
-                return Err(format!(
-                    "invalid value for {name}: use true to include the family"
-                ));
-            }
             Some(Value::Array(values)) if field.is_required_set() && values.is_empty() => {
                 return Err(format!("invalid value for {name}"));
             }
@@ -808,9 +793,7 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
             } else {
                 match arg.get_id().as_str() {
                     "cpus" | "memory" | "pull" => "Host configuration",
-                    "network" | "bridge_interface" | "mode" | "subnet" | "ipv4" | "ipv6" => {
-                        "Networking"
-                    }
+                    "network" | "bridge_interface" | "mode" | "subnet" => "Networking",
                     "mount" | "volume" | "socket" | "mount_add" | "mount_remove" | "socket_add"
                     | "socket_remove" => "Storage and sockets",
                     "output" => "Output",

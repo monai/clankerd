@@ -137,11 +137,10 @@ pub fn save_reported_subnets(
         .map_err(std::io::Error::other)
 }
 
-/// The attach spec for one family part, or `None` when the family is
-/// absent or has no subnet known yet (the helper marks the family
-/// present and picks an automatic subnet on first start).
-fn family_spec(part: Option<&crate::FamilyPart>) -> Option<SubnetSpec> {
-    let part = part?;
+/// The attach spec for one family part, or `None` when it has no
+/// subnet known yet (the helper marks the family present and picks
+/// an automatic subnet on first start).
+fn family_spec(part: &crate::FamilyPart) -> Option<SubnetSpec> {
     let subnet = part.routable_subnet()?;
     Some(SubnetSpec {
         subnet: Subnet {
@@ -175,10 +174,10 @@ impl NetworkAttachmentManager {
             mode,
             bridge_interface: network.bridge_interface.clone(),
             machine_id: spec.machine_id.clone(),
-            has_ipv4: network.ipv4.is_some(),
-            has_ipv6: network.ipv6.is_some(),
-            ipv4: family_spec(network.ipv4.as_ref()),
-            ipv6: family_spec(network.ipv6.as_ref()),
+            has_ipv4: true,
+            has_ipv6: true,
+            ipv4: family_spec(&network.ipv4),
+            ipv6: family_spec(&network.ipv6),
             state_dir: spec.state_dir.clone(),
             mac: machine_mac(&spec.machine_id),
         })

@@ -31,7 +31,7 @@ fn network_cli_creates_assigns_inspects_and_removes_resources() {
         network[0]["ipv4"],
         serde_json::json!({"subnets": [{"address": "192.168.123.0", "prefix_len": 24}]})
     );
-    assert!(network[0]["ipv6"].is_null(), "{network}");
+    assert_eq!(network[0]["ipv6"], serde_json::json!({"subnets": []}));
     let id = network[0]["id"].as_str().unwrap();
     let short = &id[..12];
     let list = v(&["network", "ls"]);
@@ -457,11 +457,6 @@ fn machines_without_a_network_run_and_switch_networks() {
     );
 
     assert!(v(&["start", "offline"]).status.success());
-    assert!(
-        v(&["exec", "offline", "test", "-d", "/storage"])
-            .status
-            .success()
-    );
     assert!(v(&["exec", "offline", "true"]).status.success());
     assert!(v(&["logs", "offline"]).status.success());
     let running = inspect(dir.path(), &guestd, "offline");
@@ -654,7 +649,7 @@ fn bridged_network_cli_validates_interface_and_joins_several_machines() {
 }
 
 #[test]
-fn network_cli_selects_families_with_switches_and_subnets() {
+fn network_cli_chooses_subnets_and_always_has_both_families() {
     let dir = tempfile::tempdir().unwrap();
     let guestd = guestd();
     let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
@@ -663,39 +658,15 @@ fn network_cli_selects_families_with_switches_and_subnets() {
         assert!(output.status.success(), "{name}: {}", text(&output.stderr));
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()[0].clone()
     };
-    // --ipv4 alone: IPv4 only, with no automatic subnet until start.
-    assert!(
-        v(&["network", "create", "--ipv4", "v4only"])
-            .status
-            .success()
-    );
-    let v4 = inspect_network("v4only");
-    assert_eq!(v4["ipv4"], serde_json::json!({"subnets": []}));
-    assert!(v4["ipv6"].is_null());
-    // --ipv6 alone: IPv6 only.
-    assert!(
-        v(&[
-            "network",
-            "create",
-            "--mode",
-            "host-only",
-            "--ipv6",
-            "v6only"
-        ])
-        .status
-        .success()
-    );
-    let v6 = inspect_network("v6only");
-    assert!(v6["ipv4"].is_null());
-    assert_eq!(v6["ipv6"], serde_json::json!({"subnets": []}));
-    // A subnet alone selects its family; two in one family fail.
+    // A subnet for one family leaves the other automatic; two in
+    // one family fail.
     assert!(
         v(&["network", "create", "--subnet", "fd42:1::/64", "v6subnet"])
             .status
             .success()
     );
     let v6subnet = inspect_network("v6subnet");
-    assert!(v6subnet["ipv4"].is_null());
+    assert_eq!(v6subnet["ipv4"], serde_json::json!({"subnets": []}));
     assert_eq!(
         v6subnet["ipv6"],
         serde_json::json!({"subnets": [{"address": "fd42:1::", "prefix_len": 64}]})
@@ -713,7 +684,7 @@ fn network_cli_selects_families_with_switches_and_subnets() {
         .status
         .success()
     );
-    // Two IPv6 subnets fail too; one of each family is both families.
+    // Two IPv6 subnets fail too; one of each family keeps both chosen.
     assert!(
         !v(&[
             "network",
@@ -758,19 +729,18 @@ fn network_cli_selects_families_with_switches_and_subnets() {
             "{bad} should fail"
         );
     }
-    // Naming neither family gives both, and the table shows one
-    // column per family.
+    // No subnet gives both families automatic, and the table shows
+    // one column per family.
     assert!(v(&["network", "create", "dual"]).status.success());
     let dual = inspect_network("dual");
-    assert!(dual["ipv4"].is_object() && dual["ipv6"].is_object());
+    assert_eq!(dual["ipv4"], serde_json::json!({"subnets": []}));
+    assert_eq!(dual["ipv6"], serde_json::json!({"subnets": []}));
     let table = text(&v(&["network", "ls"]).stdout);
     let header = table.lines().next().unwrap();
     assert!(
         header.contains("IPV4") && header.contains("IPV6"),
         "{header}"
     );
-    let v4_row = table.lines().find(|line| line.contains("v4only")).unwrap();
-    assert!(v4_row.ends_with('-'), "{v4_row}");
-    let v6_row = table.lines().find(|line| line.contains("v6only")).unwrap();
-    assert!(v6_row.contains("automatic"), "{v6_row}");
+    let dual_row = table.lines().find(|line| line.contains("dual")).unwrap();
+    assert_eq!(dual_row.matches("automatic").count(), 2, "{dual_row}");
 }

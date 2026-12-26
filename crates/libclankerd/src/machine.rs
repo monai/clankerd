@@ -970,11 +970,7 @@ fn guest_network_config(spec: &crate::network::NetworkAttachmentSpec) -> Network
         .expect("attached machine has a network");
     NetworkConfig {
         mode: network.mode.network_attachment_mode(),
-        families: clankerd_proto::guest::NetworkFamilies::from_parts(
-            network.ipv4.is_some(),
-            network.ipv6.is_some(),
-        )
-        .expect("virtual network has at least one family"),
+        families: clankerd_proto::guest::NetworkFamilies::Both,
     }
 }
 
@@ -991,7 +987,7 @@ mod tests {
     use super::*;
     use clankerd_proto::guest::NetworkFamilies;
 
-    fn network(mode: crate::VirtualNetworkMode, ipv4: bool, ipv6: bool) -> crate::VirtualNetwork {
+    fn network(mode: crate::VirtualNetworkMode) -> crate::VirtualNetwork {
         let part = || crate::FamilyPart {
             subnets: Vec::new(),
             chosen: false,
@@ -1000,45 +996,30 @@ mod tests {
             id: "network".into(),
             name: "lan".into(),
             mode,
-            ipv4: ipv4.then(part),
-            ipv6: ipv6.then(part),
+            ipv4: part(),
+            ipv6: part(),
             bridge_interface: (mode == crate::VirtualNetworkMode::Bridged).then(|| "en0".into()),
             created: SystemTime::now(),
         }
     }
 
     #[test]
-    fn guest_network_config_uses_the_network_family_parts() {
-        for (mode, ipv4, ipv6, families) in [
-            (
-                crate::VirtualNetworkMode::Bridged,
-                true,
-                false,
-                NetworkFamilies::Ipv4Only,
-            ),
-            (
-                crate::VirtualNetworkMode::Shared,
-                false,
-                true,
-                NetworkFamilies::Ipv6Only,
-            ),
-            (
-                crate::VirtualNetworkMode::HostOnly,
-                true,
-                true,
-                NetworkFamilies::Both,
-            ),
+    fn guest_network_config_always_reports_both_families() {
+        for mode in [
+            crate::VirtualNetworkMode::Bridged,
+            crate::VirtualNetworkMode::Shared,
+            crate::VirtualNetworkMode::HostOnly,
         ] {
             let spec = crate::network::NetworkAttachmentSpec {
                 machine_id: "machine".into(),
-                network: Some(network(mode, ipv4, ipv6)),
+                network: Some(network(mode)),
                 state_dir: Path::new("/tmp").into(),
             };
             assert_eq!(
                 guest_network_config(&spec),
                 NetworkConfig {
                     mode: mode.network_attachment_mode(),
-                    families,
+                    families: NetworkFamilies::Both,
                 }
             );
         }
