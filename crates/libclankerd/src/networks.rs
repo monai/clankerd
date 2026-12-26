@@ -178,9 +178,7 @@ impl VirtualNetworkStore {
         for entry in fs::read_dir(&self.root)? {
             let path = entry?.path();
             if path.extension().is_some_and(|ext| ext == "json") {
-                let network: VirtualNetwork = serde_json::from_slice(&fs::read(path)?)?;
-                network.validate()?;
-                networks.push(network);
+                networks.push(read_network(&path)?);
             }
         }
         networks.sort_by(|a, b| a.name.cmp(&b.name));
@@ -324,13 +322,27 @@ fn resource_path(root: &Path, id: &str) -> Result<PathBuf> {
     Ok(root.join(format!("{id}.json")))
 }
 fn read_resource(root: &Path, id: &str) -> Result<VirtualNetwork> {
-    match fs::read(resource_path(root, id)?) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+    read_network(&resource_path(root, id)?)
+}
+
+fn read_network(path: &Path) -> Result<VirtualNetwork> {
+    let named = |error: Error| {
+        Error::new(
+            error.kind(),
+            format!("{}: {}", path.display(), error.message()),
+        )
+    };
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Err(Error::not_found(format!("no such virtual network: {id}")))
+            return Err(Error::not_found(format!("{}: {}", path.display(), error)));
         }
-        Err(error) => Err(error.into()),
-    }
+        Err(error) => return Err(named(error.into())),
+    };
+    let network: VirtualNetwork =
+        serde_json::from_slice(&bytes).map_err(|error| named(error.into()))?;
+    network.validate().map_err(named)?;
+    Ok(network)
 }
 
 impl Engine {

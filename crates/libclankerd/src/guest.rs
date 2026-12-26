@@ -51,7 +51,12 @@ impl EventStream {
         if timeout == Some(std::time::Duration::ZERO) {
             return Ok(Next::TimedOut);
         }
-        self.reader.get_ref().set_read_timeout(timeout)?;
+        match self.reader.get_ref().set_read_timeout(timeout) {
+            Ok(()) => {}
+            // macOS refuses options on a closed connection but still delivers its data.
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {}
+            Err(error) => return Err(error.into()),
+        }
         match varlink::read::<Reply, _>(&mut self.reader) {
             Ok(Some(reply)) => Ok(Next::Event(serde_json::from_value(reply_result(reply)?)?)),
             Ok(None) => Ok(Next::Closed),
@@ -200,4 +205,27 @@ fn reply_result(reply: Reply) -> Result<Value> {
         ERROR_CONFLICT => ErrorKind::Conflict,
         _ => ErrorKind::System,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn an_event_sent_before_the_guest_closed_is_still_read() {
+        let (host, mut guest) = UnixStream::pair().unwrap();
+        let reply = serde_json::json!({"parameters": Event::Ready});
+        varlink::write(&mut guest, &reply).unwrap();
+        drop(guest);
+        let mut stream = EventStream {
+            reader: BufReader::new(host),
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert!(matches!(
+            stream.next(Some(deadline)).unwrap(),
+            Next::Event(_)
+        ));
+        assert!(matches!(stream.next(Some(deadline)).unwrap(), Next::Closed));
+    }
 }

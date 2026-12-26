@@ -744,3 +744,28 @@ fn network_cli_chooses_subnets_and_always_has_both_families() {
     let dual_row = table.lines().find(|line| line.contains("dual")).unwrap();
     assert_eq!(dual_row.matches("automatic").count(), 2, "{dual_row}");
 }
+
+#[test]
+fn broken_network_record_fails_listing_and_inspect_and_names_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let guestd = guestd();
+    let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
+    let created = v(&["network", "create", "broken"]);
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    let id = network_id(dir.path(), &guestd, "broken");
+    let file = dir.path().join("state/networks").join(format!("{id}.json"));
+    assert!(file.exists(), "{}", file.display());
+    std::fs::write(&file, "{").unwrap();
+    for args in [
+        &["network", "ls"][..],
+        &["network", "inspect", id.as_str()][..],
+    ] {
+        let out = v(args);
+        assert!(!out.status.success(), "{args:?} unexpectedly succeeded");
+        let output = format!("{}{}", text(&out.stdout), text(&out.stderr));
+        assert!(
+            output.contains(&file.display().to_string()),
+            "{args:?}: {output}"
+        );
+    }
+}
