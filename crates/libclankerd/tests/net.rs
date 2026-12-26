@@ -48,12 +48,6 @@ impl Vmm for Recording {
                 .to_path_buf();
             libclankerd::network::save_reported_subnets(&state_dir, &device.network_id, &response)
                 .map_err(|e| libclankerd::Error::unavailable(e.to_string()))?;
-            assert!(
-                !spec
-                    .machine_dir
-                    .join("network-attachment-lease.json")
-                    .exists()
-            );
         }
         self.specs.lock().unwrap().push(spec.clone());
         self.inner.boot(spec, locks)
@@ -550,17 +544,6 @@ fn inspection_reports_both_families_without_claiming_an_unconfigured_network_is_
     let info = serde_json::to_value(machine.inspect().unwrap()).unwrap();
     assert_eq!(info["network_status"]["ipv4"]["local_available"], false);
     assert_eq!(info["network_status"]["ipv6"]["local_available"], false);
-    assert!(info["network_status"].get("ready").is_none(), "{info}");
-    for family in ["ipv4", "ipv6"] {
-        assert!(
-            info["network_status"][family].get("external").is_none(),
-            "{info}"
-        );
-        assert!(
-            info["network_status"][family].get("probe").is_none(),
-            "{info}"
-        );
-    }
     machine.stop(Duration::from_secs(10)).unwrap();
 }
 

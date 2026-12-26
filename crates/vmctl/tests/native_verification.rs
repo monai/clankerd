@@ -815,32 +815,38 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     native.ok(&["network", "create", "--mode", "host-only", "net-hostonly"]);
     native.remember_network("net-hostonly");
 
-    // (1) Dead network. Fixture, defined explicitly: there is no CLI seam
-    // for a permanently unanswered DHCP server at this base, so "dead"
-    // means start returns and exec succeeds immediately, with no wait
-    // for any address. That is the boot-without-waiting guarantee; an address may
-    // already have arrived by the time exec runs, which does not weaken
-    // the check that boot/exec were not gated on it.
-    run_sleep_machine(&native, "net-dead", "net-shared", &image);
+    // The workload records its addresses as its first action.
+    native.ok(&[
+        "machine",
+        "run",
+        "-d",
+        "--name",
+        "net-dead",
+        "--network",
+        "net-shared",
+        "--entrypoint",
+        "/bin/sh",
+        &image,
+        "-c",
+        &format!(
+            "ip -o -4 addr show dev eth0 >/tmp/new; mv /tmp/new /tmp/at-start; {SLEEP_WORKLOAD}"
+        ),
+    ]);
+    native.remember_machine("net-dead");
+    let at_start = native.ok(&[
+        "machine",
+        "exec",
+        "net-dead",
+        "sh",
+        "-ec",
+        "until [ -e /tmp/at-start ]; do sleep 0.1; done; cat /tmp/at-start",
+    ]);
     assert_eq!(
-        native.ok(&[
-            "machine",
-            "exec",
-            "net-dead",
-            "sh",
-            "-ec",
-            "echo dead-exec-ok"
-        ]),
-        "dead-exec-ok",
-        "expected immediate exec on a machine whose addresses may not have arrived yet"
+        at_start.trim(),
+        "",
+        "networking dead: the workload must start before the network answers"
     );
-    assert_eq!(
-        inspect_named(&native, "net-dead")["workload"]["status"],
-        "running"
-    );
-    eprintln!(
-        "networking dead: exec succeeded immediately after start, without waiting for an address"
-    );
+    eprintln!("networking dead: the workload started before the network answered");
     stop_machine(&native, "net-dead");
 
     // (2) Shared timing: time from just before `machine run` to the first

@@ -77,16 +77,8 @@ pub fn init(workload: &Workload) -> Result<(), String> {
 
 /// Sets the guest hostname. A failure is reported, not fatal, as before:
 /// the workload runs under the kernel's default name rather than not at all.
-/// An empty name (no host supplied one) leaves the hostname untouched.
 fn set_hostname(name: &str) {
-    if name.is_empty() {
-        return;
-    }
-    let Ok(hostname) = CString::new(name) else {
-        eprintln!("clankerd-guestd: setting hostname: name contains a NUL byte");
-        return;
-    };
-    if unsafe { libc::sethostname(hostname.as_ptr(), name.len()) } < 0 {
+    if unsafe { libc::sethostname(name.as_ptr().cast(), name.len()) } < 0 {
         eprintln!(
             "clankerd-guestd: setting hostname: {}",
             std::io::Error::last_os_error()

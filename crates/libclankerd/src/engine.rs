@@ -307,7 +307,6 @@ impl Engine {
         }
         validate_stop_signal(&config.stop_signal)?;
         validate_socket_bindings(&host_config.socket_bindings)?;
-        crate::network::validate_host_config(&host_config)?;
         crate::mount::validate(&host_config.mounts)?;
         if let Some(name) = name {
             validate_name(name)?;

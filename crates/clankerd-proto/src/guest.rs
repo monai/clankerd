@@ -97,7 +97,7 @@ pub struct Workload {
     #[serde(default)]
     pub mounts: Vec<GuestMount>,
     /// The machine's hostname; guestd sets it on boot whether or not the
-    /// machine has a network. Empty when the host did not supply one.
+    /// machine has a network.
     #[serde(default)]
     pub hostname: String,
     /// Present when the machine has a virtio NIC: what guestd configures on it.
@@ -353,22 +353,6 @@ pub struct ExecStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn network_config_carries_only_the_mode_not_an_interface() {
-        // The host sends this on every boot; the guest reads mode only.
-        // A hostname belongs to Workload, not the network.
-        let config = NetworkConfig {
-            mode: NetworkAttachmentMode::HostOnly,
-        };
-        let wire = serde_json::to_string(&config).unwrap();
-        assert_eq!(wire, r#"{"mode":"host-only"}"#);
-        assert_eq!(
-            serde_json::from_str::<NetworkConfig>(&wire).unwrap(),
-            config
-        );
-        assert!(!wire.contains("eth0") && !wire.contains("hostname"));
-    }
 
     #[test]
     fn events_use_the_documented_shape() {

@@ -137,9 +137,7 @@ impl VirtualNetworkStore {
         resource_path(&self.root, id)
     }
     fn get_by_id(&self, id: &str) -> Result<VirtualNetwork> {
-        let network: VirtualNetwork = read_resource(&self.root, id)?;
-        network.validate()?;
-        Ok(network)
+        read_network(&self.path(id)?)
     }
 
     /// Resolve a name, full ID, or unique ID prefix. A full ID reads its
@@ -204,7 +202,6 @@ impl VirtualNetworkStore {
                 "virtual network already exists: {name}"
             )));
         }
-        validate_bridge_interface(mode, &bridge_interface)?;
         for subnet in &subnets {
             subnet.validate().map_err(Error::invalid_parameter)?;
         }
@@ -213,11 +210,6 @@ impl VirtualNetworkStore {
         }
         if subnets.iter().filter(|subnet| subnet.is_ipv6()).count() > 1 {
             return Err(Error::invalid_parameter("only one IPv6 subnet per network"));
-        }
-        if mode == VirtualNetworkMode::Bridged && !subnets.is_empty() {
-            return Err(Error::invalid_parameter(
-                "bridged network has no subnet: the LAN supplies the addresses",
-            ));
         }
         let id = crate::generated_id::generate()?;
         // Creation records only chosen subnets. An automatic family
@@ -315,16 +307,11 @@ fn validate_bridge_interface(
 }
 
 fn resource_path(root: &Path, id: &str) -> Result<PathBuf> {
-    // `none` names no network, so it never identifies one by ID either.
-    if id == "none" || !crate::volumes::valid_name(id) || id.len() > 128 {
+    if !crate::volumes::valid_name(id) || id.len() > 128 {
         return Err(Error::invalid_parameter("invalid virtual network id"));
     }
     Ok(root.join(format!("{id}.json")))
 }
-fn read_resource(root: &Path, id: &str) -> Result<VirtualNetwork> {
-    read_network(&resource_path(root, id)?)
-}
-
 fn read_network(path: &Path) -> Result<VirtualNetwork> {
     let named = |error: Error| {
         Error::new(

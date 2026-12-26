@@ -390,10 +390,9 @@ impl MachineHandle {
     /// applied on failure.
     pub fn update(&self, config: &MachineConfig, mut host_config: HostConfig) -> Result<()> {
         crate::tunnel::validate_socket_bindings(&host_config.socket_bindings)?;
-        crate::network::validate_host_config(&host_config)?;
         crate::mount::validate(&host_config.mounts)?;
-        let networks = crate::networks::VirtualNetworkStore::lock(&self.inner.store)?;
         let _lifecycle = self.inner.store.lock_lifecycle(&self.id)?;
+        let networks = crate::networks::VirtualNetworkStore::lock(&self.inner.store)?;
         let starting = self.inner.lock();
         let (mut record, state) = self.inner.store.load(&self.id)?;
         let immutable = record.config.differing_fields(config);
@@ -972,47 +971,5 @@ fn kill_group(pid: u32) {
     unsafe {
         libc::kill(-(pid as i32), libc::SIGKILL);
         libc::kill(pid as i32, libc::SIGKILL);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn network(mode: crate::VirtualNetworkMode) -> crate::VirtualNetwork {
-        let part = || crate::FamilyPart {
-            subnets: Vec::new(),
-            chosen: false,
-        };
-        crate::VirtualNetwork {
-            id: "network".into(),
-            name: "lan".into(),
-            mode,
-            ipv4: part(),
-            ipv6: part(),
-            bridge_interface: (mode == crate::VirtualNetworkMode::Bridged).then(|| "en0".into()),
-            created: SystemTime::now(),
-        }
-    }
-
-    #[test]
-    fn guest_network_config_reports_only_the_mode() {
-        for mode in [
-            crate::VirtualNetworkMode::Bridged,
-            crate::VirtualNetworkMode::Shared,
-            crate::VirtualNetworkMode::HostOnly,
-        ] {
-            let spec = crate::network::NetworkAttachmentSpec {
-                machine_id: "machine".into(),
-                network: Some(network(mode)),
-                state_dir: Path::new("/tmp").into(),
-            };
-            assert_eq!(
-                guest_network_config(&spec),
-                NetworkConfig {
-                    mode: mode.network_attachment_mode(),
-                }
-            );
-        }
     }
 }

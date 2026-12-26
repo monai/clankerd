@@ -114,14 +114,8 @@ impl NetworkAttachmentManager {
         let network = spec
             .network
             .as_ref()
-            .ok_or_else(|| Error::invalid_parameter("machine has no network to attach"))?;
-        let mode = network.mode.network_attachment_mode();
-        if mode == clankerd_network_ipc::NetworkAttachmentMode::Bridged {
-            let interface = network.bridge_interface.as_deref().ok_or_else(|| {
-                Error::invalid_parameter(
-                    "bridged networking requires an explicit physical bridge interface name",
-                )
-            })?;
+            .expect("attached machine has a network");
+        if let Some(interface) = &network.bridge_interface {
             let supported = self.request(&Request::List {})?.interfaces;
             super::bridge::validate_interface(interface, &supported)?;
         }
@@ -129,7 +123,7 @@ impl NetworkAttachmentManager {
         // process, and the helper frees its interface when it ends.
         Ok(NetworkDeviceSpec {
             network_id: network.id.clone(),
-            mode,
+            mode: network.mode.network_attachment_mode(),
             bridge_interface: network.bridge_interface.clone(),
             machine_id: spec.machine_id.clone(),
             ipv4: family_spec(&network.ipv4),

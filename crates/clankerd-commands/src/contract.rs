@@ -760,7 +760,7 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
             let arg = match arg.get_id().as_str() {
                 "network" if create => append_help(
                     arg,
-                    "Defaults to the shared network; use none for a machine with no network",
+                    "Defaults to the network named default; use none for a machine with no network",
                 ),
                 "pull" if create => append_help(
                     arg,
