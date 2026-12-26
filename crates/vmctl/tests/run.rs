@@ -249,7 +249,6 @@ fn virtual_network_creation_owns_subnet_validation() {
         .status
         .success()
     );
-    // The subnet lives on the network record; the machine holds only its ID.
     let network: serde_json::Value =
         serde_json::from_slice(&v(&["network", "inspect", "selected"]).stdout).unwrap();
     assert_eq!(

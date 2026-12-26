@@ -124,15 +124,9 @@ impl Registry {
 
 fn new_id() -> String {
     let mut b = [0u8; 16];
-    if File::open("/dev/urandom")
+    File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut b))
-        .is_err()
-    {
-        let n = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        b = n.to_le_bytes();
-    }
+        .expect("reading /dev/urandom");
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 

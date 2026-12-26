@@ -13,7 +13,6 @@ unsafe extern "C" {
     static CLANKERD_VMNET_HOST_MODE: u64;
     static CLANKERD_VMNET_BRIDGED_MODE: u64;
     fn clankerd_vmnet_create(
-        identity: *const c_char,
         operation: u64,
         start: *const c_char,
         end: *const c_char,
@@ -77,7 +76,6 @@ impl Interface {
     /// Create one machine's interface for a network whose subnets the
     /// daemon has resolved.
     pub fn create(
-        interface_id: &str,
         mode: NetworkAttachmentMode,
         bridge_interface: Option<&str>,
         ipv4: Option<Subnet>,
@@ -99,7 +97,6 @@ impl Interface {
             .map_err(|e| CreateError::Failed(e.to_string()))?;
         let wake = Arc::new(wake);
         let strings = [
-            Some(interface_id),
             start.map(|a| a.to_string()).as_deref(),
             end.map(|a| a.to_string()).as_deref(),
             mask.map(|a| a.to_string()).as_deref(),
@@ -124,13 +121,12 @@ impl Interface {
                 NetworkAttachmentMode::Bridged => CLANKERD_VMNET_BRIDGED_MODE,
             };
             clankerd_vmnet_create(
-                p[0],
                 operation,
+                p[0],
                 p[1],
                 p[2],
                 p[3],
                 p[4],
-                p[5],
                 &mut prefix,
                 context,
                 late_completion,

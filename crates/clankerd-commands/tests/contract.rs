@@ -86,7 +86,6 @@ fn none_is_accepted_for_create_run_and_update_and_omission_is_distinct() {
             "{action} should accept none"
         );
     }
-    // Omitting the network is not an explicit "none".
     assert_eq!(
         host_of(parse_machine("create", &json!({"image": "example"})).unwrap())
             .virtual_network_reference,
@@ -142,8 +141,6 @@ fn network_create_accepts_bridged_mode_with_a_bridge_interface() {
     assert_eq!(mode, libclankerd::VirtualNetworkMode::Bridged);
     assert_eq!(bridge_interface.as_deref(), Some("en0"));
     assert!(subnet.is_empty());
-    // The removed family switches are unknown, and `--subnet` is an
-    // array of CIDRs for either family.
     assert!(
         parse_command(
             "network",
@@ -169,7 +166,6 @@ fn network_create_accepts_bridged_mode_with_a_bridge_interface() {
         panic!("expected network create with families");
     };
     assert_eq!(subnet.len(), 2);
-    // Machines no longer take a bridge interface.
     assert!(
         parse_machine(
             "create",

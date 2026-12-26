@@ -169,12 +169,6 @@ mod transport;
 #[cfg(target_os = "macos")]
 mod xpc;
 
-#[derive(Debug, Clone, Copy)]
-pub struct Caller {
-    pub uid: u32,
-    pub connection: u64,
-}
-
 /// A successful domain reply, owning any socket until XPC duplicates it.
 pub struct Reply {
     pub response: Response,
@@ -184,7 +178,7 @@ pub struct Reply {
 /// Rust hooks; the IPC crate owns decoding, errors, ownership and C callbacks.
 /// Hooks must not panic: unwinding across the C callback boundary aborts the process.
 pub struct Server {
-    pub request: fn(Request, Caller) -> Result<Reply, String>,
+    pub request: fn(Request, u64) -> Result<Reply, String>,
     pub disconnected: fn(u64),
 }
 

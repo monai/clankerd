@@ -49,9 +49,6 @@ pub fn init(workload: &Workload) -> Result<(), String> {
         Ok(_) => {}
         Err(e) => eprintln!("clankerd-guestd: delegating cgroup controllers: {e}"),
     }
-    // The hostname belongs to the machine, not to its network: set it
-    // whether or not `network` is present (a machine without a network
-    // still gets one).
     set_hostname(&workload.hostname);
     crate::network::prepare();
     if let Some(net) = &workload.network
@@ -75,7 +72,7 @@ pub fn init(workload: &Workload) -> Result<(), String> {
     Ok(())
 }
 
-/// Sets the guest hostname. A failure is reported, not fatal, as before:
+/// Sets the guest hostname. A failure is reported, not fatal:
 /// the workload runs under the kernel's default name rather than not at all.
 fn set_hostname(name: &str) {
     if unsafe { libc::sethostname(name.as_ptr().cast(), name.len()) } < 0 {

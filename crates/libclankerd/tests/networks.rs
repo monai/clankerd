@@ -39,16 +39,12 @@ fn virtual_network_lifecycle_allows_overlapping_chosen_subnets_and_persists() {
         network
     );
     assert_eq!(engine.virtual_networks().unwrap(), vec![network.clone()]);
-    // Stored by ID, not by name.
     assert!(
         env.root()
             .join(format!("state/networks/{}.json", network.id))
             .is_file()
     );
     assert!(!env.root().join("state/networks/team.json").exists());
-    // Creation no longer checks overlap: a second network may hold
-    // an overlapping chosen subnet, and only the helper, at start,
-    // fails when both run at once.
     let overlapping = engine
         .create_virtual_network(
             "overlap",
@@ -89,7 +85,6 @@ fn membership_prevents_removal_and_can_change_only_while_stopped() {
     let before = machine.inspect().unwrap();
     assert_eq!(network.mode, VirtualNetworkMode::HostOnly);
     assert_eq!(network_id(&before.host_config), network.id);
-    // The machine record holds only the ID: no subnet or IPv6 copy.
     let saved = std::fs::read_to_string(
         env.root()
             .join("state/machines")
@@ -143,8 +138,6 @@ fn concurrent_engines_create_automatic_networks_and_duplicate_names_conflict() {
                 .unwrap()
         }));
     }
-    // Automatic subnets are unknown until first start, so concurrent
-    // creators all record empty families; only the names must differ.
     for worker in workers {
         let network = worker.join().unwrap();
         assert!(network.ipv4.subnets.is_empty());
@@ -219,7 +212,6 @@ fn explicit_default_creates_when_missing_and_keeps_a_precreated_default() {
     );
     assert_eq!(default.mode, VirtualNetworkMode::Shared);
     assert!(default.ipv6.subnets.is_empty());
-    // A second machine joins the same one, and the ID resolves directly.
     let second = engine
         .create(Some("second"), sh("true"), Default::default())
         .unwrap();
@@ -229,7 +221,6 @@ fn explicit_default_creates_when_missing_and_keeps_a_precreated_default() {
     );
     assert_eq!(engine.virtual_networks().unwrap().len(), 1);
 
-    // A default created by hand first keeps its settings.
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
         libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
@@ -292,8 +283,6 @@ fn automatic_networks_have_no_subnets_until_start_but_follow_membership() {
     let two = engine
         .create_virtual_network("two", VirtualNetworkMode::Shared, Vec::new(), None)
         .unwrap();
-    // Neither network has a subnet yet: the helper picks them on
-    // first start, so creation records no prefix for either.
     for network in [&one, &two] {
         assert!(network.ipv4.subnets.is_empty());
         assert!(network.ipv6.subnets.is_empty());
@@ -310,7 +299,6 @@ fn automatic_networks_have_no_subnets_until_start_but_follow_membership() {
         engine.inspect_virtual_network("one").unwrap().ipv6,
         one.ipv6
     );
-    // Host-only IPv6 is present but link-local only: no routable subnet.
     let host = engine
         .create_virtual_network("host", VirtualNetworkMode::HostOnly, Vec::new(), None)
         .unwrap();
@@ -363,8 +351,6 @@ fn networks_own_family_parts_matching_their_mode() {
 
 #[test]
 fn persisted_networks_reject_invalid_family_subnets() {
-    // A global IPv6 address and an unaligned fd00::/8 /64 are not
-    // valid subnets for a persisted record.
     for address in ["2001:db8::", "fd00::1"] {
         let env = Env::new();
         let engine = Engine::new(env.config(std::sync::Arc::new(
@@ -387,7 +373,6 @@ fn persisted_networks_reject_invalid_family_subnets() {
         assert!(engine.inspect_virtual_network("example").is_err());
         assert!(engine.virtual_networks().is_err());
     }
-    // A record with a null IPv4 family is rejected.
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
         libclankerd::vmm::LocalProcessVmm::new(guestd_path()),

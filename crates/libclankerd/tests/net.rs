@@ -21,8 +21,6 @@ impl Vmm for Recording {
         locks: &libclankerd::vmm::VolumeLocks,
     ) -> libclankerd::Result<BootHandle> {
         if let Some(device) = &spec.network_device {
-            // Like NetworkInterfaceHandle::open: attach and save
-            // what was reported. No lease file is ever written.
             use libclankerd::network::NetworkHelperTransport;
             let response = self
                 .service
@@ -101,8 +99,6 @@ fn interfaces_follow_machine_lifetime_and_not_workload_lifetime() {
     b.start().unwrap();
     let second = rig.last_spec().network_device.unwrap();
 
-    // Both machines share the default network, but each has its own
-    // identity and MAC.
     assert_eq!(first.network_id, second.network_id);
     assert_eq!(first.ipv4, second.ipv4);
     assert_eq!(first.ipv6, second.ipv6);
@@ -112,9 +108,6 @@ fn interfaces_follow_machine_lifetime_and_not_workload_lifetime() {
     a.wait_workload().unwrap();
     assert_eq!(a.inspect().unwrap().state.status, MachineStatus::Running);
     assert_eq!(rig.service.history.lock().unwrap().len(), 2);
-    // Stop and kill do not contact the helper: the simulated helper
-    // only learns a VM ended when its connection drops, so the
-    // attach history does not grow.
     a.stop(Duration::from_secs(10)).unwrap();
     assert_eq!(rig.service.history.lock().unwrap().len(), 2);
     b.kill(libc::SIGKILL).unwrap();
@@ -160,8 +153,6 @@ fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
 fn attach_requests_carry_mode_bridge_and_subnets_per_mode() {
     use libclankerd::{NetworkAttachmentMode, VirtualNetworkMode};
 
-    // All three modes come from named virtual networks; the machine only
-    // names the network. The simulated helper lists en0 and en1.
     for (name, network_mode, bridge) in [
         ("shared", VirtualNetworkMode::Shared, None),
         ("host-only", VirtualNetworkMode::HostOnly, None),
@@ -195,8 +186,6 @@ fn attach_requests_carry_mode_bridge_and_subnets_per_mode() {
             }
         );
         assert_eq!(initial.bridge_interface.as_deref(), bridge);
-        // Automatic families carry no subnet until the helper has
-        // picked one; a missing subnet means automatic, in every mode.
         assert_eq!(initial.ipv4, None);
         assert_eq!(initial.ipv6, None);
         m.stop(Duration::from_secs(10)).unwrap();
@@ -216,19 +205,15 @@ fn reported_subnets_are_saved_and_sent_again() {
         ..Default::default()
     }));
     let m = long_running(&rig.engine, "reported");
-    // First start: no subnet known yet, so the request carries none.
     m.start().unwrap();
     assert_eq!(rig.service.last().ipv4, None);
     assert_eq!(rig.service.last().ipv6, None);
     let saved = rig.engine.virtual_networks().unwrap();
     assert_eq!(saved.len(), 1);
-    // The reported IPv4 subnet is saved as automatic, not chosen.
     let ipv4 = &saved[0].ipv4;
     assert_eq!(ipv4.subnets.len(), 1);
     assert_eq!(ipv4.subnets[0].address.to_string(), "192.168.200.0");
     assert!(!ipv4.chosen);
-    // The simulated helper echoes no routable IPv6, so only its
-    // link-local report is saved.
     assert_eq!(
         saved[0].ipv6.subnets,
         vec![libclankerd::Subnet {
@@ -282,7 +267,6 @@ fn chosen_subnets_are_sent_as_chosen_and_saved_chosen_stays_chosen() {
     assert!(first.ipv4.unwrap().chosen);
     assert_eq!(first.ipv6.unwrap().subnet.address.to_string(), "fd42:9::");
     assert!(first.ipv6.unwrap().chosen);
-    // The reply echoes the chosen subnets; saving it keeps `chosen`.
     let saved = rig.engine.inspect_virtual_network("chosen-net").unwrap();
     assert!(saved.ipv4.chosen);
     assert!(saved.ipv6.chosen);
@@ -311,8 +295,6 @@ fn a_replaced_automatic_ipv6_subnet_is_saved_and_sent_again() {
             None,
         )
         .unwrap();
-    // Seed the saved automatic subnet a first start would have left:
-    // fd42:1::/64, not chosen. The helper now reports fd42:2::/64.
     libclankerd::network::save_reported_subnets(
         &rig._env.root().join("state"),
         &network.id,
@@ -449,7 +431,6 @@ fn machines_without_a_network_boot_without_touching_the_helper() {
             },
         )
         .unwrap();
-    // No network is created for a `none` machine, not even `default`.
     assert!(rig.engine.virtual_networks().unwrap().is_empty());
     assert_eq!(
         m.inspect().unwrap().host_config.network,
@@ -469,8 +450,6 @@ fn machines_without_a_network_boot_without_touching_the_helper() {
     m.stop(Duration::from_secs(10)).unwrap();
     assert!(rig.service.history.lock().unwrap().is_empty());
 
-    // Connecting the stopped machine to a network attaches it at the
-    // next start; disconnecting returns to no helper call at all.
     let team = rig
         .engine
         .create_virtual_network(
@@ -508,7 +487,6 @@ fn machines_without_a_network_boot_without_touching_the_helper() {
     assert!(m.inspect().unwrap().network_status.is_none());
     m.stop(Duration::from_secs(10)).unwrap();
 
-    // An update that does not mention the network leaves `none` alone.
     let info = m.inspect().unwrap();
     let mut host = info.host_config;
     host.cpus = Some(3);
@@ -603,7 +581,6 @@ fn bridged_network_requires_an_explicit_physical_interface() {
 #[test]
 fn an_unsupported_physical_interface_fails_before_the_workload_is_launched() {
     let rig = rig();
-    // The simulated helper lists en0 and en1, so en9 is unsupported.
     rig.engine
         .create_virtual_network(
             "lan",
@@ -637,7 +614,6 @@ fn an_unsupported_physical_interface_fails_before_the_workload_is_launched() {
 
 #[test]
 fn invalid_network_subnet_fails_before_the_network_is_stored() {
-    // Subnets are chosen on the network, not on the machine.
     let rig = rig();
     for (address, prefix_len) in [
         ("192.168.109.3", 24u8),

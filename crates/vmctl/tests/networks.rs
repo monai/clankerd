@@ -56,8 +56,6 @@ fn network_cli_creates_assigns_inspects_and_removes_resources() {
     assert!(created.status.success(), "{}", text(&created.stderr));
     let output = v(&["inspect", "member"]);
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    // Inspection holds the network's ID, not its name, and no copy of
-    // the network's mode or addresses.
     assert_eq!(info[0]["host_config"]["virtual_network"], id);
     assert!(
         info[0]["host_config"]
@@ -107,8 +105,6 @@ fn independent_cli_processes_create_automatic_networks_without_subnets() {
     let output = vmctl(dir.path(), &guestd, &["network", "ls", "--output", "json"]);
     assert!(output.status.success(), "{}", text(&output.stderr));
     let networks: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    // Automatic subnets are unknown until first start, so every
-    // concurrent creator records empty families.
     assert_eq!(networks.as_array().unwrap().len(), 8);
     for network in networks.as_array().unwrap() {
         assert_eq!(network["ipv4"]["subnets"], serde_json::json!([]));
@@ -383,10 +379,8 @@ fn unnamed_machines_create_and_share_one_default_network() {
     assert_eq!(networks[0]["name"], "default");
     assert_eq!(networks[0]["id"], id);
     assert_eq!(networks[0]["mode"], "shared");
-    // Automatic subnets are unknown until the default first starts.
     assert_eq!(networks[0]["ipv4"]["subnets"], serde_json::json!([]));
     assert_eq!(networks[0]["ipv6"]["subnets"], serde_json::json!([]));
-    // Naming default explicitly also creates it; other missing names fail.
     assert!(
         v(&[
             "create",
@@ -447,7 +441,6 @@ fn machines_without_a_network_run_and_switch_networks() {
         info["host_config"]["socket_bindings"],
         serde_json::json!([{"host_path": host_socket.display().to_string(), "guest_path": "/tmp/host.sock"}])
     );
-    // A `none` machine creates no network, not even `default`.
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(
             &v(&["network", "ls", "--output", "json"]).stdout
@@ -464,8 +457,6 @@ fn machines_without_a_network_run_and_switch_networks() {
     assert!(running["network_status"].is_null());
     assert!(v(&["stop", "offline"]).status.success());
 
-    // Updating to a network and back to `none` keeps the rest of the
-    // record; an update that omits the network leaves `none` alone.
     assert!(v(&["network", "create", "team"]).status.success());
     let before = inspect(dir.path(), &guestd, "offline");
     assert!(
@@ -547,8 +538,6 @@ fn selecting_a_network_by_id_keeps_its_canonical_name_on_update() {
         "true",
     ]);
     assert!(created.status.success(), "{}", text(&created.stderr));
-    // Stored by ID: selecting by ID keeps that ID, and an update that does
-    // not mention the network leaves it alone.
     assert_eq!(
         inspect(dir.path(), &guestd, "member")["host_config"]["virtual_network"],
         second_id
@@ -566,8 +555,6 @@ fn bridged_network_cli_validates_interface_and_joins_several_machines() {
     let dir = tempfile::tempdir().unwrap();
     let guestd = guestd();
     let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
-    // A bridged network needs an explicit interface, and no subnet: the
-    // LAN supplies the addresses. Other modes take no bridge interface.
     for args in [
         vec!["network", "create", "--mode", "bridged", "lan"],
         vec![
@@ -616,7 +603,6 @@ fn bridged_network_cli_validates_interface_and_joins_several_machines() {
     assert_eq!(network[0]["ipv6"], serde_json::json!({"subnets": []}));
     assert_eq!(network[0]["bridge_interface"], "en0");
     let lan_id = network[0]["id"].as_str().unwrap().to_owned();
-    // Machines join by network only; there is no machine-level bridge flag.
     assert!(
         !v(&[
             "create",
@@ -658,8 +644,6 @@ fn network_cli_chooses_subnets_and_always_has_both_families() {
         assert!(output.status.success(), "{name}: {}", text(&output.stderr));
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()[0].clone()
     };
-    // A subnet for one family leaves the other automatic; two in
-    // one family fail.
     assert!(
         v(&["network", "create", "--subnet", "fd42:1::/64", "v6subnet"])
             .status
@@ -684,7 +668,6 @@ fn network_cli_chooses_subnets_and_always_has_both_families() {
         .status
         .success()
     );
-    // Two IPv6 subnets fail too; one of each family keeps both chosen.
     assert!(
         !v(&[
             "network",
@@ -720,7 +703,6 @@ fn network_cli_chooses_subnets_and_always_has_both_families() {
         mixed["ipv6"],
         serde_json::json!({"subnets": [{"address": "fd42:3::", "prefix_len": 64}]})
     );
-    // An IPv6 subnet must be an aligned /64 from fd00::/8.
     for bad in ["2001:db8::/64", "fd00::1/64", "fd42:1::/63"] {
         assert!(
             !v(&["network", "create", "--subnet", bad, "bad6"])
@@ -729,8 +711,6 @@ fn network_cli_chooses_subnets_and_always_has_both_families() {
             "{bad} should fail"
         );
     }
-    // No subnet gives both families automatic, and the table shows
-    // one column per family.
     assert!(v(&["network", "create", "dual"]).status.success());
     let dual = inspect_network("dual");
     assert_eq!(dual["ipv4"], serde_json::json!({"subnets": []}));

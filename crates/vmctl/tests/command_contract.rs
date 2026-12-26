@@ -256,7 +256,6 @@ fn exported_contract_is_deterministic_and_describes_public_resources() {
     }
     let run = commands.iter().find(|c| c["name"] == "run").unwrap();
     let arguments = &run["arguments"];
-    // Bridged is a network mode now, not a machine option.
     assert!(
         arguments
             .as_array()
@@ -742,8 +741,6 @@ fn metadata_declares_effective_defaults_separately_from_omitted_updates() {
         .iter()
         .find(|c| c["name"] == "create")
         .unwrap();
-    // `--subnet` repeats, so MCP sees an array; it has no default
-    // range because the helper picks automatic subnets at first start.
     assert_eq!(arg(create, "subnet")["repetition"], "accumulate");
     assert_eq!(
         arg(create, "subnet")["effective_default"]["source"],

@@ -53,7 +53,6 @@ impl EventStream {
         }
         match self.reader.get_ref().set_read_timeout(timeout) {
             Ok(()) => {}
-            // macOS refuses options on a closed connection but still delivers its data.
             Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {}
             Err(error) => return Err(error.into()),
         }

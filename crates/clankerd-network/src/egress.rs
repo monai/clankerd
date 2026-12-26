@@ -62,9 +62,6 @@ impl Policy {
                 if self.bridged {
                     return true;
                 }
-                // Host-only networks have no routable IPv6 subnet,
-                // but macOS may supply one unreported, so accept
-                // link-local and fd00::/8 there.
                 if self.host_only {
                     permits_ipv6(&frame[offset..], None, true)
                 } else {
@@ -84,9 +81,6 @@ impl Policy {
         let Some((base, mask)) = self.ipv4 else {
             return false;
         };
-        // Ethernet/ARP: htype, ptype, hlen, plen, op, sender hardware
-        // address, sender protocol address, target hardware address,
-        // target protocol address.
         if arp.len() < 28
             || u16::from_be_bytes([arp[0], arp[1]]) != 1
             || u16::from_be_bytes([arp[2], arp[3]]) != 0x0800
@@ -97,7 +91,7 @@ impl Policy {
             return false;
         }
         let sender = u32::from_be_bytes(arp[14..18].try_into().unwrap());
-        sender == 0 // an ARP probe for a first address
+        sender == 0
             || (sender & mask == base
                 && sender != base
                 && sender != base + 1
@@ -190,7 +184,6 @@ mod tests {
         }
     }
     fn policy() -> Policy {
-        // Shared network with an IPv4 subnet and no IPv6 subnet yet.
         Policy::new(
             NetworkAttachmentMode::Shared,
             Some(subnet("192.168.105.0/24")),
@@ -212,7 +205,6 @@ mod tests {
         )
     }
     fn host_only() -> Policy {
-        // Host-only with an IPv4 subnet and no routable IPv6 subnet yet.
         Policy::new(
             NetworkAttachmentMode::HostOnly,
             Some(subnet("192.168.105.0/24")),
@@ -349,7 +341,6 @@ mod tests {
     fn host_only_has_link_local_ipv6_without_foreign_global_sources() {
         let host = host_only();
         assert!(host.permits(&ipv6_packet("fe80::2", "ff02::fb", 17, &[0; 8])));
-        // macOS may supply an unreported routable IPv6 subnet here.
         assert!(host.permits(&ipv6_packet("fd42:2::2", "fd42:3::2", 17, &[0; 8])));
         assert!(!host.permits(&ipv6_packet("2001:db8::2", "2001:db8::3", 17, &[0; 8])));
         let mut ns = vec![0; 24];
@@ -381,7 +372,7 @@ mod tests {
                 assert!(!host.permits(&arp(sender)), "sender {sender:?}");
             }
             let mut malformed = arp([192, 168, 105, 2]);
-            malformed[18] = 5; // hlen
+            malformed[18] = 5;
             assert!(!host.permits(&malformed));
             assert!(!host.permits(&arp([192, 168, 105, 2])[..20]));
         }

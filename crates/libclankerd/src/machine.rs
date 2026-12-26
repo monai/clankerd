@@ -125,9 +125,6 @@ impl MachineHandle {
 
     pub(crate) fn summary(&self) -> Result<MachineSummary> {
         let (record, state) = self.inner.store.load(&self.id)?;
-        // A machine with no network has no status to report, so do not
-        // contact the guest for one; the helper-lost branch below is
-        // skipped for the same reason.
         let attached = record.host_config.network_id.is_some();
         let mut network_status: Option<clankerd_proto::guest::NetworkStatus> = if state.status
             == MachineStatus::Running
@@ -257,7 +254,6 @@ impl MachineHandle {
         let attachment = match &self.inner.network_attachment_manager {
             Some(manager) => {
                 let attachment_spec = self.inner.network_attachment_spec(&self.id)?;
-                // No network: no interface, and no helper call.
                 if attachment_spec.network.is_none() {
                     None
                 } else {

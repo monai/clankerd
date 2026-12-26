@@ -212,12 +212,6 @@ impl VirtualNetworkStore {
             return Err(Error::invalid_parameter("only one IPv6 subnet per network"));
         }
         let id = crate::generated_id::generate()?;
-        // Creation records only chosen subnets. An automatic family
-        // has no subnet until the helper picks one on first start,
-        // when it sends the saved automatic subnet (if any) back and
-        // reuses it while free. Two networks may hold the same chosen
-        // subnet; only one can run at a time, and the helper fails
-        // the second start.
         let chosen_ipv4 = subnets.iter().copied().find(|subnet| subnet.is_ipv4());
         let chosen_ipv6 = subnets.iter().copied().find(|subnet| subnet.is_ipv6());
         let ipv4 = FamilyPart {
@@ -383,8 +377,6 @@ mod tests {
             for part in [&network.ipv4, &network.ipv6] {
                 assert!(part.subnets.is_empty() && !part.chosen);
             }
-            // Two networks may hold the same chosen subnet: creation
-            // no longer checks overlap; only the helper, at start, does.
             networks
                 .create("chosen-a", mode, vec![subnet("192.168.120.0/24")], None)
                 .unwrap();
@@ -415,7 +407,6 @@ mod tests {
             .unwrap();
         assert!(both.ipv4.subnets.is_empty() && !both.ipv4.chosen);
         assert!(both.ipv6.subnets.is_empty() && !both.ipv6.chosen);
-        // Two subnets in one family fail; one in each family is fine.
         assert_eq!(
             networks
                 .create(
@@ -459,8 +450,6 @@ mod tests {
             .unwrap();
         assert_eq!(chosen.ipv6.subnets, vec![subnet("fd42:2::/64")]);
         assert!(chosen.ipv6.chosen);
-        // A reported link-local subnet is saved, keeping chosen unset.
-        // It is never chosen, so it is built directly rather than parsed.
         let link_local = Subnet {
             address: "fe80::".parse().unwrap(),
             prefix_len: 64,
@@ -486,13 +475,10 @@ mod tests {
         let network = networks.resolve("default").unwrap();
         assert_eq!(network.id, id);
         assert_eq!(network.mode, VirtualNetworkMode::Shared);
-        // Automatic subnets are unknown until the helper picks them
-        // on first start.
         assert!(network.ipv4.subnets.is_empty());
         assert!(network.ipv6.subnets.is_empty());
         assert!(networks.path(&id).unwrap().exists());
         assert!(!networks.path("default").unwrap().exists());
-        // Assigning again, by ID or by the name, converges on the same one.
         networks.assign(&mut host).unwrap();
         assert_eq!(host.network, NetworkSelection::Reference(id.clone()));
         let mut explicit = HostConfig {

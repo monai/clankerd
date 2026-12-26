@@ -110,8 +110,6 @@ impl<S> Registry<S> {
                 network.clone()
             }
             None => {
-                // clankerd networks first: a running one also shows up as a
-                // Mac interface, and the error must name the network.
                 let mut in_use = Vec::new();
                 for (id, network) in &self.networks {
                     for subnet in [network.ipv4, network.ipv6].into_iter().flatten() {

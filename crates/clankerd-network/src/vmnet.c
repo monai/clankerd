@@ -4,7 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
-#include <uuid/uuid.h>
 #include <xpc/xpc.h>
 #ifdef CLANKERD_CROSS
 #include "vmnet-abi.h"
@@ -79,18 +78,15 @@ const uint64_t CLANKERD_VMNET_SHARED_MODE = VMNET_SHARED_MODE;
 const uint64_t CLANKERD_VMNET_HOST_MODE = VMNET_HOST_MODE;
 const uint64_t CLANKERD_VMNET_BRIDGED_MODE = VMNET_BRIDGED_MODE;
 
-clankerd_interface* clankerd_vmnet_create(const char* identity, uint64_t operation, const char* start, const char* end,
+clankerd_interface* clankerd_vmnet_create(uint64_t operation, const char* start, const char* end,
                                           const char* mask, const char* prefix, const char* shared,
                                           char** actual_prefix, void* callback_context,
                                           clankerd_vmnet_stop_callback callback, int* timed_out) {
-  uuid_t id;
-  if (uuid_parse(identity, id)) return NULL;
   clankerd_interface* handle = calloc(1, sizeof(*handle));
   if (!handle) return NULL;
   handle->queue = dispatch_queue_create("io.clankerd.vmnet", NULL);
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
   xpc_object_t desc = xpc_dictionary_create(NULL, NULL, 0);
-  xpc_dictionary_set_uuid(desc, vmnet_interface_id_key, id);
   xpc_dictionary_set_uint64(desc, vmnet_operation_mode_key, operation);
   set_string(desc, vmnet_start_address_key, start);
   set_string(desc, vmnet_end_address_key, end);

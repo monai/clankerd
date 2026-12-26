@@ -66,8 +66,6 @@ impl NetworkHelperTransport for Service {
                     .reported_ipv6
                     .map(|subnet| vec![subnet])
                     .unwrap_or_else(|| ipv6.map(|spec| vec![spec.subnet]).unwrap_or_default());
-                // Like the daemon, a non-bridged reply also carries
-                // its link-local subnet.
                 if *mode != NetworkAttachmentMode::Bridged {
                     response.ipv6.push(Subnet {
                         address: "fe80::".parse::<IpAddr>().unwrap(),

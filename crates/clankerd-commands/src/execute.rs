@@ -112,14 +112,8 @@ fn inspect<T>(
 }
 
 impl HostArgs {
-    // Only record the choice here. Whether a missing network is created
-    // (only `default`) or fails is the library's rule, in
-    // `VirtualNetworkStore::assign`, applied by `Engine::create`/`update`.
-    // An update that names no network leaves the saved one alone.
     fn apply(&self, host: &mut HostConfig) -> Result<(), Error> {
         if let Some(reference) = &self.virtual_network_reference {
-            // Omitting --network leaves host untouched, unlike this explicit
-            // choice, which assigns NetworkSelection::None for `none`.
             host.network = if reference == "none" {
                 libclankerd::NetworkSelection::None
             } else {

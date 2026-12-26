@@ -3,7 +3,7 @@ use crate::{
     registry::{Attach, Registry, Step, removal_unfinished_error, start_timeout_error},
 };
 use clankerd_network_ipc::{
-    Caller, NetworkAttachmentMode, Reply, Request, Response, Server, Subnet, SubnetSpec,
+    NetworkAttachmentMode, Reply, Request, Response, Server, Subnet, SubnetSpec,
 };
 use std::{
     ffi::CStr,
@@ -30,7 +30,6 @@ impl Drop for Session {
     }
 }
 
-// Never held across a vmnet call.
 static REGISTRY: LazyLock<Mutex<Registry<Session>>> = LazyLock::new(Mutex::default);
 static CHANGED: Condvar = Condvar::new();
 fn registry() -> MutexGuard<'static, Registry<Session>> {
@@ -44,8 +43,7 @@ fn update<T>(change: impl FnOnce(&mut Registry<Session>) -> T) -> T {
 
 const REMOVAL_WAIT: Duration = Duration::from_secs(20);
 
-fn request(request: Request, caller: Caller) -> Result<Reply, String> {
-    let Caller { uid, connection } = caller;
+fn request(request: Request, connection: u64) -> Result<Reply, String> {
     match request {
         Request::List {} => Ok(Reply {
             response: Response {
@@ -71,7 +69,6 @@ fn request(request: Request, caller: Caller) -> Result<Reply, String> {
             ipv4,
             ipv6,
         } => attach(
-            uid,
             connection,
             Attach {
                 machine_id,
@@ -86,7 +83,6 @@ fn request(request: Request, caller: Caller) -> Result<Reply, String> {
 }
 
 fn attach(
-    uid: u32,
     connection: u64,
     request: Attach,
     bridge_interface: Option<String>,
@@ -104,7 +100,6 @@ fn attach(
         .map_err(|error| format!("network {network_id}: cannot create packet socket: {error}"))?;
     let (id, network) = wait_for_start(&request)?;
     let interface = match Interface::create(
-        &interface_identity(&format!("{uid}:{}", request.machine_id)),
         request.mode,
         bridge_interface.as_deref(),
         network.ipv4,
@@ -335,41 +330,6 @@ fn local_subnets() -> Result<Vec<(Subnet, String)>, String> {
 
 fn disconnected(connection: u64) {
     update(|registry| registry.disconnect(connection));
-}
-
-fn identity_bytes(id: &str) -> [u8; 32] {
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
-    let mut bytes = [0u8; 32];
-    for (i, chunk) in bytes.chunks_mut(8).enumerate() {
-        let mut hasher = DefaultHasher::new();
-        i.hash(&mut hasher);
-        id.hash(&mut hasher);
-        chunk.copy_from_slice(&hasher.finish().to_le_bytes());
-    }
-    bytes
-}
-fn interface_identity(id: &str) -> String {
-    let h = identity_bytes(id);
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-4{:01x}{:02x}-8{:01x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        h[0],
-        h[1],
-        h[2],
-        h[3],
-        h[4],
-        h[5],
-        h[6] & 15,
-        h[7],
-        h[8] & 15,
-        h[9],
-        h[10],
-        h[11],
-        h[12],
-        h[13],
-        h[14],
-        h[15]
-    )
 }
 
 pub fn run() -> ! {

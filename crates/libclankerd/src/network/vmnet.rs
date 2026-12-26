@@ -56,8 +56,6 @@ impl NetworkInterfaceHandle {
                 "daemon did not acknowledge the requested network attachment",
             ));
         }
-        // Save the reported subnets before the boot can fail, so the
-        // next start sends them.
         save_reported_subnets(&device.state_dir, &device.network_id, &reply.response)?;
         Ok(Self {
             packet: reply
@@ -119,8 +117,6 @@ impl NetworkAttachmentManager {
             let supported = self.request(&Request::List {})?.interfaces;
             super::bridge::validate_interface(interface, &supported)?;
         }
-        // No stop first: the connection ends with the previous VM
-        // process, and the helper frees its interface when it ends.
         Ok(NetworkDeviceSpec {
             network_id: network.id.clone(),
             mode: network.mode.network_attachment_mode(),
@@ -140,11 +136,10 @@ impl NetworkAttachmentManager {
         .is_ok_and(|response| response.connected)
     }
 }
-fn identity_bytes(id: &str) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(id.as_bytes()).into()
-}
 fn machine_mac(id: &str) -> [u8; 6] {
-    let hash = identity_bytes(id);
-    [0x02, hash[1], hash[2], hash[3], hash[4], hash[5]]
+    let mut mac = [0x02, 0, 0, 0, 0, 0];
+    for (i, byte) in mac[1..].iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&id[2 * i..2 * i + 2], 16).unwrap();
+    }
+    mac
 }

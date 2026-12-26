@@ -1,5 +1,5 @@
 use crate::{
-    Caller, Reply, Request, Response, Server, codec, ffi,
+    Reply, Request, Response, Server, codec, ffi,
     xpc::{Object, Ref},
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -79,7 +79,6 @@ pub fn serve(server: Server) -> ! {
 extern "C" fn request(
     message: ffi::Raw,
     reply: ffi::Raw,
-    uid: u32,
     connection: u64,
     context: ffi::Raw,
 ) -> bool {
@@ -88,7 +87,7 @@ extern "C" fn request(
     let reply = unsafe { Ref::from_raw(reply) }.expect("libXPC supplied a null reply");
     let outcome = read_message::<Request>(message)
         .map_err(|error| format!("invalid network IPC request: {error}"))
-        .and_then(|request| (server.request)(request, Caller { uid, connection }));
+        .and_then(|request| (server.request)(request, connection));
     let (result, packet) = match outcome {
         Ok(reply) => (Ok(reply.response), reply.packet),
         Err(error) => (Err(error), None),
@@ -110,7 +109,7 @@ extern "C" fn disconnected(connection: u64, context: ffi::Raw) {
 mod tests {
     use super::*;
 
-    fn service(request: fn(Request, Caller) -> Result<Reply, String>) -> Server {
+    fn service(request: fn(Request, u64) -> Result<Reply, String>) -> Server {
         Server {
             request,
             disconnected: |_| {},
@@ -121,7 +120,6 @@ mod tests {
         assert!(request(
             message.as_raw(),
             reply.as_raw(),
-            501,
             7,
             (server as *const Server).cast_mut().cast()
         ));
@@ -144,8 +142,8 @@ mod tests {
     fn domain_errors_are_returned_to_the_client() {
         let message = Object::dictionary().unwrap();
         unsafe { write_message(message.borrow(), &Request::List {}, None) }.unwrap();
-        let server = service(|_, caller| {
-            assert_eq!((caller.uid, caller.connection), (501, 7));
+        let server = service(|_, connection| {
+            assert_eq!(connection, 7);
             Err("network is already attached".into())
         });
         let reply = dispatch(&message, &server);

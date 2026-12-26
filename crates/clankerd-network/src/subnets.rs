@@ -58,7 +58,6 @@ fn is_free(candidate: Subnet, in_use: &[(Subnet, String)]) -> bool {
 }
 
 fn pick_automatic_ipv4(in_use: &[(Subnet, String)]) -> Result<Subnet, String> {
-    // 192.168.64.0/24 is macOS's default for other tools; never pick it.
     (65..=254)
         .map(|third| Subnet {
             address: IpAddr::V4(Ipv4Addr::new(192, 168, third, 0)),
@@ -232,7 +231,6 @@ mod tests {
             (v4("192.168.105.0/24"), "owner"),
             (v6("fd42:1::/64"), "owner"),
         ]);
-        // IPv4: the lowest free /24, never 192.168.64.0/24.
         assert_eq!(
             choose(
                 &in_use,
@@ -243,7 +241,6 @@ mod tests {
             .unwrap(),
             Some(v4("192.168.65.0/24"))
         );
-        // IPv6: a random /64 from fd00::/8, not the taken one.
         let picked = choose(
             &in_use,
             Family::Ipv6,
@@ -310,7 +307,6 @@ mod tests {
         assert!(error.contains("Mac network interface en0"), "{error}");
         assert!(error.contains("not a clankerd network"), "{error}");
 
-        // A free chosen subnet is used as given.
         assert_eq!(
             choose(
                 &[],
@@ -351,7 +347,6 @@ mod tests {
             choose(&[], Family::Ipv6, NetworkAttachmentMode::HostOnly, None,).unwrap(),
             None
         );
-        // Bridged networks take no subnets.
         assert_eq!(
             choose(&[], Family::Ipv4, NetworkAttachmentMode::Bridged, None,).unwrap(),
             None
@@ -360,8 +355,6 @@ mod tests {
 
     #[test]
     fn host_only_chosen_ipv6_fails_at_start() {
-        // A host-only chosen IPv6 (accepted at creation) fails here,
-        // without a macOS version.
         let error = choose(
             &[],
             Family::Ipv6,
@@ -376,9 +369,6 @@ mod tests {
 
     #[test]
     fn validate_rejects_unaligned_non_private_and_wrong_family_subnets() {
-        // The daemon validates every attach request with this, so a
-        // second machine joining a running network (where `choose`
-        // is skipped) gets the same range checks as a first start.
         assert!(validate(Family::Ipv4, v4("192.168.105.0/24")).is_ok());
         assert!(validate(Family::Ipv4, v4("192.168.105.1/24")).is_err());
         assert!(validate(Family::Ipv4, v4("8.8.8.0/24")).is_err());
@@ -417,7 +407,7 @@ mod tests {
     fn link_local_and_cross_family_entries_never_block_a_subnet() {
         let in_use = in_use(vec![
             (v6("fe80::/64"), "owner"),
-            (v6("fd42:1::/64"), "owner"), // must not block an IPv4 pick
+            (v6("fd42:1::/64"), "owner"),
         ]);
         assert_eq!(
             choose(

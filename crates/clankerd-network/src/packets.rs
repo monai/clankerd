@@ -357,8 +357,6 @@ mod tests {
         }
     }
     fn frame(sequence: u64) -> Vec<u8> {
-        // A valid ARP request from inside the network, so the
-        // guest-to-vmnet sender check accepts it.
         let mut frame = vec![0; 1500];
         frame[..8].copy_from_slice(&sequence.to_be_bytes());
         frame[12..14].copy_from_slice(&0x0806u16.to_be_bytes());

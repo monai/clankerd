@@ -10,8 +10,6 @@ struct NativeVerification {
     binary: PathBuf,
     sequence: std::cell::Cell<usize>,
     cleaned: std::cell::Cell<bool>,
-    // Only resources a journey registers here are removed by `cleanup`,
-    // so a run never touches machines or networks it did not create.
     machines: std::cell::RefCell<Vec<String>>,
     networks: std::cell::RefCell<Vec<String>>,
 }
@@ -135,8 +133,6 @@ impl NativeVerification {
         let machines = self.machines.borrow().clone();
         let networks = self.networks.borrow().clone();
         let mut success = true;
-        // Machines first: a network in use refuses removal. Logs are
-        // collected before removal, as before, but are best effort.
         for machine in &machines {
             self.run(&["machine", "logs", machine]);
             if self.run(&["machine", "rm", "-f", machine]) != Some(0) {
@@ -269,8 +265,6 @@ fn wait_for_addresses(
                 }
             }
         }
-        // Done with both families, or (when IPv6 is not required) once
-        // IPv4 has been present for the IPv6 grace period.
         let done = found.ipv4.is_some()
             && (found.ipv6.is_some()
                 || (!require_ipv6
@@ -281,9 +275,6 @@ fn wait_for_addresses(
         if done {
             break;
         }
-        // The grace case ends via `done` above, so the timeout caps the
-        // wait for IPv4 (and, when required, for IPv6) without cutting
-        // the host-only IPv6 grace short.
         if elapsed >= timeout && (found.ipv4.is_none() || require_ipv6) {
             break;
         }
@@ -386,9 +377,6 @@ fn routable_subnet(record: &serde_json::Value, family: &str) -> Option<String> {
         })
 }
 
-// Stop only: `cleanup` is the sole remover (logs, then `machine rm -f`
-// for each registered machine, then each registered network), so a
-// second removal here would make cleanup report a missing resource.
 fn stop_machine(native: &NativeVerification, name: &str) {
     native.ok(&["machine", "stop", "-t", "15", name]);
 }
@@ -591,28 +579,17 @@ fn foreground_dockerd_runs_as_workload_pid_one_and_stops_cleanly() {
 #[test]
 #[ignore = "requires signed Apple Silicon artifact, network helper and registry access"]
 fn networking_check_reports_address_timing_reuse_and_idle_silence() {
-    // One Mac-only journey: boot/exec without addresses, address timing
-    // on shared and host-only, IPv4 reuse across a restart, and an idle
-    // machine making no outside connection. Linux cannot show any of
-    // these (local guest skips network setup); on Linux the CMake target
-    // fails with a reason instead of running this test.
     let image = std::env::var("IMAGE").unwrap_or_else(|_| "ghcr.io/monai/clankers:slim".into());
     let native = NativeVerification::new("networking", &image);
     native.ok(&["--version"]);
     native.ok(&["network", "create", "--mode", "shared", "net-shared"]);
     native.remember_network("net-shared");
-    // (8) Stopping and at once starting the only machine of a network
-    // succeeds and keeps its subnets: the helper picks them once,
-    // the attach saves them, and the next start sends them back.
     native.ok(&["network", "create", "--mode", "shared", "net-restart"]);
     native.remember_network("net-restart");
-    // Automatic subnets are unknown until the first start.
     let before = network_subnets(&native, "net-restart");
     assert_eq!(before["ipv4"]["subnets"], serde_json::json!([]));
     assert_eq!(before["ipv6"]["subnets"], serde_json::json!([]));
     run_sleep_machine(&native, "net-restart-check", "net-restart", &image);
-    // The attach saved the helper's subnets even before any later
-    // failure could occur; stopping and at once starting keeps them.
     let picked = network_subnets(&native, "net-restart");
     assert!(picked["ipv4"]["subnets"][0]["address"].is_string());
     assert!(picked["ipv6"]["subnets"].is_array());
@@ -628,13 +605,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     stop_machine(&native, "net-restart-check");
 
     let connection = r#"timeout 5 bash -c "exec 3<>/dev/tcp/1.1.1.1/443""#;
-    // `none`: `matches!(code, Some(code) if code != 0)` for the
-    // 1.1.1.1:443 connection, every `ip -o addr` address line on
-    // `lo`, and `native.ok` for `true` and `machine logs`. The
-    // connection and address assertions fail if libkrun's implicit
-    // vsock socket passing is still on, which gives a `--network
-    // none` machine the host's network; `true` and logs fail if
-    // exec or logs need a network address.
     run_sleep_machine(&native, "net-none-check", "none", &image);
     let code = native.run(&["machine", "exec", "net-none-check", "sh", "-ec", connection]);
     assert!(
@@ -667,10 +637,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     native.ok(&["machine", "logs", "net-none-check"]);
     eprintln!("networking none: connection failed, only loopback addresses, true and logs ok");
     stop_machine(&native, "net-none-check");
-    // `starts`: `native.ok(&["machine", "start", name])` on each of 20
-    // restarts of one `none` machine. A failed start would show a
-    // `none` machine not coming back after a stop, e.g. a guest event
-    // sent before the guest closed being dropped instead of read.
     run_sleep_machine(&native, "net-starts-check", "none", &image);
     for _ in 0..20 {
         stop_machine(&native, "net-starts-check");
@@ -678,12 +644,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     }
     stop_machine(&native, "net-starts-check");
     eprintln!("networking starts: one none machine started and stopped 20 times");
-    // `parallel`: both child `machine run` processes succeed and
-    // `assert_ne!(first_ipv4, second_ipv4)` /
-    // `assert_ne!(first_ipv6, second_ipv6)`. Networks started together
-    // getting the same subnet would show the helper recording a subnet
-    // only after macOS started the network, instead of reserving it
-    // before.
     for round in 0..5 {
         let a_network = format!("net-parallel-{round}-a");
         let b_network = format!("net-parallel-{round}-b");
@@ -731,10 +691,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
         stop_machine(&native, &a_machine);
         stop_machine(&native, &b_machine);
     }
-    // `replaced`: `native.ok(&["machine", "start", name])` for A again
-    // and `assert_ne!(new_ipv6, Some(old_ipv6))`. Restarting A with
-    // the same IPv6 would show the library refusing the helper's
-    // replacement of a taken automatic IPv6 subnet.
     native.ok(&["network", "create", "--mode", "shared", "net-replaced-a"]);
     native.remember_network("net-replaced-a");
     run_sleep_machine(&native, "net-replaced-a-check", "net-replaced-a", &image);
@@ -769,10 +725,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     eprintln!("networking replaced: A ipv6 {old_ipv6} replaced by {new_ipv6:?} after B took it");
     stop_machine(&native, "net-replaced-b-check");
     stop_machine(&native, "net-replaced-a-check");
-    // `stop-both`: both parallel `machine stop` children succeed and
-    // `native.ok(&["machine", "start", name])` for one machine at once.
-    // A failed start would show the network freed after the first
-    // stop while the second machine was still being removed.
     native.ok(&[
         "network",
         "create",
@@ -815,7 +767,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     native.ok(&["network", "create", "--mode", "host-only", "net-hostonly"]);
     native.remember_network("net-hostonly");
 
-    // The workload records its addresses as its first action.
     native.ok(&[
         "machine",
         "run",
@@ -849,8 +800,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     eprintln!("networking dead: the workload started before the network answered");
     stop_machine(&native, "net-dead");
 
-    // (2) Shared timing: time from just before `machine run` to the first
-    // IPv4 and first non-link-local IPv6 in `address_details`.
     let started = run_sleep_machine(&native, "net-shared-check", "net-shared", &image);
     let shared = wait_for_addresses(
         &native,
@@ -882,9 +831,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     );
     let first_ipv4 = shared.ipv4.unwrap().1;
 
-    // (3) IPv4 reuse: stop, restart, wait for IPv4 again, report whether
-    // it is the address released by the stop. Reported, not asserted:
-    // macOS may hold a released address (see spec, Known limits).
     native.ok(&["machine", "stop", "-t", "15", "net-shared-check"]);
     let restarted = std::time::Instant::now();
     native.ok(&["machine", "start", "net-shared-check"]);
@@ -907,11 +853,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
         first_ipv4 == second_ipv4
     );
 
-    // (4) Idle / no outside connection. Seam: guest /proc/net/tcp{,6}
-    // after 5s idle, asserting no ESTABLISHED (state 01) socket with a
-    // non-loopback, non-unspecified remote. The workload is only
-    // `sleep`, so any such socket would be clankerd's own. This is
-    // indirect proof: it covers persistent TCP, not UDP/DHCP or ICMP.
     native.ok(&[
         "machine",
         "exec",
@@ -924,10 +865,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     eprintln!(
         "networking idle: no non-loopback ESTABLISHED TCP socket after 5s idle (/proc/net/tcp{{,6}})"
     );
-    // `traffic`: `native.ok` for the 1.1.1.1:443 connection and for
-    // `getent ahosts example.com` on `net-shared-check`. A failure
-    // would show the shared machine with no outside connection or
-    // DNS, or that the connection command itself cannot succeed.
     native.ok(&[
         "machine",
         "exec",
@@ -949,8 +886,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
         "networking traffic: `getent ahosts example.com` returned no addresses"
     );
     eprintln!("networking traffic: connection to 1.1.1.1:443 and DNS for example.com succeeded");
-    // No assertion: whether an IPv4 address comes back after a flush
-    // on a shared machine is reported, not required.
     native.ok(&[
         "machine",
         "exec",
@@ -976,10 +911,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     eprintln!("networking flush-dev-eth0: ipv4 address back after flush: {ipv4_back}");
     stop_machine(&native, "net-shared-check");
 
-    // (2) Host-only timing. IPv4 is required; a non-link-local IPv6
-    // address is given a 10s grace after IPv4 and then reported as a
-    // skip, not a failure: host-only networks have no helper-chosen
-    // IPv6 yet, so only link-local may appear.
     let started = run_sleep_machine(&native, "net-host-check", "net-hostonly", &image);
     let host_only = wait_for_addresses(
         &native,
@@ -1010,10 +941,6 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
         );
     }
     stop_machine(&native, "net-host-check");
-    // `release`: `assert!(found.ipv4.is_some(), ...)` for each of
-    // seven machines on a /29, in turn. A machine without an address
-    // would show addresses not freed when a machine stops and is
-    // removed.
     native.ok(&[
         "network",
         "create",

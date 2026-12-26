@@ -173,7 +173,6 @@ fn lists_canonical_tools_and_returns_structured_results() {
                 schema["properties"]["bridge_interface"]["type"],
                 json!("string")
             );
-            // `--subnet` repeats in the CLI, so MCP takes an array.
             assert_eq!(schema["properties"]["subnet"]["type"], json!("array"));
             assert_eq!(
                 schema["properties"]["subnet"]["items"]["type"],

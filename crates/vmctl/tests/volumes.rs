@@ -362,8 +362,6 @@ fn read_only_access_is_rejected_for_named_volume_attachments() {
     }
 }
 
-// Manual steps replaced: create a machine mounting a volume, corrupt its
-// saved config.json, then run `machine ls` and `volume rm` by hand.
 #[test]
 fn unreadable_machine_record_fails_listing_and_volume_removal_and_keeps_volume() {
     let cli = Cli::new();
