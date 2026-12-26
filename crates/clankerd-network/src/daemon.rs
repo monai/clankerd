@@ -225,11 +225,13 @@ fn attach(
     let (ipv4, ipv6) = match state {
         Some(state) => (state.ipv4, state.ipv6),
         None => {
-            let in_use = in_use_subnets()?;
-            let ipv4 = crate::subnets::choose(&in_use, crate::subnets::Family::Ipv4, mode, ipv4)?;
-            let ipv6 = crate::subnets::choose(&in_use, crate::subnets::Family::Ipv6, mode, ipv6)?;
-            (ipv4, ipv6)
+            let claimed = claim_subnets(&network_id, mode, ipv4, ipv6)?;
+            (claimed.ipv4, claimed.ipv6)
         }
+    };
+    let claim = Claim {
+        network_id: &network_id,
+        release: state.is_none(),
     };
     let policy = crate::egress::Policy::new(mode, ipv4, ipv6);
     let interface_id = interface_identity(&format!("{uid}:{machine_id}"));
@@ -284,12 +286,7 @@ fn attach(
             Err(error) => mark_removal_unfinished(&worker_network, &worker_machine, &error),
         }
     });
-    if state.is_none() {
-        network_states().lock().unwrap().insert(
-            network_id.clone(),
-            NetworkEntry::Running(NetworkState { ipv4, ipv6 }),
-        );
-    }
+    claim.keep();
     let mut response = Response {
         ipv4: ipv4.into_iter().collect(),
         ipv6: ipv6.into_iter().collect(),
@@ -318,6 +315,38 @@ fn attach(
         response,
         packet: Some(guest.into()),
     })
+}
+
+struct Claim<'a> {
+    network_id: &'a str,
+    release: bool,
+}
+impl Claim<'_> {
+    fn keep(mut self) {
+        self.release = false;
+    }
+}
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        if self.release {
+            network_states().lock().unwrap().remove(self.network_id);
+        }
+    }
+}
+
+fn claim_subnets(
+    network_id: &str,
+    mode: NetworkAttachmentMode,
+    ipv4: Option<SubnetSpec>,
+    ipv6: Option<SubnetSpec>,
+) -> Result<NetworkState, String> {
+    let mut states = network_states().lock().unwrap();
+    let in_use = in_use_subnets(&states)?;
+    let ipv4 = crate::subnets::choose(&in_use, crate::subnets::Family::Ipv4, mode, ipv4)?;
+    let ipv6 = crate::subnets::choose(&in_use, crate::subnets::Family::Ipv6, mode, ipv6)?;
+    let state = NetworkState { ipv4, ipv6 };
+    states.insert(network_id.to_owned(), NetworkEntry::Running(state));
+    Ok(state)
 }
 
 /// Remove the machine's previous session under its own network's guard,
@@ -464,7 +493,7 @@ fn mark_removal_unfinished(network_id: &str, machine_id: &str, reason: &str) {
 }
 
 fn removal_finished(network_id: &str, machine_id: &str, success: bool) {
-    {
+    let last_removal = {
         let mut removals = machine_removals().lock().unwrap();
         let matches_machine = removals
             .get(machine_id)
@@ -476,11 +505,14 @@ fn removal_finished(network_id: &str, machine_id: &str, success: bool) {
                 removal.progress = RemovalProgress::Unfinished;
             }
         }
-    }
+        !removals
+            .values()
+            .any(|removal| removal.network_id == network_id)
+    };
     let mut states = network_states().lock().unwrap();
     let removing = matches!(states.get(network_id), Some(NetworkEntry::Removing { .. }));
     if success {
-        if removing {
+        if removing && last_removal {
             states.remove(network_id);
         }
     } else {
@@ -551,16 +583,10 @@ fn validate(
 /// directories). A network remains in the table until macOS finishes
 /// removing it, so its subnets count as in use until then or until the
 /// helper restarts.
-fn in_use_subnets() -> Result<Vec<(Subnet, String)>, String> {
-    let entries: Vec<(String, NetworkState)> = {
-        let states = network_states().lock().unwrap();
-        states
-            .iter()
-            .map(|(id, entry)| (id.clone(), entry.state()))
-            .collect()
-    };
+fn in_use_subnets(states: &Networks) -> Result<Vec<(Subnet, String)>, String> {
     let mut in_use = Vec::new();
-    for (id, state) in entries {
+    for (id, entry) in states {
+        let state = entry.state();
         for subnet in [state.ipv4, state.ipv6].into_iter().flatten() {
             in_use.push((subnet, format!("Clankerd network {id}")));
         }
@@ -733,4 +759,62 @@ pub fn run() -> ! {
         disconnected,
         shutdown,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_network_ends_with_its_last_machine_removal() {
+        let network = "last-removal";
+        let subnets = NetworkState {
+            ipv4: None,
+            ipv6: None,
+        };
+        network_states()
+            .lock()
+            .unwrap()
+            .insert(network.into(), NetworkEntry::Running(subnets));
+        begin_machine_removal("last-removal-a", network);
+        begin_machine_removal("last-removal-b", network);
+        begin_network_removal(network);
+        removal_finished(network, "last-removal-a", true);
+        assert!(network_states().lock().unwrap().contains_key(network));
+        removal_finished(network, "last-removal-b", true);
+        assert!(!network_states().lock().unwrap().contains_key(network));
+    }
+
+    #[test]
+    fn starting_networks_reserve_different_subnets() {
+        let first = "reserve-first";
+        let second = "reserve-second";
+        let third = "reserve-third";
+        let first_state = claim_subnets(first, NetworkAttachmentMode::Shared, None, None).unwrap();
+        let second_state =
+            claim_subnets(second, NetworkAttachmentMode::Shared, None, None).unwrap();
+        assert!(first_state.ipv4.is_some());
+        assert!(second_state.ipv4.is_some());
+        assert!(first_state.ipv6.is_some());
+        assert!(second_state.ipv6.is_some());
+        assert_ne!(first_state.ipv4, second_state.ipv4);
+        assert_ne!(first_state.ipv6, second_state.ipv6);
+        drop(Claim {
+            network_id: first,
+            release: true,
+        });
+        let third_state = claim_subnets(
+            third,
+            NetworkAttachmentMode::Shared,
+            Some(SubnetSpec {
+                subnet: first_state.ipv4.unwrap(),
+                chosen: true,
+            }),
+            None,
+        )
+        .unwrap();
+        assert_eq!(third_state.ipv4, first_state.ipv4);
+        network_states().lock().unwrap().remove(second);
+        network_states().lock().unwrap().remove(third);
+    }
 }
