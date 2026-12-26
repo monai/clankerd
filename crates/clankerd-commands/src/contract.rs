@@ -1,8 +1,6 @@
 use crate::{parse, results};
 use clap::{Args, FromArgMatches, Parser, Subcommand};
-use libclankerd::{
-    DEFAULT_CPUS, DEFAULT_MEMORY, Ipv4Subnet, Mount, PullPolicy, RestartPolicy, SocketBinding,
-};
+use libclankerd::{DEFAULT_CPUS, DEFAULT_MEMORY, Mount, PullPolicy, SocketBinding, Subnet};
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -109,7 +107,7 @@ pub enum MachineCommand {
     /// Run a workload in a machine that is removed on exit unless detached.
     ///
     /// Foreground runs stream output and return the workload exit code. Use --detach to keep the machine after exit.
-    /// JSON output and restart policies other than `no` require --detach.
+    /// JSON output requires --detach.
     Run(RunArgs),
     /// Create a machine without starting it.
     Create(CreateArgs),
@@ -119,7 +117,6 @@ pub enum MachineCommand {
         machines: Vec<String>,
     },
     /// Update stopped machines. Omitted settings keep their saved values.
-    /// Choosing a virtual network replaces the saved bridge interface and vice versa.
     Update(UpdateArgs),
     /// Replace a stopped machine's root disk from an OCI image. Keep volumes and overrides.
     Reimage {
@@ -190,10 +187,14 @@ pub enum VirtualNetworkCommand {
             deserialize_with = "crate::input::from_str"
         )]
         mode: libclankerd::VirtualNetworkMode,
-        /// Allocate an unused /24 if omitted.
+        /// Physical host interface for a bridged network.
         #[arg(long)]
-        #[serde(default, deserialize_with = "crate::input::from_str_option")]
-        subnet: Option<Ipv4Subnet>,
+        #[serde(default)]
+        bridge_interface: Option<String>,
+        /// Choose a subnet. Repeat for one IPv4 and one IPv6 subnet. A family without one gets an automatic subnet.
+        #[arg(long, action = clap::ArgAction::Append)]
+        #[serde(default, deserialize_with = "crate::input::subnets")]
+        subnet: Vec<Subnet>,
     },
     /// Inspect virtual network configuration and state.
     Inspect {
@@ -240,13 +241,13 @@ pub enum VolumeCommand {
     },
 }
 
-const FOREGROUND_RESTART: RestartPolicy = RestartPolicy::No;
 const CPU_HELP: &str = "Virtual CPU count (positive integer)";
 const MEMORY_HELP: &str = "Guest memory size";
 const SIZE_FORMAT: &str = "Use bytes or an integer with K/M/G/T and optional B/iB (powers of 1024)";
 const MACHINE_REFERENCE: &str = "machine name, full ID, or unique ID prefix";
 
-const SUBNET_CONSTRAINTS: &str = "aligned RFC1918, prefix /8 through /30";
+const SUBNET_CONSTRAINTS: &str =
+    "IPv4: aligned RFC1918, prefix /8 through /30; IPv6: aligned /64 from fd00::/8";
 const MOUNT_SYNTAX: &str = "type=bind|volume,source=SOURCE,target=/GUEST[,readonly[=true|false]][,semantics=simplified|complete]";
 const VOLUME_SYNTAX: &str = "SOURCE:/GUEST[:ro|rw]";
 const SOCKET_SYNTAX: &str = "host=/HOST,guest=/GUEST";
@@ -254,7 +255,6 @@ const MOUNT_READONLY: &str = "Only bind mounts accept semantics or readonly, eve
 const BIND_DEFAULT: &str = "simplified";
 const BIND_SHORTHAND: &str = "Shorthand uses simplified bind semantics";
 const VOLUME_READONLY: &str = "Only bind mounts accept :ro";
-const RESTART_VALUES: &[&str] = &["no", "always", "unless-stopped", "on-failure[:N]"];
 const BIND_SIMPLIFIED: &str = "In simplified mode, files appear owned by the guest user. chown does not persist ownership. chmod changes host permissions";
 const BIND_COMPLETE: &str =
     "Complete mode stores guest ownership and permissions in host extended attributes";
@@ -320,18 +320,10 @@ pub struct CreateArgs {
 
 #[derive(Args, Default, Clone, PartialEq, Deserialize)]
 pub struct HostArgs {
-    /// Virtual network name, full ID, or unique ID prefix.
-    #[arg(
-        id = "network",
-        long = "network",
-        value_name = "NETWORK",
-        conflicts_with = "bridge_interface"
-    )]
+    /// Virtual network name, full ID, unique ID prefix, or "none" for no network.
+    #[arg(id = "network", long = "network", value_name = "NETWORK")]
     #[serde(rename = "network")]
     pub virtual_network_reference: Option<String>,
-    /// Physical host interface for a bridged attachment.
-    #[arg(long)]
-    pub bridge_interface: Option<String>,
     #[arg(long, value_parser = clap::value_parser!(u32),
         help = format!("{CPU_HELP}. Defaults to {DEFAULT_CPUS}"))]
     pub cpus: Option<u32>,
@@ -339,10 +331,6 @@ pub struct HostArgs {
         help = format!("{MEMORY_HELP}. Defaults to {}MiB", DEFAULT_MEMORY / (1 << 20)))]
     #[serde(default, deserialize_with = "crate::input::size_option")]
     pub memory: Option<u64>,
-    /// Machine restart policy.
-    #[arg(long)]
-    #[serde(default, deserialize_with = "crate::input::from_str_option")]
-    pub restart: Option<RestartPolicy>,
     /// OCI image pull policy.
     #[arg(long, value_parser = pull_parser())]
     #[serde(default, deserialize_with = "crate::input::from_str_option")]
@@ -505,12 +493,6 @@ fn validate_command(command: &Command, output: results::Output) -> Result<(), cl
         MachineCommand::Update(a) => &a.host,
         _ => return Ok(()),
     };
-    if host.virtual_network_reference.is_some() && host.bridge_interface.is_some() {
-        return Err(clap::Error::raw(
-            ErrorKind::ArgumentConflict,
-            "--network cannot be used with --bridge-interface",
-        ));
-    }
     if host.cpus == Some(0) {
         return Err(clap::Error::raw(
             ErrorKind::ValueValidation,
@@ -531,26 +513,12 @@ fn validate_command(command: &Command, output: results::Output) -> Result<(), cl
     }
     if let MachineCommand::Run(run) = command.as_ref()
         && !run.detach
+        && output == results::Output::Json
     {
-        if run
-            .create
-            .host
-            .restart
-            .is_some_and(|policy| policy != FOREGROUND_RESTART)
-        {
-            return Err(clap::Error::raw(
-                ErrorKind::ArgumentConflict,
-                format!(
-                    "--restart other than {FOREGROUND_RESTART} requires detached run (--detach)"
-                ),
-            ));
-        }
-        if output == results::Output::Json {
-            return Err(clap::Error::raw(
-                ErrorKind::ArgumentConflict,
-                "--output json requires detached run (--detach)",
-            ));
-        }
+        return Err(clap::Error::raw(
+            ErrorKind::ArgumentConflict,
+            "--output json requires detached run (--detach)",
+        ));
     }
     Ok(())
 }
@@ -792,20 +760,13 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
             let arg = match arg.get_id().as_str() {
                 "network" if create => append_help(
                     arg,
-                    "Defaults to the shared network unless a bridge interface is set",
+                    "Defaults to the network named default; use none for a machine with no network",
                 ),
                 "pull" if create => append_help(
                     arg,
                     &format!(
                         "Defaults to {}",
                         libclankerd::HostConfig::default().pull_policy
-                    ),
-                ),
-                "restart" if create => append_help(
-                    arg,
-                    &format!(
-                        "Defaults to {}",
-                        libclankerd::HostConfig::default().restart_policy
                     ),
                 ),
                 "cpus" if name == "update" => arg.help(CPU_HELP),
@@ -831,7 +792,7 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
                 }
             } else {
                 match arg.get_id().as_str() {
-                    "cpus" | "memory" | "restart" | "pull" => "Host configuration",
+                    "cpus" | "memory" | "pull" => "Host configuration",
                     "network" | "bridge_interface" | "mode" | "subnet" => "Networking",
                     "mount" | "volume" | "socket" | "mount_add" | "mount_remove" | "socket_add"
                     | "socket_remove" => "Storage and sockets",
@@ -865,19 +826,10 @@ fn append_help(arg: clap::Arg, detail: &str) -> clap::Arg {
 
 fn cli_argument_help(arg: clap::Arg, action: &str) -> clap::Arg {
     match arg.get_id().as_str() {
-        "subnet" => append_help(arg, &format!("Use an IPv4 CIDR ({SUBNET_CONSTRAINTS})")),
+        "subnet" => append_help(arg, &format!("Use a CIDR ({SUBNET_CONSTRAINTS})")),
         "memory" | "size" => append_help(arg, SIZE_FORMAT),
         "interactive" if action == "run" => {
             append_help(arg, "Forward local stdin during foreground runs")
-        }
-        "restart" => {
-            let mut detail = format!("Values are {}", RESTART_VALUES.join(", "));
-            if action == "run" {
-                detail.push_str(&format!(
-                    ". Policies other than {FOREGROUND_RESTART} require --detach"
-                ));
-            }
-            append_help(arg, &detail)
         }
         "mount" | "mount_add" => {
             let arg = append_help(arg, &format!("Use {MOUNT_SYNTAX}. Repeat for each mount"));
@@ -995,14 +947,10 @@ fn string_values(arg: &clap::Arg) -> Option<Vec<String>> {
 
 fn argument_condition(action: &str, name: &str) -> serde_json::Value {
     use serde_json::json;
-    if action != "run" || !matches!(name, "output" | "restart") {
+    if action != "run" || name != "output" {
         return serde_json::Value::Null;
     }
-    let mut condition = json!({"requires": {"detach": true}});
-    if name == "restart" {
-        condition["unless_value"] = json!(FOREGROUND_RESTART.to_string());
-    }
-    condition
+    json!({"requires": {"detach": true}})
 }
 
 fn argument_conflicts<'a>(command: &'a clap::Command, arg: &clap::Arg) -> Vec<&'a str> {
@@ -1100,14 +1048,11 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     if t == TypeId::of::<SocketBinding>() {
         return json!({"type":"socket_binding", "syntax":SOCKET_SYNTAX, "endpoints":"absolute non-root paths without . or .. components"});
     }
-    if t == TypeId::of::<RestartPolicy>() {
-        return json!({"type":"restart_policy", "values":RESTART_VALUES,"retry_count":"u32"});
-    }
     if t == TypeId::of::<PullPolicy>() {
         return json!({"type":"pull_policy"});
     }
-    if t == TypeId::of::<Ipv4Subnet>() {
-        return json!({"type":"IPv4 CIDR", "constraints":SUBNET_CONSTRAINTS});
+    if t == TypeId::of::<Subnet>() {
+        return json!({"type":"CIDR", "constraints":SUBNET_CONSTRAINTS});
     }
     if t == TypeId::of::<libclankerd::VirtualNetworkMode>() {
         return json!({"type":"network_kind"});
@@ -1117,7 +1062,7 @@ fn input_contract(arg: &clap::Arg) -> serde_json::Value {
     }
     let reference = match arg.get_id().as_str() {
         "machine" | "machines" => Some(MACHINE_REFERENCE),
-        "network" => Some("virtual network name, full ID, or unique ID prefix"),
+        "network" => Some("virtual network name, full ID, unique ID prefix, or none"),
         _ => None,
     };
     json!({"type": "string", "reference": reference})
@@ -1217,10 +1162,8 @@ fn effective_default(
         && matches!(
             field,
             "network"
-                | "bridge_interface"
                 | "cpus"
                 | "memory"
-                | "restart"
                 | "pull"
                 | "mount_add"
                 | "mount_remove"
@@ -1234,11 +1177,8 @@ fn effective_default(
         let host = libclankerd::HostConfig::default();
         match field {
             "pull" => return json!({"source":"library", "value":host.pull_policy.to_string()}),
-            "restart" => {
-                return json!({"source":"library", "value":host.restart_policy.to_string()});
-            }
             "network" => {
-                return json!({"source":"library", "value":format!("{}-{}-{}", host.network_attachment_mode.as_str(), host.subnet.address, host.subnet.prefix_len), "unless_explicit":"bridge_interface"});
+                return json!({"source":"library", "value":"default"});
             }
             "name" => return json!({"source":"generated_name"}),
             "cpus" => return json!({"source":"backend_default", "value":DEFAULT_CPUS}),
@@ -1255,9 +1195,6 @@ fn effective_default(
     }
     if resource == Some("volume") && action == "create" && field == "size" {
         return json!({"source":"library", "value":libclankerd::DEFAULT_VOLUME_SIZE});
-    }
-    if resource == Some("network") && action == "create" && field == "subnet" {
-        return json!({"source":"library_allocation", "range":"unused /24 in 192.168.64.0/24 through 192.168.254.0/24, reserving 105 and 128"});
     }
     if defaults.is_empty() {
         json!({"source":"absent"})

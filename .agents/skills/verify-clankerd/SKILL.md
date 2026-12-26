@@ -40,3 +40,15 @@ Unverified: The existing native target covers bind semantics only. Named-volume 
 ```
 
 Use exact revision identifiers and actual results in a real handoff. Read the checked-in verification scaffold before requesting its group commands. Do not invent a command for a planned group.
+
+## Networking check
+
+`verify-host-networking` is the one command for the networking journey. It builds the signed bundle and runs the ignored `networking_check_reports_address_timing_reuse_and_idle_silence` test in `crates/vmctl/tests/native_verification.rs`, using a fresh evidence/state directory and removing only the machines and networks it created:
+
+```sh
+mise exec -- cmake --build --preset default --target verify-host-networking
+```
+
+Prerequisites: Apple Silicon macOS, the network helper installed from the same bundle (`install-network-helper`, which requires administrator authorization), and registry access for `IMAGE` (default `ghcr.io/monai/clankers:slim`). On Linux the target fails with "Native verification requires Apple Silicon macOS"; it does not prove the journey.
+
+The test prints `networking <check>:` lines, one per check or per round. [Execution and evidence](references/execution.md#networking) lists the checks, what each asserts, and what is only reported.

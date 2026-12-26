@@ -81,16 +81,18 @@ def smoke(server, state, image, host_only_subnet=None):
                     "prefix_len": host_only_subnet.prefixlen,
                 }
                 created = call("network_create", {
-                    "name": network_name, "mode": "host-only", "subnet": str(host_only_subnet),
+                    "name": network_name, "mode": "host-only", "subnet": [str(host_only_subnet)],
                 })
                 require(created["result"][0]["success"], created)
                 inspection = call("network_inspect", {"names": [network_name]})
                 network, = inspection["result"]
                 require(
                     network["name"] == network_name and network["mode"] == "host-only"
-                    and network["subnet"] == subnet and network["ipv6_prefix"] is None,
+                    and network["ipv4"] == {"subnets": [subnet]}
+                    and network["ipv6"] == {"subnets": []},
                     inspection,
                 )
+                network_id = network["id"]
                 run_args["network"] = network_name
 
             started = call("machine_run", run_args, timeout_seconds=300)
@@ -99,12 +101,9 @@ def smoke(server, state, image, host_only_subnet=None):
                 inspection = call("machine_inspect", {"machines": ["smoke"]})
                 machine, = inspection["result"]
                 config = machine["host_config"]
-                require(
-                    config["virtual_network"] == network_name
-                    and config["network_attachment_mode"] == "host-only"
-                    and config["subnet"] == subnet and config["ipv6_prefix"] is None,
-                    inspection,
-                )
+                # The mode and subnets live on the network record; the
+                # machine holds only the network's ID.
+                require(config["virtual_network"] == network_id, inspection)
             result = call("machine_exec", {
                 "machine": "smoke", "cmd": ["/bin/sh", "-c", "printf smoke-ok"],
                 "wait_seconds": 0, "timeout_seconds": 30,

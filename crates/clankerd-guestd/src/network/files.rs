@@ -68,27 +68,6 @@ pub fn write_resolv_conf<T: std::fmt::Display>(
     Ok(())
 }
 
-/// Writes `/etc/hostname` and makes sure `/etc/hosts` resolves the name.
-pub fn write_hostname(root: &Path, name: &str) -> io::Result<()> {
-    let etc = root.join("etc");
-    fs::create_dir_all(&etc)?;
-    fs::write(etc.join("hostname"), format!("{name}\n"))?;
-    let hosts_path = etc.join("hosts");
-    let mut hosts = fs::read_to_string(&hosts_path).unwrap_or_else(|_| {
-        "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n".into()
-    });
-    let known = hosts
-        .lines()
-        .any(|l| l.split_whitespace().skip(1).any(|n| n == name));
-    if !known {
-        if !hosts.ends_with('\n') {
-            hosts.push('\n');
-        }
-        hosts.push_str(&format!("127.0.1.1\t{name}\n"));
-    }
-    fs::write(hosts_path, hosts)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,37 +154,5 @@ mod tests {
             !root.path().join("run").exists(),
             "must not write through the link"
         );
-    }
-
-    #[test]
-    fn hostname_is_written_and_resolvable_through_hosts() {
-        let root = tempfile::tempdir().unwrap();
-        fs::create_dir_all(root.path().join("etc")).unwrap();
-        fs::write(
-            root.path().join("etc/hosts"),
-            "127.0.0.1\tlocalhost\n::1\tlocalhost\n",
-        )
-        .unwrap();
-        write_hostname(root.path(), "0123456789ab").unwrap();
-        assert_eq!(
-            fs::read_to_string(root.path().join("etc/hostname")).unwrap(),
-            "0123456789ab\n"
-        );
-        let hosts = fs::read_to_string(root.path().join("etc/hosts")).unwrap();
-        assert!(hosts.starts_with("127.0.0.1\tlocalhost\n"), "{hosts}");
-        assert!(hosts.contains("127.0.1.1\t0123456789ab\n"), "{hosts}");
-
-        write_hostname(root.path(), "0123456789ab").unwrap();
-        let again = fs::read_to_string(root.path().join("etc/hosts")).unwrap();
-        assert_eq!(again.matches("0123456789ab").count(), 1, "{again}");
-    }
-
-    #[test]
-    fn hosts_is_created_with_localhost_when_the_image_has_none() {
-        let root = tempfile::tempdir().unwrap();
-        write_hostname(root.path(), "box").unwrap();
-        let hosts = fs::read_to_string(root.path().join("etc/hosts")).unwrap();
-        assert!(hosts.contains("127.0.0.1\tlocalhost\n"), "{hosts}");
-        assert!(hosts.contains("127.0.1.1\tbox\n"), "{hosts}");
     }
 }

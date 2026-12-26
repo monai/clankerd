@@ -11,8 +11,6 @@ pub enum EventAction {
     Started,
     /// The machine ended; see [`MachineEvent::exit_code`].
     Exited,
-    /// A restart policy is about to start the machine again.
-    Restarting,
     /// A signal was sent to the machine through the API.
     Killed,
     /// Its host configuration or root disk changed.

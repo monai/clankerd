@@ -167,7 +167,16 @@ fn lists_canonical_tools_and_returns_structured_results() {
         if tool["name"] == "network_create" {
             assert_eq!(
                 schema["properties"]["mode"]["enum"],
-                json!(["shared", "host-only"])
+                json!(["shared", "host-only", "bridged"])
+            );
+            assert_eq!(
+                schema["properties"]["bridge_interface"]["type"],
+                json!("string")
+            );
+            assert_eq!(schema["properties"]["subnet"]["type"], json!("array"));
+            assert_eq!(
+                schema["properties"]["subnet"]["items"]["type"],
+                json!("string")
             );
         }
         if tool["name"] == "machine_inspect" {
@@ -180,15 +189,13 @@ fn lists_canonical_tools_and_returns_structured_results() {
                 ("volume", "SOURCE:/GUEST[:ro|rw]"),
                 ("socket", "host=/HOST,guest=/GUEST"),
                 ("socket", "absolute non-root paths"),
-                ("restart", "on-failure[:N]"),
-                ("restart", "u32"),
             ] {
                 let description = schema["properties"][name]["description"].as_str().unwrap();
                 assert!(description.contains(grammar), "{name}: {description}");
             }
         }
         assert_eq!(schema["additionalProperties"], false);
-        for disallowed in ["output", "state_dir", "interactive", "tty"] {
+        for disallowed in ["output", "state_dir", "interactive", "tty", "restart"] {
             assert!(schema["properties"].get(disallowed).is_none());
         }
     }
@@ -305,6 +312,31 @@ fn lists_canonical_tools_and_returns_structured_results() {
             "machine_rm",
             json!({"machines":[result["id"]],"force":true}),
         );
+        assert_eq!(
+            removed["structuredContent"]["result"][0]["success"], true,
+            "{removed}"
+        );
+
+        let offline = call(
+            "machine_run",
+            json!({"image":"test","name":"offline","network":"none","cmd":["/bin/sleep","30"],"detach":true}),
+        );
+        assert_eq!(
+            offline["structuredContent"]["state"], "started",
+            "{offline}"
+        );
+        let inspected = call("machine_inspect", json!({"machines":["offline"]}));
+        assert_eq!(
+            inspected["structuredContent"]["result"][0]["host_config"]["virtual_network"],
+            Value::Null,
+            "{inspected}"
+        );
+        assert_eq!(
+            inspected["structuredContent"]["result"][0]["network_status"],
+            Value::Null,
+            "{inspected}"
+        );
+        let removed = call("machine_rm", json!({"machines":["offline"],"force":true}));
         assert_eq!(
             removed["structuredContent"]["result"][0]["success"], true,
             "{removed}"

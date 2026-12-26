@@ -29,14 +29,15 @@ vmctl=build/artifact/darwin-arm64/vmctl
 
 Keep `darwin-arm64/` and `linux-arm64/guest-management-environment/` together. Retain the source revision, dirty patch and build output. Version alone does not identify a dirty build. The read-only doctor is version plus contract metadata from that exact executable. Once isolated state is selected, `machine ls --all --output json` checks that it can be read before driving it.
 
-`CLANKERD_STATE_DIR`, `CLANKERD_RUNTIME_DIR` and `CLANKERD_CACHE_DIR` select independent state, sockets and cache. Use short temporary runtime paths for Unix sockets. Native subnet allocation checks the selected state directory; separate state directories do not prevent native network conflicts. Installing or restarting the system network helper requires administrator authorization. The VM runs as the operator's user.
+`CLANKERD_STATE_DIR`, `CLANKERD_RUNTIME_DIR` and `CLANKERD_CACHE_DIR` select independent state, sockets and cache. Use short temporary runtime paths for Unix sockets. The network helper picks subnets at first start and treats the Mac's interface subnets and every network it is running as in use, so separate state directories do not prevent native network conflicts. Installing or restarting the system network helper requires administrator authorization. The VM runs as the operator's user.
 
 ## Network helper
 
 After building with the selected preset, install the matching helper with
 `install-network-helper`; stop development VMs first. `verify-network-helper`
-checks packet descriptors, gateway ARP, owner disconnect and stale-generation
-safety on 192.168.231.0/24. Ensure that subnet is unused by unrelated vmnet networks.
+attaches two machines to one host-only network and checks the packet socket,
+gateway ARP, that a disconnect frees only its own interface, and that the
+machine can attach again, on 192.168.231.0/24. Ensure that subnet is unused by unrelated vmnet networks.
 It does not establish guest connectivity, Shared Internet or bridging.
 
 Helper-failure probes require an idle or isolated host because helper termination
@@ -58,11 +59,54 @@ visibility, exec termination and rejection, inspect and logs, disk persistence,
 graceful stop, timeout escalation, and machine removal.
 
 Each CLI command has a 180-second deadline. On timeout, the runner kills the
-command group. Check `cleanup.json` for the VM removal result.
+command group. The parallel starts and stops in the networking test have no
+deadline. Check `cleanup.json` for the VM removal result.
+
+### Networking
+
+`verify-host-networking` builds the signed bundle and runs one ignored
+journey (`networking_check_reports_address_timing_reuse_and_idle_silence`
+in `crates/vmctl/tests/native_verification.rs`). It needs the network
+helper installed from the same bundle (see [Network helper](#network-helper);
+installation requires administrator authorization) and registry access for
+`IMAGE` (default `ghcr.io/monai/clankers:slim`). It uses a fresh
+evidence/state directory and removes only the machines and networks it
+registered, all named `net-*`. On Linux the target fails with a reason instead
+of running: Linux tests cannot show boot timing, DHCP behaviour or real
+traffic.
+
+```sh
+mise exec -- cmake --build --preset default --target verify-host-networking
+```
+
+Checks, in the order they run. Each prints lines that start with
+`networking <check>:`.
+
+| Check | What it does | What it requires |
+| --- | --- | --- |
+| `restart` | Stops the only machine of a shared network and starts it at once. | The network keeps the subnets saved by the first start. |
+| `none` | Runs a `--network none` machine. | A connection to 1.1.1.1:443 fails, only `lo` has addresses, and exec and logs work. |
+| `starts` | Stops and starts one `none` machine 20 times. | Every start succeeds. |
+| `parallel` | Five rounds of two new shared networks started together. | Both start, with different IPv4 and IPv6 subnets. |
+| `replaced` | Stops the machine on network A, gives A's IPv6 subnet to network B as `--subnet`, then starts A again. | A starts with another IPv6 subnet. |
+| `stop-both` | Eight rounds: two machines on one network stop together, then one starts at once. | Every stop and start succeeds. |
+| `dead` | The workload writes its IPv4 addresses to a file as its first action. | There are none: the workload starts before the network answers. |
+| `shared` | Times the first IPv4 and non-link-local IPv6 address on `eth0` from just before `machine run`. | Both appear within 60s. |
+| `reuse` | Restarts that machine and compares its IPv4 address with the earlier one. | An IPv4 address within 60s. Reuse is reported, not required. |
+| `idle` | Waits 5s, then reads `/proc/net/tcp` and `/proc/net/tcp6`. | No established TCP connection to a non-loopback address. UDP and ICMP are not checked. |
+| `traffic` | Connects to 1.1.1.1:443 and resolves `example.com`. | Both succeed. |
+| `flush-dev-eth0` | Removes the IPv4 address from `eth0` and waits 10s. | Nothing. Reports whether an address came back. |
+| `host-only` | Times the addresses on a host-only network. | IPv4 within 60s. Without a non-link-local IPv6 address within 10s after it, prints a skip for IPv6. |
+| `release` | Runs, stops and removes seven machines in turn on a shared /29 network. | Each gets an IPv4 address within 60s. |
+
+The test uses the chosen subnets `172.16.26.0/24`, `fd26::/64` and
+`172.16.27.0/29`, so they must be free. Bridged networks have no check. A
+failure shows what was expected and what happened.
 
 Return the Cargo exit status and the printed `/tmp/clankerd-verification-*`
 directory for either test. It contains numbered commands, results, streams,
-console output, cleanup status, and source and artifact identity. The manifest
+console output, cleanup status, and source and artifact identity. The parallel
+starts and stops are not among the numbered commands. The manifest
 records the revision, tracked patch digest, and binary digest separately.
 Build the bundle from the recorded checkout and patch.
 

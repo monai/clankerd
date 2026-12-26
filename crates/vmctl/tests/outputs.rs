@@ -138,7 +138,6 @@ fn populated_machine_lists_use_public_typed_records() {
         assert_eq!(r["host_config"]["memory"], 134217728);
         assert_eq!(r["config"]["open_stdin"], false);
         assert_eq!(r["state"]["status"], "created");
-        assert_eq!(r["state"]["oom_killed"], false);
         assert!(r["state"]["started_at"].is_null());
         assert!(r["created"].as_u64().unwrap() > 1_000_000_000_000);
         assert!(out.stderr.is_empty());

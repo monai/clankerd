@@ -253,15 +253,6 @@ fn main() {
 
     let tunnels = Arc::new(tunnel::Tunnels::new(host));
 
-    if !boot_root
-        && let Some(endpoints) = workload
-            .as_ref()
-            .and_then(|workload| workload.network.as_ref())
-            .and_then(|network| network.probe_endpoints.clone())
-    {
-        network::probe::start_without_interface(endpoints);
-    }
-
     let launch = match &workload {
         Some(_) if prepare_mounts => WorkloadLaunch::MountsPrepared,
         Some(_) => WorkloadLaunch::Released,
@@ -618,11 +609,9 @@ fn serve(
         }
         clankerd_proto::guest::METHOD_NETWORK_STATUS => {
             let status = if ROOT_DISK_BOOTED.load(std::sync::atomic::Ordering::Relaxed) {
-                network::status("eth0")
+                network::status()
             } else {
-                let mut status = clankerd_proto::guest::NetworkStatus::default();
-                network::probe::apply(&mut status);
-                status
+                clankerd_proto::guest::NetworkStatus::default()
             };
             let _ = reply(&mut out, Ok(serde_json::to_value(status).unwrap()));
         }

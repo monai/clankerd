@@ -121,9 +121,35 @@ Linux ownership and permissions in host extended attributes.
 "$vmctl" network inspect team
 ```
 
-Machines use shared networking by default. Choose `host-only` for host and peer
-access without built-in Internet access. Use `--bridge-interface en0` to join
-the physical LAN.
+Every network has both IP families. Machines join the `default` network when
+no `--network` is given; clankerd creates it, shared, on first use. Networks
+are stored by ID, and a machine's record holds its network's ID. Choose
+`host-only` for host and peer access without built-in Internet access. Create a
+`bridged` network with `--bridge-interface en0` to join the physical LAN.
+Use `--network none` for a machine with no network interface; it still runs,
+and exec, logs, stop, mounts and sockets work on it.
+
+Choose a network's subnets with `--subnet`, at most once for each family:
+
+```sh
+"$vmctl" network create --subnet 192.168.120.0/24 --subnet fd42:1::/64 lab
+```
+
+An IPv4 subnet is an aligned RFC 1918 prefix from /8 to /30; an IPv6
+subnet is an aligned /64 from `fd00::/8`. A `--subnet` for one family leaves
+the other automatic. In MCP, `subnet` is an array with the same entries.
+The network helper picks automatic subnets when the network first starts,
+avoiding subnets already in use on the Mac. The network keeps them between
+starts, and the helper replaces one that has since been taken. A host-only
+network gets no automatic routable IPv6 subnet, only the link-local one.
+
+A chosen subnet that is already in use fails the start with an error naming
+the subnet and what uses it. Two networks may hold the same chosen subnet,
+but they cannot run at the same time. If macOS does not provide the requested
+IPv6 subnet, the start fails. A chosen IPv6 subnet on a host-only network is
+accepted at creation and fails at start; create such a network without an
+IPv6 `--subnet`. Bridged networks take no `--subnet`: the LAN supplies the
+addresses.
 
 Change network membership with `vmctl machine update --network NAME MACHINE`
 while the machine is stopped. Remove a virtual network after all machines leave it. Cross-network access
@@ -206,8 +232,11 @@ flowchart TB
 
 1. **Create:** the library pulls and caches the image, prepares a machine root
    disk and saves the configuration.
-2. **Start:** the VM helper boots Linux. Guestd prepares mounts and networking,
-   then starts the image's `ENTRYPOINT`/`CMD`. The guest management environment is
+2. **Start:** the VM helper boots Linux. Guestd prepares mounts, brings the
+   network interface up and starts the DHCP client in the background, then
+   starts the image's `ENTRYPOINT`/`CMD`. The workload starts once its
+   interface exists; addresses may arrive later, so a slow or dead network
+   does not delay or fail the start. The guest management environment is
    separate from the workload filesystem, so images need no clankerd tools.
 3. **Use:** the CLI sends commands to guestd through a host Unix socket and
    vsock, a host-to-guest channel. `clankerd-proto` defines the shared messages
@@ -220,9 +249,7 @@ PID namespace. When it exits, Linux ends the remaining workload processes.
 Active exec sessions close and new exec requests fail. The machine stays up.
 Use `vmctl inspect` for the workload exit code and `vmctl logs` for console output.
 Stop and start the machine to boot a fresh workload with the same disk and mounts.
-Restart policies apply to machine failure.
-An unexpected native machine exit can require manual restart when network
-ownership cannot be confirmed, even with an automatic restart policy.
+A crashed machine stays `dead` until you start it again.
 
 ## Project structure
 
@@ -241,7 +268,7 @@ All Rust components live under `crates/`:
 | `crates/libkrun-sys/` | Rust bindings and boot configuration for libkrun |
 | `cmake/` | Build graph and locked guest distribution inputs |
 | `crates/clankerd-guestd/rootfs/` | Guest management environment policy |
-| `tests/support/` | Shared test support files |
+| `crates/test-support/` | Shared test support code |
 | `cmake/tests/` | Build-contract tests |
 | `images/` | Docker image recipes and startup helpers for running Docker inside a machine |
 | `docs/` | Agent conventions and architectural decisions |
@@ -275,8 +302,13 @@ For Linux coverage, run the `coverage` CMake target. Reports are written to
 `build/coverage/coverage.json` and `build/coverage/html/index.html`. This excludes
 macOS-only paths; unprivileged runs also omit mounted-filesystem tests.
 
-On a Mac, build the signed bundle and run `test-native` for bind semantics or
-`verify-host-lifecycle` for lifecycle assertions through CMake. See the
+On a Mac, build the signed bundle and run `test-native` for bind semantics,
+`verify-host-lifecycle` for lifecycle assertions, or `verify-host-networking`
+for the one-command networking check (starts and stops, subnet choice,
+address timing, traffic and isolation of `--network none`) through CMake. The
+networking check needs the network helper
+installed from the same bundle (administrator authorization) and registry
+access; on Linux its target fails with a reason instead of running. See the
 [verification skill](.agents/skills/verify-clankerd/SKILL.md) for prerequisites and evidence.
 
 ## Test MCP on a Mac

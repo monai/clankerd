@@ -1,25 +1,32 @@
 //! Standards-based automatic networking, supervised independently of the workload.
+//!
+//! Boot brings the interface up and starts dhcpcd in the background, then
+//! returns: addresses may arrive later, and a dead network does not stop
+//! the workload. A crashed dhcpcd is not restarted; `status` reports it
+//! until the machine is stopped and started.
+
 pub mod files;
 pub mod hook;
 mod iface;
-pub mod probe;
 mod snapshot;
 
-use clankerd_proto::guest::{NetworkConfig, NetworkStatus};
-use std::ffi::CString;
+use clankerd_proto::guest::{NetworkAttachmentMode, NetworkConfig, NetworkStatus};
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
 
-static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
-static CLIENT_SPAWN: Mutex<()> = Mutex::new(());
+/// The only interface guestd configures. The VM always attaches its
+/// virtio-net device as `eth0`, so the name stays in the guest instead
+/// of travelling in `NetworkConfig`.
+const INTERFACE: &str = "eth0";
+
 static CLIENT_RUNNING: AtomicBool = AtomicBool::new(false);
-static IPV6_LINK_REACHABLE: AtomicBool = AtomicBool::new(false);
-const INITIAL_WAIT: Duration = Duration::from_secs(20);
+/// dhcpcd's pid, or 0 when it is not running. Its process group is the
+/// group to signal on shutdown so the lease is released cleanly.
+static CLIENT_PID: AtomicU32 = AtomicU32::new(0);
 
 pub fn prepare() {
     for error in files::write_sysctls(Path::new("/proc/sys"), &files::FORWARDING_SYSCTLS) {
@@ -31,20 +38,8 @@ pub fn prepare() {
 }
 
 pub fn setup(config: &NetworkConfig) -> Result<(), String> {
-    if config.interface != "eth0" {
-        return Err("automatic networking supports the virtio interface eth0".into());
-    }
-    let hostname = CString::new(config.hostname.as_str()).map_err(|error| error.to_string())?;
-    if unsafe { libc::sethostname(hostname.as_ptr(), config.hostname.len()) } < 0 {
-        eprintln!(
-            "clankerd-guestd: setting hostname: {}",
-            std::io::Error::last_os_error()
-        );
-    }
-    files::write_hostname(Path::new("/"), &config.hostname).map_err(|error| error.to_string())?;
-    iface::wait_for(&config.interface, Duration::from_secs(10))
-        .map_err(|error| error.to_string())?;
-    iface::set_up(&config.interface).map_err(|error| error.to_string())?;
+    iface::wait_for(INTERFACE, Duration::from_secs(10)).map_err(|error| error.to_string())?;
+    iface::set_up(INTERFACE).map_err(|error| error.to_string())?;
     fs::create_dir_all("/run/clankerd/dhcpcd").map_err(|error| error.to_string())?;
     fs::create_dir_all("/run/clankerd/network").map_err(|error| error.to_string())?;
     hook::refresh().map_err(|error| format!("initializing resolver: {error}"))?;
@@ -56,113 +51,27 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
             "/etc/clankerd/dhcpcd.conf",
             "-c",
             "/usr/lib/clankerd/network-hook",
-            &config.interface,
         ])
+        .args(dhcpcd_flags(config))
+        .arg(INTERFACE)
         .process_group(0)
         .env_clear()
         .env("PATH", "/sbin:/bin:/usr/sbin:/usr/bin")
         .stdin(Stdio::null());
     let mut child = crate::power::spawn_owned(&mut command)
         .map_err(|error| format!("starting bundled dhcpcd: {error}"))?;
+    CLIENT_PID.store(child.id(), Ordering::Relaxed);
     CLIENT_RUNNING.store(true, Ordering::Relaxed);
-    let deadline = Instant::now() + INITIAL_WAIT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(exit)) => {
-                CLIENT_RUNNING.store(false, Ordering::Relaxed);
-                crate::power::release(child.id());
-                return Err(format!("dhcpcd exited before networking was ready: {exit}"));
-            }
-            Err(error) => return stop_failed(&mut child, format!("waiting for dhcpcd: {error}")),
-            Ok(None) => {}
-        }
-        let state = status(&config.interface);
-        if state.ready {
-            break;
-        }
-        if !IPV6_LINK_REACHABLE.load(Ordering::Relaxed)
-            && state.address_details.iter().any(|address| {
-                address.address.is_ipv6() && !address.tentative && !address.dad_failed
-            })
-            && probe::ipv6_link_reachable(&config.interface).unwrap_or(false)
-        {
-            IPV6_LINK_REACHABLE.store(true, Ordering::Relaxed);
-            continue;
-        }
-        if Instant::now() >= deadline {
-            return stop_failed(
-                &mut child,
-                format!(
-                    "no usable family after {INITIAL_WAIT:?}: {} (addresses {:?})",
-                    state.diagnostic, state.address_details
-                ),
-            );
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    eprintln!(
-        "clankerd-guestd: network ready: {}",
-        serde_json::to_string(&status(&config.interface)).unwrap()
-    );
-    probe::start_on_interface(
-        config.interface.clone(),
-        config.probe_endpoints.clone().unwrap_or_default(),
-    );
-    let interface = config.interface.clone();
     std::thread::spawn(move || {
-        let mut delay = Duration::from_secs(1);
-        loop {
-            let started = Instant::now();
-            let result = child.wait();
-            unsafe {
-                libc::kill(-(child.id() as i32), libc::SIGKILL);
-            }
-            CLIENT_RUNNING.store(false, Ordering::Relaxed);
-            IPV6_LINK_REACHABLE.store(false, Ordering::Relaxed);
-            probe::invalidate();
-            crate::power::release(child.id());
-            if let Err(error) = hook::clear() {
-                eprintln!("clankerd-guestd: clearing client evidence: {error}");
-            }
-            eprintln!(
-                "clankerd-guestd: automatic network configuration client stopped: {result:?}"
-            );
-            if started.elapsed() >= Duration::from_secs(30) {
-                delay = Duration::from_secs(1);
-            }
-            loop {
-                if SHUTTING_DOWN.load(Ordering::Relaxed) {
-                    return;
-                }
-                std::thread::sleep(delay);
-                let _spawn = CLIENT_SPAWN
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                if SHUTTING_DOWN.load(Ordering::Relaxed) {
-                    return;
-                }
-                match crate::power::spawn_owned(&mut command) {
-                    Ok(replacement) => {
-                        child = replacement;
-                        CLIENT_RUNNING.store(true, Ordering::Relaxed);
-                        break;
-                    }
-                    Err(error) => {
-                        eprintln!("clankerd-guestd: restarting configuration client: {error}")
-                    }
-                }
-                delay = (delay * 2).min(Duration::from_secs(30));
-            }
-            delay = (delay * 2).min(Duration::from_secs(30));
+        let pid = child.id();
+        let result = child.wait();
+        CLIENT_PID.store(0, Ordering::Relaxed);
+        CLIENT_RUNNING.store(false, Ordering::Relaxed);
+        crate::power::release(pid);
+        if let Err(error) = hook::clear() {
+            eprintln!("clankerd-guestd: clearing client evidence: {error}");
         }
-    });
-    std::thread::spawn(move || {
-        loop {
-            let reachable =
-                client_running() && probe::ipv6_link_reachable(&interface).unwrap_or(false);
-            IPV6_LINK_REACHABLE.store(reachable, Ordering::Relaxed);
-            std::thread::sleep(Duration::from_secs(1));
-        }
+        eprintln!("clankerd-guestd: automatic network configuration client stopped: {result:?}");
     });
     std::thread::spawn(|| {
         loop {
@@ -175,39 +84,72 @@ pub fn setup(config: &NetworkConfig) -> Result<(), String> {
     Ok(())
 }
 
-pub fn shutdown() {
-    let _spawn = CLIENT_SPAWN
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    SHUTTING_DOWN.store(true, Ordering::Relaxed);
+/// dhcpcd 10.5.2 flags for the mode (verified against the `v10.5.2`
+/// source, `src/if-options.c` long-options table and
+/// `dhcpcd.conf.5.in`): the shared/host-only helper assigns every IPv4
+/// address, so the ARP conflict check (`--noarp`) is off there and stays
+/// on for bridged LANs. First-request delay and retry interval live in
+/// `dhcpcd.conf` (`nodelay`, `initial_interval 1`).
+fn dhcpcd_flags(config: &NetworkConfig) -> Vec<&'static str> {
+    if matches!(config.mode, NetworkAttachmentMode::Bridged) {
+        Vec::new()
+    } else {
+        vec!["--noarp"]
+    }
 }
 
-fn stop_failed(child: &mut std::process::Child, message: String) -> Result<(), String> {
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGTERM);
+/// Signals dhcpcd's process group so a clean shutdown releases the lease
+/// (`release` in `dhcpcd.conf`); a killed or crashed machine sends no
+/// signal and releases nothing. Waits briefly for the client to exit,
+/// then leaves the rest of teardown to `power`.
+pub fn shutdown() {
+    let pid = CLIENT_PID.load(Ordering::Relaxed);
+    if pid == 0 {
+        return;
     }
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while child.try_wait().ok().flatten().is_none() && Instant::now() < deadline {
+    unsafe {
+        libc::kill(-(pid as i32), libc::SIGTERM);
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while CLIENT_RUNNING.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
     }
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    if CLIENT_RUNNING.load(Ordering::Relaxed) {
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGKILL);
+        }
     }
-    let _ = child.kill();
-    let _ = child.wait();
-    crate::power::release(child.id());
-    CLIENT_RUNNING.store(false, Ordering::Relaxed);
-    Err(message)
 }
 
-pub fn status(interface: &str) -> NetworkStatus {
-    let mut status = snapshot::read(interface);
-    probe::apply(&mut status);
-    status
+pub fn status() -> NetworkStatus {
+    snapshot::read(INTERFACE)
 }
+
 fn client_running() -> bool {
     CLIENT_RUNNING.load(Ordering::Relaxed)
 }
-fn ipv6_link_reachable() -> bool {
-    IPV6_LINK_REACHABLE.load(Ordering::Relaxed)
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(mode: NetworkAttachmentMode) -> NetworkConfig {
+        NetworkConfig { mode }
+    }
+
+    #[test]
+    fn dhcpcd_flags_are_noarp_for_shared_and_host_only_and_empty_for_bridged() {
+        assert_eq!(
+            dhcpcd_flags(&config(NetworkAttachmentMode::Shared)),
+            ["--noarp"]
+        );
+        assert_eq!(
+            dhcpcd_flags(&config(NetworkAttachmentMode::HostOnly)),
+            ["--noarp"]
+        );
+        assert_eq!(
+            dhcpcd_flags(&config(NetworkAttachmentMode::Bridged)),
+            Vec::<&str>::new()
+        );
+    }
 }

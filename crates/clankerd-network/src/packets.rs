@@ -95,7 +95,7 @@ fn timeout(ready: bool, deadlines: [Option<Instant>; 2]) -> i32 {
 }
 
 pub fn forward(
-    mut interface: impl PacketIo,
+    interface: &mut impl PacketIo,
     socket: UnixDatagram,
     active: Arc<AtomicBool>,
     policy: Policy,
@@ -224,7 +224,7 @@ pub fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clankerd_network_ipc::{NetworkAttachmentMode, NetworkInterfaceSettings};
+    use clankerd_network_ipc::{NetworkAttachmentMode, Subnet};
     use std::{
         collections::VecDeque,
         sync::{Mutex, atomic::AtomicUsize, mpsc},
@@ -279,6 +279,20 @@ mod tests {
     }
     impl Harness {
         fn new(incoming: Vec<Vec<u8>>, blocked: bool) -> Self {
+            Self::with_policy(
+                incoming,
+                blocked,
+                Policy::new(
+                    NetworkAttachmentMode::HostOnly,
+                    Some(Subnet {
+                        address: "192.168.105.0".parse().unwrap(),
+                        prefix_len: 24,
+                    }),
+                    None,
+                ),
+            )
+        }
+        fn with_policy(incoming: Vec<Vec<u8>>, blocked: bool, policy: Policy) -> Self {
             let (socket, guest) = socket_pair().unwrap();
             let size: libc::c_int = 4096;
             assert_eq!(
@@ -306,7 +320,7 @@ mod tests {
             let writes = Arc::new(AtomicUsize::new(0));
             let blocked = Arc::new(AtomicBool::new(blocked));
             let (tx, outgoing) = mpsc::channel();
-            let interface = TestInterface {
+            let mut interface = TestInterface {
                 notifications,
                 incoming: Arc::new(Mutex::new(incoming.into())),
                 outgoing: tx,
@@ -314,19 +328,9 @@ mod tests {
                 writes: writes.clone(),
                 blocked: blocked.clone(),
             };
-            let settings = NetworkInterfaceSettings {
-                interface_id: String::new(),
-                network_attachment_mode: NetworkAttachmentMode::HostOnly,
-                start_address: None,
-                end_address: None,
-                subnet_mask: None,
-                ipv6_prefix: None,
-                bridge_interface: None,
-                subnet: "192.168.105.0/24".into(),
-            };
-            let policy = Policy::new(&settings).unwrap();
             let running = active.clone();
-            let worker = std::thread::spawn(move || forward(interface, socket, running, policy));
+            let worker =
+                std::thread::spawn(move || forward(&mut interface, socket, running, policy));
             wake.send(&[0]).unwrap();
             Self {
                 guest,
@@ -356,6 +360,12 @@ mod tests {
         let mut frame = vec![0; 1500];
         frame[..8].copy_from_slice(&sequence.to_be_bytes());
         frame[12..14].copy_from_slice(&0x0806u16.to_be_bytes());
+        frame[14..16].copy_from_slice(&1u16.to_be_bytes());
+        frame[16..18].copy_from_slice(&0x0800u16.to_be_bytes());
+        frame[18] = 6;
+        frame[19] = 4;
+        frame[20..22].copy_from_slice(&1u16.to_be_bytes());
+        frame[28..32].copy_from_slice(&[192, 168, 105, 2]);
         frame
     }
     fn wait_for(counter: &AtomicUsize) {

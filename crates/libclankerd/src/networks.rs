@@ -1,6 +1,6 @@
-//! Persistent virtual networks; one process-shared lock protects membership and allocation.
+//! Persistent virtual networks; one process-shared lock protects membership.
 use crate::store::{LifecycleLock, Store};
-use crate::{Engine, Error, HostConfig, Ipv4Subnet, NetworkAttachmentMode, Result};
+use crate::{Engine, Error, HostConfig, NetworkAttachmentMode, NetworkSelection, Result, Subnet};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use std::time::SystemTime;
 pub enum VirtualNetworkMode {
     Shared,
     HostOnly,
+    Bridged,
 }
 impl std::str::FromStr for VirtualNetworkMode {
     type Err = String;
@@ -18,87 +19,132 @@ impl std::str::FromStr for VirtualNetworkMode {
         Self::ALL
             .into_iter()
             .find(|mode| mode.as_str() == text)
-            .ok_or_else(|| "virtual network mode must be shared or host-only".into())
+            .ok_or_else(|| "virtual network mode must be shared, host-only or bridged".into())
     }
 }
 impl VirtualNetworkMode {
-    pub const ALL: [Self; 2] = [Self::Shared, Self::HostOnly];
+    pub const ALL: [Self; 3] = [Self::Shared, Self::HostOnly, Self::Bridged];
 
     pub const fn as_str(self) -> &'static str {
         self.network_attachment_mode().as_str()
     }
 
-    const fn network_attachment_mode(self) -> NetworkAttachmentMode {
+    pub(crate) const fn network_attachment_mode(self) -> NetworkAttachmentMode {
         match self {
             Self::Shared => NetworkAttachmentMode::Shared,
             Self::HostOnly => NetworkAttachmentMode::HostOnly,
+            Self::Bridged => NetworkAttachmentMode::Bridged,
         }
     }
 }
+
+/// One IP family's part of a virtual network. `subnets` holds what the
+/// network has: a subnet the developer chose, or subnets the helper
+/// reported on a first start (IPv6 also lists its link-local subnet).
+/// It is empty while no subnet is known yet, which is the normal state
+/// for a bridged family and for host-only IPv6, which the helper
+/// reports as link-local only. `chosen` records that a subnet was
+/// chosen by the developer, so the helper fails it when it is in use
+/// and picks a new one for an automatic subnet that is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FamilyPart {
+    #[serde(default)]
+    pub subnets: Vec<Subnet>,
+    #[serde(default)]
+    pub chosen: bool,
+}
+impl FamilyPart {
+    /// The first routable subnet, skipping the link-local IPv6 subnet.
+    pub fn routable_subnet(&self) -> Option<Subnet> {
+        self.subnets
+            .iter()
+            .copied()
+            .find(|subnet| !subnet.is_link_local())
+    }
+}
+
+/// Check a subnet persisted on a network record: a subnet that passes
+/// [`Subnet::validate`], or the link-local IPv6 subnet a first start
+/// reports.
+fn validate_saved(subnet: &Subnet) -> Result<()> {
+    if subnet.is_ipv6() && subnet.is_link_local() {
+        return Ok(());
+    }
+    subnet.validate().map_err(Error::invalid_parameter)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VirtualNetwork {
     pub id: String,
     pub name: String,
     pub mode: VirtualNetworkMode,
-    pub subnet: Ipv4Subnet,
-    pub ipv6_prefix: Option<std::net::Ipv6Addr>,
+    pub ipv4: FamilyPart,
+    pub ipv6: FamilyPart,
+    /// Physical host interface; only set for bridged networks.
+    pub bridge_interface: Option<String>,
     pub created: SystemTime,
 }
 
 impl VirtualNetwork {
     fn validate(&self) -> Result<()> {
-        match (self.mode, self.ipv6_prefix) {
-            (VirtualNetworkMode::Shared, Some(prefix))
-                if prefix.octets()[0] == 0xfd && u128::from(prefix) & u128::from(u64::MAX) == 0 =>
-            {
-                Ok(())
+        validate_bridge_interface(self.mode, &self.bridge_interface)?;
+        for (part, ipv4) in [(&self.ipv4, true), (&self.ipv6, false)] {
+            if part.chosen && part.subnets.is_empty() {
+                return Err(Error::invalid_parameter("chosen IP family needs a subnet"));
             }
-            (VirtualNetworkMode::HostOnly, None) => Ok(()),
-            _ => Err(Error::invalid_parameter(
-                "network mode requires a persisted shared ULA /64 or no host-only prefix",
-            )),
+            for subnet in &part.subnets {
+                if subnet.is_ipv4() != ipv4 {
+                    return Err(Error::invalid_parameter(
+                        "network subnet does not match its IP family",
+                    ));
+                }
+                validate_saved(subnet)?;
+            }
         }
+        if self.mode == VirtualNetworkMode::Bridged
+            && (!self.ipv4.subnets.is_empty() || !self.ipv6.subnets.is_empty())
+        {
+            return Err(Error::invalid_parameter(
+                "bridged network has no subnet: the LAN supplies the addresses",
+            ));
+        }
+        Ok(())
     }
 
-    /// Select this resource's membership and addressing, preserving unrelated host settings.
-    /// Persist the result with [`crate::MachineHandle::update`] before starting the machine.
+    /// Record this resource as the machine's network, preserving unrelated
+    /// host settings. The host config holds only this network's ID; its
+    /// mode and subnets are read from the network record at start.
+    /// Persist the result with [`crate::MachineHandle::update`] before
+    /// starting the machine.
     pub fn configure_member(&self, host: &mut HostConfig) {
-        host.virtual_network = Some(self.name.clone());
-        host.network_attachment_mode = self.mode.network_attachment_mode();
-        host.subnet = self.subnet.clone();
-        host.ipv6_prefix = self.ipv6_prefix;
-        host.bridge_interface = None;
+        host.network = NetworkSelection::Reference(self.id.clone());
     }
 }
 
-pub(crate) struct VirtualNetworkStore<'a> {
-    store: &'a Store,
+pub(crate) struct VirtualNetworkStore {
     root: PathBuf,
     _lock: LifecycleLock,
 }
-impl<'a> VirtualNetworkStore<'a> {
-    pub(crate) fn lock(store: &'a Store) -> Result<Self> {
+impl VirtualNetworkStore {
+    pub(crate) fn lock(store: &Store) -> Result<Self> {
         let root = store.networks_dir();
         fs::create_dir_all(&root)?;
         let lock = LifecycleLock::acquire(&root, true)?;
-        Ok(Self {
-            store,
-            root,
-            _lock: lock,
-        })
+        Ok(Self { root, _lock: lock })
     }
-    fn path(&self, name: &str) -> Result<PathBuf> {
-        resource_path(&self.root, name)
+    /// Networks are stored by ID: one `<id>.json` file per network.
+    fn path(&self, id: &str) -> Result<PathBuf> {
+        resource_path(&self.root, id)
     }
-    fn get(&self, name: &str) -> Result<VirtualNetwork> {
-        let network: VirtualNetwork = read_resource(&self.root, name)?;
-        network.validate()?;
-        Ok(network)
+    fn get_by_id(&self, id: &str) -> Result<VirtualNetwork> {
+        read_network(&self.path(id)?)
     }
 
-    fn resolve(&self, reference: &str) -> Result<VirtualNetwork> {
-        if !crate::generated_id::is_full(reference) {
-            match self.get(reference) {
+    /// Resolve a name, full ID, or unique ID prefix. A full ID reads its
+    /// file directly; anything else scans the stored networks.
+    pub(crate) fn resolve(&self, reference: &str) -> Result<VirtualNetwork> {
+        if crate::generated_id::is_full(reference) {
+            match self.get_by_id(reference) {
                 Ok(network) => return Ok(network),
                 Err(error) if error.kind() == crate::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
@@ -112,172 +158,183 @@ impl<'a> VirtualNetworkStore<'a> {
         )
     }
 
+    /// The `default` network, creating it when missing. A developer-created
+    /// `default` keeps its settings. The caller holds the store lock, so
+    /// concurrent creators converge on one network.
+    fn default_network(&self) -> Result<VirtualNetwork> {
+        match self.resolve("default") {
+            Ok(network) => Ok(network),
+            Err(error) if error.kind() == crate::ErrorKind::NotFound => {
+                self.create("default", VirtualNetworkMode::Shared, Vec::new(), None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     fn list(&self) -> Result<Vec<VirtualNetwork>> {
         let mut networks = Vec::new();
         for entry in fs::read_dir(&self.root)? {
             let path = entry?.path();
             if path.extension().is_some_and(|ext| ext == "json") {
-                let network: VirtualNetwork = serde_json::from_slice(&fs::read(path)?)?;
-                network.validate()?;
-                networks.push(network);
+                networks.push(read_network(&path)?);
             }
         }
         networks.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(networks)
     }
-    fn occupied(&self) -> Result<Vec<Ipv4Subnet>> {
-        let mut occupied: Vec<_> = self
-            .list()?
-            .into_iter()
-            .map(|network| network.subnet)
-            .collect();
-        for id in self.store.ids()? {
-            match self.store.load(&id) {
-                Ok((record, _))
-                    if record.host_config.network_attachment_mode
-                        != NetworkAttachmentMode::Bridged =>
-                {
-                    occupied.push(record.host_config.subnet)
-                }
-                Ok(_) => {}
-                Err(error) if error.kind() == crate::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(occupied)
-    }
     fn create(
         &self,
         name: &str,
         mode: VirtualNetworkMode,
-        subnet: Option<Ipv4Subnet>,
+        subnets: Vec<Subnet>,
+        bridge_interface: Option<String>,
     ) -> Result<VirtualNetwork> {
-        let path = self.path(name)?;
-        if path.exists() {
+        if name == "none" {
+            return Err(Error::invalid_parameter(
+                "virtual network name \"none\" is reserved for a machine with no network",
+            ));
+        }
+        if !crate::volumes::valid_name(name) || name.len() > 128 {
+            return Err(Error::invalid_parameter("invalid virtual network name"));
+        }
+        if self.list()?.iter().any(|network| network.name == name) {
             return Err(Error::conflict(format!(
                 "virtual network already exists: {name}"
             )));
         }
-        let occupied = self.occupied()?;
-        let subnet = match subnet {
-            Some(subnet) => {
-                subnet.addresses()?;
-                if occupied.iter().any(|other| overlaps(&subnet, other)) {
-                    return Err(Error::conflict(
-                        "virtual network subnet overlaps an existing network or machine",
-                    ));
-                }
-                subnet
-            }
-            None => (64..=254)
-                .filter(|third| !matches!(third, 105 | 128))
-                .map(|third| Ipv4Subnet {
-                    address: std::net::Ipv4Addr::new(192, 168, third, 0),
-                    prefix_len: 24,
-                })
-                .find(|candidate| !occupied.iter().any(|other| overlaps(candidate, other)))
-                .ok_or_else(|| Error::unavailable("no free automatic virtual network subnet"))?,
-        };
+        for subnet in &subnets {
+            subnet.validate().map_err(Error::invalid_parameter)?;
+        }
+        if subnets.iter().filter(|subnet| subnet.is_ipv4()).count() > 1 {
+            return Err(Error::invalid_parameter("only one IPv4 subnet per network"));
+        }
+        if subnets.iter().filter(|subnet| subnet.is_ipv6()).count() > 1 {
+            return Err(Error::invalid_parameter("only one IPv6 subnet per network"));
+        }
         let id = crate::generated_id::generate()?;
-        let ipv6_prefix = if mode == VirtualNetworkMode::Shared {
-            let entropy = u64::from_str_radix(&id[..14], 16)
-                .map_err(|_| Error::unavailable("invalid network identity entropy"))?;
-            let prefix = std::net::Ipv6Addr::from(u128::from((0xfd_u64 << 56) | entropy) << 64);
-            if self
-                .list()?
-                .iter()
-                .any(|network| network.ipv6_prefix == Some(prefix))
-            {
-                return Err(Error::conflict(
-                    "generated IPv6 prefix is already allocated; retry network creation",
-                ));
-            }
-            Some(prefix)
-        } else {
-            None
+        let chosen_ipv4 = subnets.iter().copied().find(|subnet| subnet.is_ipv4());
+        let chosen_ipv6 = subnets.iter().copied().find(|subnet| subnet.is_ipv6());
+        let ipv4 = FamilyPart {
+            subnets: chosen_ipv4.map(|subnet| vec![subnet]).unwrap_or_default(),
+            chosen: chosen_ipv4.is_some(),
+        };
+        let ipv6 = FamilyPart {
+            subnets: chosen_ipv6.map(|subnet| vec![subnet]).unwrap_or_default(),
+            chosen: chosen_ipv6.is_some(),
         };
         let network = VirtualNetwork {
-            id,
+            id: id.clone(),
             name: name.into(),
             mode,
-            subnet,
-            ipv6_prefix,
+            ipv4,
+            ipv6,
+            bridge_interface,
             created: SystemTime::now(),
         };
-        crate::store::write_atomic(&path, &serde_json::to_vec_pretty(&network)?)?;
+        network.validate()?;
+        crate::store::write_atomic(&self.path(&id)?, &serde_json::to_vec_pretty(&network)?)?;
         Ok(network)
     }
-    pub(crate) fn assign(&self, host: &mut HostConfig) -> Result<()> {
-        if host.network_attachment_mode == NetworkAttachmentMode::Bridged {
-            if host.virtual_network.is_some() {
-                return Err(Error::invalid_parameter(
-                    "bridged attachment cannot join a virtual network",
-                ));
-            }
-            return Ok(());
+    /// Persist subnets a helper attach reported, keeping the chosen
+    /// flag and everything else. The link-local IPv6 subnet is kept
+    /// when the helper reports it; callers never send it back.
+    pub(crate) fn save_reported_subnets(
+        &self,
+        id: &str,
+        ipv4: Vec<Subnet>,
+        ipv6: Vec<Subnet>,
+    ) -> Result<()> {
+        let mut network = self.get_by_id(id)?;
+        if !ipv4.is_empty() {
+            network.ipv4.subnets = ipv4;
         }
-        let network = if let Some(name) = &host.virtual_network {
-            self.get(name)?
-        } else {
-            let mode = if host.network_attachment_mode == NetworkAttachmentMode::HostOnly {
-                VirtualNetworkMode::HostOnly
-            } else {
-                VirtualNetworkMode::Shared
-            };
-            let name = format!(
-                "{}-{}-{}",
-                mode.as_str(),
-                host.subnet.address,
-                host.subnet.prefix_len
-            );
-            match self.get(&name) {
-                Ok(network) => {
-                    if network.mode != mode || network.subnet != host.subnet {
-                        return Err(Error::conflict(
-                            "implicit virtual network name conflicts with requested mode or subnet",
-                        ));
-                    }
-                    network
-                }
-                Err(error) if error.kind() == crate::ErrorKind::NotFound => {
-                    self.create(&name, mode, Some(host.subnet.clone()))?
-                }
-                Err(error) => return Err(error),
+        if !ipv6.is_empty() {
+            network.ipv6.subnets = ipv6;
+        }
+        network.validate()?;
+        crate::store::write_atomic(&self.path(id)?, &serde_json::to_vec_pretty(&network)?)?;
+        Ok(())
+    }
+    /// Resolve the host config's network choice, creating `default` when
+    /// needed, and rewrite the choice to the resolved network's ID.
+    /// Idempotent: a reference that is already an ID resolves to the same
+    /// network, so a host config from inspection can be assigned again.
+    /// The store lock must be held (see [`Self::lock`]).
+    pub(crate) fn assign(&self, host: &mut HostConfig) -> Result<()> {
+        let network = match &host.network {
+            NetworkSelection::Default => self.default_network()?,
+            NetworkSelection::Reference(reference) if reference == "default" => {
+                self.default_network()?
             }
+            NetworkSelection::Reference(reference) => self.resolve(reference)?,
+            NetworkSelection::None => return Ok(()),
         };
         network.configure_member(host);
         Ok(())
     }
 }
-fn resource_path(root: &Path, name: &str) -> Result<PathBuf> {
-    if !crate::volumes::valid_name(name) || name.len() > 128 {
-        return Err(Error::invalid_parameter("invalid virtual network name"));
-    }
-    Ok(root.join(format!("{name}.json")))
-}
-fn read_resource(root: &Path, name: &str) -> Result<VirtualNetwork> {
-    match fs::read(resource_path(root, name)?) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Err(Error::not_found(format!("no such virtual network: {name}")))
+/// A bridged network names one explicit physical interface; other modes
+/// name none. The interface's availability is checked separately, at
+/// machine start, against the helper's interface list.
+fn validate_bridge_interface(
+    mode: VirtualNetworkMode,
+    bridge_interface: &Option<String>,
+) -> Result<()> {
+    match (mode, bridge_interface) {
+        (VirtualNetworkMode::Bridged, Some(interface))
+            if !interface.is_empty()
+                && interface.len() < libc::IFNAMSIZ
+                && interface
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')) =>
+        {
+            Ok(())
         }
-        Err(error) => Err(error.into()),
+        (VirtualNetworkMode::Bridged, _) => Err(Error::invalid_parameter(
+            "bridged networking requires an explicit physical bridge interface name",
+        )),
+        (_, Some(_)) => Err(Error::invalid_parameter(
+            "bridge interface is only valid for bridged networking",
+        )),
+        (_, None) => Ok(()),
     }
 }
 
-fn overlaps(a: &Ipv4Subnet, b: &Ipv4Subnet) -> bool {
-    let prefix = a.prefix_len.min(b.prefix_len);
-    let mask = u32::MAX << (32 - prefix);
-    u32::from(a.address) & mask == u32::from(b.address) & mask
+fn resource_path(root: &Path, id: &str) -> Result<PathBuf> {
+    if !crate::volumes::valid_name(id) || id.len() > 128 {
+        return Err(Error::invalid_parameter("invalid virtual network id"));
+    }
+    Ok(root.join(format!("{id}.json")))
 }
+fn read_network(path: &Path) -> Result<VirtualNetwork> {
+    let named = |error: Error| {
+        Error::new(
+            error.kind(),
+            format!("{}: {}", path.display(), error.message()),
+        )
+    };
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(Error::not_found(format!("{}: {}", path.display(), error)));
+        }
+        Err(error) => return Err(named(error.into())),
+    };
+    let network: VirtualNetwork =
+        serde_json::from_slice(&bytes).map_err(|error| named(error.into()))?;
+    network.validate().map_err(named)?;
+    Ok(network)
+}
+
 impl Engine {
     pub fn create_virtual_network(
         &self,
         name: &str,
         mode: VirtualNetworkMode,
-        subnet: Option<Ipv4Subnet>,
+        subnets: Vec<Subnet>,
+        bridge_interface: Option<String>,
     ) -> Result<VirtualNetwork> {
-        VirtualNetworkStore::lock(&self.inner.store)?.create(name, mode, subnet)
+        VirtualNetworkStore::lock(&self.inner.store)?.create(name, mode, subnets, bridge_interface)
     }
     pub fn virtual_networks(&self) -> Result<Vec<VirtualNetwork>> {
         VirtualNetworkStore::lock(&self.inner.store)?.list()
@@ -288,17 +345,16 @@ impl Engine {
     pub fn remove_virtual_network(&self, reference: &str) -> Result<String> {
         let networks = VirtualNetworkStore::lock(&self.inner.store)?;
         let network = networks.resolve(reference)?;
-        let name = network.name.as_str();
         for id in self.inner.store.ids()? {
             let (record, _) = self.inner.store.load(&id)?;
-            if record.host_config.virtual_network.as_deref() == Some(name) {
+            if record.host_config.network_id.as_deref() == Some(network.id.as_str()) {
                 return Err(Error::conflict(format!(
                     "virtual network is in use by {}",
                     record.name
                 )));
             }
         }
-        fs::remove_file(networks.path(name)?)?;
+        fs::remove_file(networks.path(&network.id)?)?;
         Ok(network.id)
     }
 }
@@ -307,58 +363,215 @@ impl Engine {
 mod tests {
     use super::*;
 
+    fn subnet(text: &str) -> Subnet {
+        text.parse().unwrap()
+    }
+
     #[test]
-    fn automatic_subnets_skip_reserved_ranges() {
+    fn automatic_families_have_no_subnet_until_first_start() {
         for mode in [VirtualNetworkMode::Shared, VirtualNetworkMode::HostOnly] {
             let dir = tempfile::tempdir().unwrap();
             let store = Store::open(dir.path()).unwrap();
             let networks = VirtualNetworkStore::lock(&store).unwrap();
-            for (name, subnet) in [
-                ("before-default", "192.168.64.0/19"),
-                ("before-default-2", "192.168.96.0/21"),
-                ("before-default-3", "192.168.104.0/24"),
-            ] {
-                networks
-                    .create(name, mode, Some(subnet.parse().unwrap()))
-                    .unwrap();
+            let network = networks.create("first", mode, Vec::new(), None).unwrap();
+            for part in [&network.ipv4, &network.ipv6] {
+                assert!(part.subnets.is_empty() && !part.chosen);
             }
-            assert_eq!(
-                networks.create("after-default", mode, None).unwrap().subnet,
-                "192.168.106.0/24".parse::<Ipv4Subnet>().unwrap()
-            );
-            for third in 107..128 {
-                networks
-                    .create(
-                        &format!("occupied-{third}"),
-                        mode,
-                        Some(format!("192.168.{third}.0/24").parse().unwrap()),
-                    )
-                    .unwrap();
-            }
-            assert_eq!(
-                networks
-                    .create("after-reserved", mode, None)
-                    .unwrap()
-                    .subnet,
-                "192.168.129.0/24".parse::<Ipv4Subnet>().unwrap()
-            );
+            networks
+                .create("chosen-a", mode, vec![subnet("192.168.120.0/24")], None)
+                .unwrap();
+            let other = networks
+                .create("chosen-b", mode, vec![subnet("192.168.120.0/25")], None)
+                .unwrap();
+            assert!(other.ipv4.chosen);
         }
     }
 
     #[test]
-    fn default_membership_creates_the_documented_implicit_network() {
+    fn a_subnet_for_one_family_leaves_the_other_automatic() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let networks = VirtualNetworkStore::lock(&store).unwrap();
+        let subnet_only = networks
+            .create(
+                "sub",
+                VirtualNetworkMode::HostOnly,
+                vec![subnet("192.168.120.0/24")],
+                None,
+            )
+            .unwrap();
+        assert_eq!(subnet_only.ipv4.subnets, vec![subnet("192.168.120.0/24")]);
+        assert!(subnet_only.ipv6.subnets.is_empty() && !subnet_only.ipv6.chosen);
+        let both = networks
+            .create("both", VirtualNetworkMode::Shared, Vec::new(), None)
+            .unwrap();
+        assert!(both.ipv4.subnets.is_empty() && !both.ipv4.chosen);
+        assert!(both.ipv6.subnets.is_empty() && !both.ipv6.chosen);
+        assert_eq!(
+            networks
+                .create(
+                    "dup",
+                    VirtualNetworkMode::Shared,
+                    vec![subnet("192.168.121.0/24"), subnet("192.168.122.0/24")],
+                    None,
+                )
+                .unwrap_err()
+                .kind(),
+            crate::ErrorKind::InvalidParameter
+        );
+        assert!(
+            networks
+                .create(
+                    "mixed",
+                    VirtualNetworkMode::Shared,
+                    vec![subnet("192.168.121.0/24"), subnet("fd42:1::/64")],
+                    None,
+                )
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn host_only_ipv6_is_link_local_only_until_the_helper_reports_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let networks = VirtualNetworkStore::lock(&store).unwrap();
+        let network = networks
+            .create("host", VirtualNetworkMode::HostOnly, Vec::new(), None)
+            .unwrap();
+        assert!(network.ipv6.subnets.is_empty() && !network.ipv6.chosen);
+        let chosen = networks
+            .create(
+                "host-chosen",
+                VirtualNetworkMode::HostOnly,
+                vec![subnet("fd42:2::/64")],
+                None,
+            )
+            .unwrap();
+        assert_eq!(chosen.ipv6.subnets, vec![subnet("fd42:2::/64")]);
+        assert!(chosen.ipv6.chosen);
+        let link_local = Subnet {
+            address: "fe80::".parse().unwrap(),
+            prefix_len: 64,
+        };
+        networks
+            .save_reported_subnets(&network.id, Vec::new(), vec![link_local])
+            .unwrap();
+        let saved = networks.resolve("host").unwrap();
+        assert_eq!(saved.ipv6.subnets, vec![link_local]);
+    }
+
+    #[test]
+    fn default_membership_creates_one_shared_default_stored_by_id() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
         let networks = VirtualNetworkStore::lock(&store).unwrap();
         let mut host = HostConfig::default();
         networks.assign(&mut host).unwrap();
+        let id = match &host.network {
+            NetworkSelection::Reference(id) => id.clone(),
+            other => panic!("expected a resolved network id, got {other:?}"),
+        };
+        let network = networks.resolve("default").unwrap();
+        assert_eq!(network.id, id);
+        assert_eq!(network.mode, VirtualNetworkMode::Shared);
+        assert!(network.ipv4.subnets.is_empty());
+        assert!(network.ipv6.subnets.is_empty());
+        assert!(networks.path(&id).unwrap().exists());
+        assert!(!networks.path("default").unwrap().exists());
+        networks.assign(&mut host).unwrap();
+        assert_eq!(host.network, NetworkSelection::Reference(id.clone()));
+        let mut explicit = HostConfig {
+            network: NetworkSelection::Reference("default".into()),
+            ..Default::default()
+        };
+        networks.assign(&mut explicit).unwrap();
+        assert_eq!(explicit.network, NetworkSelection::Reference(id));
+        assert_eq!(networks.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_name_none_is_reserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let networks = VirtualNetworkStore::lock(&store).unwrap();
+        let error = networks
+            .create("none", VirtualNetworkMode::Shared, Vec::new(), None)
+            .unwrap_err();
+        assert_eq!(error.kind(), crate::ErrorKind::InvalidParameter);
+        assert!(error.message().contains("none"), "{error}");
+        assert!(error.message().contains("reserved"), "{error}");
+        assert!(networks.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn missing_non_default_reference_fails_and_duplicate_names_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let networks = VirtualNetworkStore::lock(&store).unwrap();
+        let mut host = HostConfig {
+            network: NetworkSelection::Reference("missing".into()),
+            ..Default::default()
+        };
         assert_eq!(
-            host.virtual_network.as_deref(),
-            Some("shared-192.168.105.0-24")
+            networks.assign(&mut host).unwrap_err().kind(),
+            crate::ErrorKind::NotFound
         );
+        networks
+            .create("team", VirtualNetworkMode::Shared, Vec::new(), None)
+            .unwrap();
         assert_eq!(
-            networks.get("shared-192.168.105.0-24").unwrap().subnet,
-            "192.168.105.0/24".parse::<Ipv4Subnet>().unwrap()
+            networks
+                .create("team", VirtualNetworkMode::HostOnly, Vec::new(), None)
+                .unwrap_err()
+                .kind(),
+            crate::ErrorKind::Conflict
         );
+    }
+
+    #[test]
+    fn bridged_networks_take_their_interface_and_no_addresses() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let networks = VirtualNetworkStore::lock(&store).unwrap();
+        for (subnets, bridge) in [
+            (Vec::new(), None),
+            (Vec::new(), Some("".to_owned())),
+            (Vec::new(), Some("../en0".to_owned())),
+            (vec![subnet("192.168.109.0/24")], Some("en0".to_owned())),
+        ] {
+            let error = networks
+                .create("lan", VirtualNetworkMode::Bridged, subnets, bridge)
+                .unwrap_err();
+            assert_eq!(error.kind(), crate::ErrorKind::InvalidParameter);
+            assert!(
+                error.message().contains("interface") || error.message().contains("LAN"),
+                "{error}"
+            );
+        }
+        assert_eq!(
+            networks
+                .create(
+                    "lan",
+                    VirtualNetworkMode::Shared,
+                    Vec::new(),
+                    Some("en0".to_owned())
+                )
+                .unwrap_err()
+                .message(),
+            "bridge interface is only valid for bridged networking"
+        );
+        let network = networks
+            .create(
+                "lan",
+                VirtualNetworkMode::Bridged,
+                Vec::new(),
+                Some("en0".to_owned()),
+            )
+            .unwrap();
+        assert_eq!(network.ipv4.subnets, Vec::new());
+        assert_eq!(network.ipv6.subnets, Vec::new());
+        assert_eq!(network.bridge_interface.as_deref(), Some("en0"));
+        assert_eq!(networks.resolve("lan").unwrap(), network);
     }
 }

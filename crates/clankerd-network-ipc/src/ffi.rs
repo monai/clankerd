@@ -56,8 +56,7 @@ unsafe extern "C" {
     pub fn clankerd_xpc_dictionary_keys(dictionary: Raw) -> Raw;
     pub fn clankerd_xpc_serve(
         context: Raw,
-        request: extern "C" fn(Raw, Raw, u32, i32, u64, Raw) -> bool,
+        request: extern "C" fn(Raw, Raw, u64, Raw) -> bool,
         disconnected: extern "C" fn(u64, Raw),
-        shutdown: extern "C" fn(Raw),
     ) -> !;
 }

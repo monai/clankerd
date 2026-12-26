@@ -23,7 +23,7 @@ vmctl=build/artifact/darwin-arm64/vmctl
 ## Host Docker context
 
 ```sh
-docker context create dind --docker "host=tcp://$("$vmctl" machine inspect dind | jq -r '.[0].network.addresses[] | select(contains(":") | not)' | head -n 1):2375"
+docker context create dind --docker "host=tcp://$("$vmctl" machine inspect dind | jq -r '.[0].network_status.addresses[] | select(contains(":") | not)' | head -n 1):2375"
 docker context use dind
 docker ps
 ```

@@ -58,16 +58,14 @@ pub struct ConfigRecord {
 }
 #[derive(Serialize, JsonSchema)]
 pub struct HostRecord {
+    /// The virtual network's ID, or null when the machine has no network
+    /// (`--network none`). Its mode, family parts and bridge
+    /// interface are on the network record, not copied here.
     pub virtual_network: Option<String>,
-    pub network_attachment_mode: String,
-    pub bridge_interface: Option<String>,
-    pub subnet: SubnetRecord,
-    pub ipv6_prefix: Option<String>,
     pub cpus: Option<u32>,
     pub memory: Option<u64>,
     pub mounts: Vec<MountRecord>,
     pub socket_bindings: Vec<SocketRecord>,
-    pub restart_policy: String,
     pub pull_policy: String,
 }
 #[derive(Serialize, JsonSchema)]
@@ -93,12 +91,10 @@ pub struct SocketRecord {
 pub struct StateRecord {
     pub status: String,
     pub exit_code: i32,
-    pub oom_killed: bool,
     pub error: String,
     pub pid: Option<u32>,
     pub started_at: Option<EpochMillis>,
     pub finished_at: Option<EpochMillis>,
-    pub restart_count: u32,
 }
 #[derive(Serialize, JsonSchema)]
 #[serde(tag = "status", rename_all = "lowercase")]
@@ -115,7 +111,6 @@ pub struct NetworkStatusRecord {
     pub search: Vec<String>,
     pub ipv4: FamilyRecord,
     pub ipv6: FamilyRecord,
-    pub ready: bool,
     pub diagnostic: String,
 }
 #[derive(Serialize, JsonSchema)]
@@ -140,34 +135,12 @@ pub struct RouteRecord {
 pub struct FamilyRecord {
     pub local_available: bool,
     pub default_route: bool,
-    pub external: String,
-    pub probe: Option<ProbeRecord>,
-}
-#[derive(Serialize, JsonSchema)]
-pub struct ProbeRecord {
-    pub destination: String,
-    pub connected: bool,
-    /// Milliseconds since Unix epoch (UTC).
-    pub checked_at: EpochMillis,
-    pub diagnostic: String,
 }
 impl From<clankerd_proto::guest::FamilyConnectivity> for FamilyRecord {
     fn from(f: clankerd_proto::guest::FamilyConnectivity) -> Self {
         Self {
             local_available: f.local_available,
             default_route: f.default_route,
-            external: match f.external {
-                clankerd_proto::guest::ExternalConnectivity::Unavailable => "unavailable",
-                clankerd_proto::guest::ExternalConnectivity::Unverified => "unverified",
-                clankerd_proto::guest::ExternalConnectivity::Available => "available",
-            }
-            .into(),
-            probe: f.probe.map(|p| ProbeRecord {
-                destination: p.destination.to_string(),
-                connected: p.connected,
-                checked_at: p.checked_at_unix_seconds.saturating_mul(1000),
-                diagnostic: p.diagnostic,
-            }),
         }
     }
 }
@@ -177,12 +150,20 @@ pub struct SubnetRecord {
     pub prefix_len: u8,
 }
 #[derive(Serialize, JsonSchema)]
+pub struct FamilyPartRecord {
+    pub subnets: Vec<SubnetRecord>,
+}
+#[derive(Serialize, JsonSchema)]
 pub struct VirtualNetworkRecord {
     pub id: String,
     pub name: String,
     pub mode: String,
-    pub subnet: SubnetRecord,
-    pub ipv6_prefix: Option<String>,
+    /// Subnets are empty until the network first starts, except for a
+    /// subnet the developer chose.
+    pub ipv4: FamilyPartRecord,
+    pub ipv6: FamilyPartRecord,
+    /// The physical host interface for a bridged network; null otherwise.
+    pub bridge_interface: Option<String>,
     pub created: EpochMillis,
 }
 #[derive(Serialize, JsonSchema)]
@@ -269,14 +250,11 @@ impl From<MachineSummary> for MachineSummaryRecord {
                 stop_signal: c.stop_signal,
             },
             host_config: HostRecord {
-                virtual_network: h.virtual_network,
-                network_attachment_mode: h.network_attachment_mode.as_str().into(),
-                bridge_interface: h.bridge_interface,
-                subnet: SubnetRecord {
-                    address: h.subnet.address.to_string(),
-                    prefix_len: h.subnet.prefix_len,
+                virtual_network: match h.network {
+                    libclankerd::NetworkSelection::Reference(id) => Some(id),
+                    libclankerd::NetworkSelection::Default
+                    | libclankerd::NetworkSelection::None => None,
                 },
-                ipv6_prefix: h.ipv6_prefix.map(|p| p.to_string()),
                 cpus: h.cpus,
                 memory: h.memory,
                 mounts: h
@@ -308,18 +286,15 @@ impl From<MachineSummary> for MachineSummaryRecord {
                         guest_path: s.guest_path.display().to_string(),
                     })
                     .collect(),
-                restart_policy: h.restart_policy.to_string(),
                 pull_policy: h.pull_policy.to_string(),
             },
             state: StateRecord {
                 status: s.status.to_string(),
                 exit_code: s.exit_code,
-                oom_killed: s.oom_killed,
                 error: s.error,
                 pid: s.pid,
                 started_at: s.started_at.map(timestamp),
                 finished_at: s.finished_at.map(timestamp),
-                restart_count: s.restart_count,
             },
             network_status: i.network_status.map(|n| NetworkStatusRecord {
                 addresses: n.addresses.into_iter().map(|a| a.to_string()).collect(),
@@ -351,10 +326,21 @@ impl From<MachineSummary> for MachineSummaryRecord {
                 search: n.search,
                 ipv4: n.ipv4.into(),
                 ipv6: n.ipv6.into(),
-                ready: n.ready,
                 diagnostic: n.diagnostic,
             }),
         }
+    }
+}
+fn family_part_record(part: libclankerd::FamilyPart) -> FamilyPartRecord {
+    FamilyPartRecord {
+        subnets: part
+            .subnets
+            .into_iter()
+            .map(|subnet| SubnetRecord {
+                address: subnet.address.to_string(),
+                prefix_len: subnet.prefix_len,
+            })
+            .collect(),
     }
 }
 impl From<VirtualNetwork> for VirtualNetworkRecord {
@@ -363,11 +349,9 @@ impl From<VirtualNetwork> for VirtualNetworkRecord {
             id: n.id,
             name: n.name,
             mode: n.mode.as_str().into(),
-            subnet: SubnetRecord {
-                address: n.subnet.address.to_string(),
-                prefix_len: n.subnet.prefix_len,
-            },
-            ipv6_prefix: n.ipv6_prefix.map(|p| p.to_string()),
+            ipv4: family_part_record(n.ipv4),
+            ipv6: family_part_record(n.ipv6),
+            bridge_interface: n.bridge_interface,
             created: timestamp(n.created),
         }
     }
@@ -447,14 +431,27 @@ impl TableRecord for MachineSummaryRecord {
         ]
     }
 }
+fn family_cell(part: &FamilyPartRecord) -> String {
+    if part.subnets.is_empty() {
+        "automatic".to_owned()
+    } else {
+        part.subnets
+            .iter()
+            .map(|subnet| format!("{}/{}", subnet.address, subnet.prefix_len))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
 impl TableRecord for VirtualNetworkRecord {
-    const COLUMNS: &'static [&'static str] = &["NETWORK ID", "NETWORK NAME", "MODE", "SUBNET"];
+    const COLUMNS: &'static [&'static str] =
+        &["NETWORK ID", "NETWORK NAME", "MODE", "IPV4", "IPV6"];
     fn cells(&self) -> Vec<String> {
         vec![
             libclankerd::short_generated_id(&self.id).to_owned(),
             self.name.clone(),
             self.mode.clone(),
-            format!("{}/{}", self.subnet.address, self.subnet.prefix_len),
+            family_cell(&self.ipv4),
+            family_cell(&self.ipv6),
         ]
     }
 }
@@ -483,33 +480,5 @@ impl OciImageRecord {
             .map(String::as_str)
             .chain(self.references.is_empty().then_some("<none>"))
             .map(move |reference| vec![id.to_owned(), reference.to_owned(), size.clone()])
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::FamilyRecord;
-    use clankerd_proto::guest::{FamilyConnectivity, NetworkProbeObservation};
-    use serde_json::{Value, to_value};
-
-    #[test]
-    fn probe_json_uses_utc_milliseconds_and_preserves_absent_observations() {
-        let observed = FamilyConnectivity {
-            probe: Some(NetworkProbeObservation {
-                destination: ([127, 0, 0, 1], 443).into(),
-                connected: true,
-                checked_at_unix_seconds: 1_700_000_000,
-                diagnostic: String::new(),
-            }),
-            ..FamilyConnectivity::default()
-        };
-        let observed = to_value(FamilyRecord::from(observed)).unwrap();
-        assert_eq!(
-            observed["probe"]["checked_at"], 1_700_000_000_000u64,
-            "{observed}"
-        );
-
-        let absent = to_value(FamilyRecord::from(FamilyConnectivity::default())).unwrap();
-        assert_eq!(absent.get("probe"), Some(&Value::Null), "{absent}");
     }
 }

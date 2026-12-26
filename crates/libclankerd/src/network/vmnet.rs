@@ -1,8 +1,8 @@
 use super::NetworkAttachmentSpec;
-use crate::{Error, NetworkAttachmentMode, Result};
-use clankerd_network_ipc::{Connection, NetworkInterfaceSettings, Request, Response};
+use crate::{Error, Result};
+use clankerd_network_ipc::{Connection, Request, Response, Subnet, SubnetSpec};
 use clankerd_proto::spawn::NetworkDeviceSpec;
-use std::{fs, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 pub trait NetworkHelperTransport: Send + Sync {
     fn request(&self, request: &Request) -> std::io::Result<Response>;
@@ -36,12 +36,6 @@ impl NetworkAttachmentManager {
             .map_err(|e| Error::unavailable(e.to_string()))
     }
 }
-#[derive(serde::Serialize, serde::Deserialize)]
-struct NetworkAttachmentLease {
-    machine_dir: String,
-    generation: String,
-}
-const LEASE_FILE: &str = "network-attachment-lease.json";
 pub struct NetworkInterfaceHandle {
     pub packet: std::os::fd::OwnedFd,
     pub connection: Connection,
@@ -49,44 +43,20 @@ pub struct NetworkInterfaceHandle {
 impl NetworkInterfaceHandle {
     pub fn open(device: &NetworkDeviceSpec) -> std::io::Result<Self> {
         let connection = Connection::connect()?;
-        let reply = connection.request(&Request::Create {
-            key: device.key.clone(),
-            settings: device.settings.clone(),
+        let reply = connection.request(&Request::Attach {
+            network_id: device.network_id.clone(),
+            mode: device.mode,
+            bridge_interface: device.bridge_interface.clone(),
+            machine_id: device.machine_id.clone(),
+            ipv4: device.ipv4,
+            ipv6: device.ipv6,
         })?;
-        if !reply.response.connected
-            || reply
-                .response
-                .ipv6_prefix
-                .as_deref()
-                .map(str::parse::<std::net::Ipv6Addr>)
-                .transpose()
-                .map_err(std::io::Error::other)?
-                != device
-                    .settings
-                    .ipv6_prefix
-                    .as_deref()
-                    .map(str::parse::<std::net::Ipv6Addr>)
-                    .transpose()
-                    .map_err(std::io::Error::other)?
-        {
+        if !reply.response.connected {
             return Err(std::io::Error::other(
-                "daemon did not acknowledge the requested network prefix",
+                "daemon did not acknowledge the requested network attachment",
             ));
         }
-        let generation = reply
-            .response
-            .generation
-            .filter(|g| !g.is_empty())
-            .ok_or_else(|| std::io::Error::other("daemon returned no interface generation"))?;
-        let temporary = Path::new(&device.key).join("network-attachment-lease.tmp");
-        fs::write(
-            &temporary,
-            serde_json::to_vec(&NetworkAttachmentLease {
-                machine_dir: device.key.clone(),
-                generation,
-            })?,
-        )?;
-        fs::rename(temporary, Path::new(&device.key).join(LEASE_FILE))?;
+        save_reported_subnets(&device.state_dir, &device.network_id, &reply.response)?;
         Ok(Self {
             packet: reply
                 .packet
@@ -95,107 +65,81 @@ impl NetworkInterfaceHandle {
         })
     }
 }
-fn read_lease(dir: &Path) -> Option<NetworkAttachmentLease> {
-    serde_json::from_slice(&fs::read(dir.join(LEASE_FILE)).ok()?).ok()
+
+/// Persist the subnets a helper attach reported, under the network
+/// lock. IPv6 includes its link-local subnet when the helper reports
+/// it; the link-local subnet is never sent back in an attach request.
+pub fn save_reported_subnets(
+    state_dir: &Path,
+    network_id: &str,
+    response: &Response,
+) -> std::io::Result<()> {
+    let ipv4: Vec<Subnet> = response
+        .ipv4
+        .iter()
+        .copied()
+        .filter(|subnet| subnet.is_ipv4())
+        .collect();
+    let ipv6: Vec<Subnet> = response
+        .ipv6
+        .iter()
+        .copied()
+        .filter(|subnet| subnet.is_ipv6())
+        .collect();
+    if ipv4.is_empty() && ipv6.is_empty() {
+        return Ok(());
+    }
+    let store = crate::store::Store::open(state_dir).map_err(std::io::Error::other)?;
+    let networks =
+        crate::networks::VirtualNetworkStore::lock(&store).map_err(std::io::Error::other)?;
+    networks
+        .save_reported_subnets(network_id, ipv4, ipv6)
+        .map_err(std::io::Error::other)
 }
+
+/// The attach spec for one family part, or `None` when it has no
+/// subnet known yet (a missing subnet means automatic).
+fn family_spec(part: &crate::FamilyPart) -> Option<SubnetSpec> {
+    let subnet = part.routable_subnet()?;
+    Some(SubnetSpec {
+        subnet,
+        chosen: part.chosen,
+    })
+}
+
 impl NetworkAttachmentManager {
     pub(crate) fn prepare_device(&self, spec: &NetworkAttachmentSpec) -> Result<NetworkDeviceSpec> {
-        crate::config::validate_bridge_config(&spec.host_config)?;
-        super::validate_host_config(&spec.host_config)?;
-        let host = &spec.host_config;
-        if host.network_attachment_mode == NetworkAttachmentMode::Shared
-            && host.ipv6_prefix.is_none()
-        {
-            return Err(Error::invalid_parameter(
-                "shared attachment requires its virtual network's persisted IPv6 prefix",
-            ));
-        }
-        if host.network_attachment_mode == NetworkAttachmentMode::Bridged {
-            let interface = host.bridge_interface.as_deref().unwrap();
+        let network = spec
+            .network
+            .as_ref()
+            .expect("attached machine has a network");
+        if let Some(interface) = &network.bridge_interface {
             let supported = self.request(&Request::List {})?.interfaces;
             super::bridge::validate_interface(interface, &supported)?;
         }
-        self.stop(spec)?;
-        let key = spec.machine_dir.to_string_lossy().into_owned();
-        let settings = interface_settings(spec)?;
         Ok(NetworkDeviceSpec {
-            key,
-            settings,
+            network_id: network.id.clone(),
+            mode: network.mode.network_attachment_mode(),
+            bridge_interface: network.bridge_interface.clone(),
+            machine_id: spec.machine_id.clone(),
+            ipv4: family_spec(&network.ipv4),
+            ipv6: family_spec(&network.ipv6),
+            state_dir: spec.state_dir.clone(),
             mac: machine_mac(&spec.machine_id),
         })
     }
 
-    pub(crate) fn stop(&self, spec: &NetworkAttachmentSpec) -> Result<()> {
-        if let Some(lease) = read_lease(&spec.machine_dir) {
-            self.request(&Request::Stop {
-                key: lease.machine_dir,
-                generation: lease.generation,
-            })?;
-            match fs::remove_file(spec.machine_dir.join(LEASE_FILE)) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn connected(&self, spec: &NetworkAttachmentSpec) -> bool {
-        read_lease(&spec.machine_dir).is_some_and(|lease| {
-            self.request(&Request::Status {
-                key: lease.machine_dir,
-                generation: lease.generation,
-            })
-            .is_ok_and(|response| response.connected)
+    pub(crate) fn connected(&self, machine_id: &str) -> bool {
+        self.request(&Request::Status {
+            machine_id: machine_id.to_owned(),
         })
+        .is_ok_and(|response| response.connected)
     }
-}
-fn interface_settings(spec: &NetworkAttachmentSpec) -> Result<NetworkInterfaceSettings> {
-    let host = &spec.host_config;
-    let bridged = host.network_attachment_mode == NetworkAttachmentMode::Bridged;
-    let (start, end, mask) = host.subnet.addresses()?;
-    Ok(NetworkInterfaceSettings {
-        interface_id: interface_identity(&format!(
-            "{}:{}",
-            unsafe { libc::getuid() },
-            spec.machine_id
-        )),
-        network_attachment_mode: host.network_attachment_mode,
-        start_address: (!bridged).then(|| start.to_string()),
-        end_address: (!bridged).then(|| end.to_string()),
-        subnet_mask: (!bridged).then(|| mask.to_string()),
-        ipv6_prefix: host.ipv6_prefix.map(|p| p.to_string()),
-        bridge_interface: host.bridge_interface.clone(),
-        subnet: format!("{}/{}", host.subnet.address, host.subnet.prefix_len),
-    })
-}
-fn identity_bytes(id: &str) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(id.as_bytes()).into()
 }
 fn machine_mac(id: &str) -> [u8; 6] {
-    let hash = identity_bytes(id);
-    [0x02, hash[1], hash[2], hash[3], hash[4], hash[5]]
-}
-fn interface_identity(id: &str) -> String {
-    let h = identity_bytes(id);
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-4{:01x}{:02x}-8{:01x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        h[0],
-        h[1],
-        h[2],
-        h[3],
-        h[4],
-        h[5],
-        h[6] & 15,
-        h[7],
-        h[8] & 15,
-        h[9],
-        h[10],
-        h[11],
-        h[12],
-        h[13],
-        h[14],
-        h[15]
-    )
+    let mut mac = [0x02, 0, 0, 0, 0, 0];
+    for (i, byte) in mac[1..].iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&id[2 * i..2 * i + 2], 16).unwrap();
+    }
+    mac
 }

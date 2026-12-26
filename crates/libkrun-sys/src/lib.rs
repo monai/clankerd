@@ -306,6 +306,11 @@ pub fn boot(config: BootConfig) -> Result<std::convert::Infallible, Error> {
             )?;
             let _ = n.socket.into_raw_fd();
         }
+        check(
+            "krun_disable_implicit_vsock",
+            ffi::krun_disable_implicit_vsock(ctx),
+        )?;
+        check("krun_add_vsock", ffi::krun_add_vsock(ctx, 0))?;
         for p in &config.vsock_ports {
             let sock = path(&p.host_socket, "vsock socket path")?;
             check(

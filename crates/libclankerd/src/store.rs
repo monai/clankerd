@@ -11,7 +11,8 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{HostConfig, HostConfiguration, MachineConfig};
+use crate::PullPolicy;
+use crate::config::{HostConfig, MachineConfig, NetworkSelection};
 use crate::error::{Error, Result};
 use crate::image_config::ImageConfig;
 use crate::mount::StoredMount;
@@ -33,15 +34,62 @@ pub struct MachineRecord {
     pub image_config: Option<ImageConfig>,
 }
 
-pub(crate) type StoredHostConfig = HostConfiguration<Vec<StoredMount>>;
+/// The saved form of [`HostConfig`]. It holds only the resolved network's
+/// ID; the network's subnet and IPv6 prefix are read from the network
+/// record itself. `Default` in a public config is resolved to a reference
+/// by `VirtualNetworkStore::assign` before storage, so it never appears here.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct StoredHostConfig {
+    /// The machine's one network field: a virtual network's ID, or null
+    /// when it has no network.
+    pub(crate) network_id: Option<String>,
+    pub(crate) cpus: Option<u32>,
+    pub(crate) memory: Option<u64>,
+    pub(crate) mounts: Vec<StoredMount>,
+    pub(crate) socket_bindings: Vec<clankerd_proto::tunnel::SocketBinding>,
+    pub(crate) pull_policy: PullPolicy,
+}
 
 impl StoredHostConfig {
     pub(crate) fn replace(&mut self, config: HostConfig) {
-        *self = config.map_mounts(|mounts| StoredMount::reconcile(mounts, &self.mounts));
+        let HostConfig {
+            network,
+            cpus,
+            memory,
+            mounts,
+            socket_bindings,
+            pull_policy,
+        } = config;
+        *self = Self {
+            network_id: match network {
+                NetworkSelection::Reference(id) => Some(id),
+                NetworkSelection::Default | NetworkSelection::None => None,
+            },
+            cpus,
+            memory,
+            mounts: StoredMount::reconcile(mounts, &self.mounts),
+            socket_bindings,
+            pull_policy,
+        };
     }
 
     pub(crate) fn into_public(self) -> HostConfig {
-        self.map_mounts(|mounts| mounts.into_iter().map(StoredMount::into_public).collect())
+        HostConfig {
+            network: match self.network_id {
+                Some(id) => NetworkSelection::Reference(id),
+                None => NetworkSelection::None,
+            },
+            cpus: self.cpus,
+            memory: self.memory,
+            mounts: self
+                .mounts
+                .into_iter()
+                .map(StoredMount::into_public)
+                .collect(),
+            socket_bindings: self.socket_bindings,
+            pull_policy: self.pull_policy,
+        }
     }
 }
 
@@ -103,7 +151,10 @@ impl Store {
     }
 
     pub(crate) fn networks_dir(&self) -> PathBuf {
-        self.machines.parent().unwrap().join("networks")
+        self.state_dir().join("networks")
+    }
+    pub(crate) fn state_dir(&self) -> PathBuf {
+        self.machines.parent().unwrap().to_path_buf()
     }
 
     /// `<state>/volumes`, holding one directory per named volume.
@@ -197,11 +248,12 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path, id: &str) -> Result<T> {
     match fs::read(path) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| Error::system(format!("{}: data conversion failed: {e}", path.display()))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             Err(Error::not_found(format!("no such machine: {id}")))
         }
-        Err(e) => Err(e.into()),
+        Err(e) => Err(Error::system(format!("{}: {e}", path.display()))),
     }
 }
 

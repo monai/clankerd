@@ -361,3 +361,42 @@ fn read_only_access_is_rejected_for_named_volume_attachments() {
         assert!(common::text(&out.stderr).contains("read-only"));
     }
 }
+
+#[test]
+fn unreadable_machine_record_fails_listing_and_volume_removal_and_keeps_volume() {
+    let cli = Cli::new();
+    cli.ok(&["volume", "create", "--size", "1M", "data"]);
+    cli.ok(&[
+        "create",
+        "--name",
+        "damaged",
+        "-v",
+        "data:/storage",
+        "img",
+        "true",
+    ]);
+    let info: serde_json::Value = serde_json::from_str(&cli.ok(&["inspect", "damaged"])).unwrap();
+    let record = cli
+        .root()
+        .join("state/machines")
+        .join(info[0]["id"].as_str().unwrap())
+        .join("config.json");
+    std::fs::write(&record, "not json").unwrap();
+
+    for args in [&["machine", "ls"][..], &["machine", "ls", "--all"][..]] {
+        let out = cli.run(args);
+        assert!(!out.status.success(), "{args:?} unexpectedly succeeded");
+        let stderr = common::text(&out.stderr);
+        assert!(stderr.contains("config.json"), "{args:?}: {stderr}");
+    }
+
+    let out = cli.run(&["volume", "rm", "data"]);
+    assert!(!out.status.success());
+    assert!(
+        common::text(&out.stderr).contains("config.json"),
+        "{}",
+        common::text(&out.stderr)
+    );
+    assert!(cli.volume_file("data").exists());
+    assert!(cli.run(&["volume", "inspect", "data"]).status.success());
+}

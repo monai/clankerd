@@ -1,5 +1,6 @@
 //! The `io.clankerd.Guest` varlink interface served by clankerd-guestd.
 
+pub use clankerd_network_ipc::NetworkAttachmentMode;
 use serde::{Deserialize, Serialize};
 
 pub const INTERFACE: &str = "io.clankerd.Guest";
@@ -95,6 +96,10 @@ pub struct Workload {
     /// Volume and bind mounts guestd sets up after pivoting into the root disk.
     #[serde(default)]
     pub mounts: Vec<GuestMount>,
+    /// The machine's hostname; guestd sets it on boot whether or not the
+    /// machine has a network.
+    #[serde(default)]
+    pub hostname: String,
     /// Present when the machine has a virtio NIC: what guestd configures on it.
     #[serde(default)]
     pub network: Option<NetworkConfig>,
@@ -145,16 +150,13 @@ pub enum GuestMount {
     },
 }
 
-/// Guest network setup done before the workload starts (DHCP, resolv.conf,
-/// hostname and forwarding sysctls).
+/// Guest network setup done before the workload starts (DHCP, resolv.conf
+/// and forwarding sysctls). The mode comes from the machine's host
+/// configuration; boot succeeds once the interface is up and addresses
+/// may arrive later.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetworkConfig {
-    /// The interface to run DHCP on (`eth0`).
-    pub interface: String,
-    pub hostname: String,
-    /// Optional numeric destinations for independent family observations.
-    #[serde(default)]
-    pub probe_endpoints: Option<NetworkProbeEndpoints>,
+    pub mode: NetworkAttachmentMode,
 }
 
 pub const METHOD_NETWORK_STATUS: &str = "io.clankerd.Guest.NetworkStatus";
@@ -169,7 +171,6 @@ pub struct NetworkStatus {
     pub search: Vec<String>,
     pub ipv4: FamilyConnectivity,
     pub ipv6: FamilyConnectivity,
-    pub ready: bool,
     pub diagnostic: String,
 }
 
@@ -196,44 +197,9 @@ pub struct NetworkRoute {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FamilyConnectivity {
-    /// Configured address, carrier, and received packet/configuration evidence.
+    /// The interface is up and the family has a usable address.
     pub local_available: bool,
     pub default_route: bool,
-    /// A route is configuration, not proof of an Internet destination being reachable.
-    pub external: ExternalConnectivity,
-    pub probe: Option<NetworkProbeObservation>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExternalConnectivity {
-    #[default]
-    Unavailable,
-    Unverified,
-    Available,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NetworkProbeEndpoints {
-    pub ipv4: std::net::SocketAddr,
-    pub ipv6: std::net::SocketAddr,
-}
-impl Default for NetworkProbeEndpoints {
-    fn default() -> Self {
-        Self {
-            ipv4: "1.1.1.1:443".parse().unwrap(),
-            ipv6: "[2606:4700:4700::1111]:443".parse().unwrap(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NetworkProbeObservation {
-    pub destination: std::net::SocketAddr,
-    pub connected: bool,
-    pub checked_at_unix_seconds: u64,
-    /// Reports only the chosen endpoint; failure is not a blanket Internet claim.
-    pub diagnostic: String,
 }
 
 /// A point in time as seconds and nanoseconds since the Unix epoch.

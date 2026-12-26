@@ -4,13 +4,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
-#include <uuid/uuid.h>
 #include <xpc/xpc.h>
 #ifdef CLANKERD_CROSS
 #include "vmnet-abi.h"
 #else
 #include <vmnet/vmnet.h>
 #endif
+
+#define CLANKERD_VMNET_TIMEOUT_NS (15ull * NSEC_PER_SEC)
+#define CLANKERD_VMNET_STOP_OK 0
+#define CLANKERD_VMNET_STOP_TIMEOUT 1
+#define CLANKERD_VMNET_STOP_ERROR 2
+
+typedef void (*clankerd_vmnet_stop_callback)(void* context, int success);
 
 typedef struct {
   interface_ref interface;
@@ -21,7 +27,8 @@ typedef struct {
 static void set_string(xpc_object_t desc, const char* key, const char* value) {
   if (value) xpc_dictionary_set_string(desc, key, value);
 }
-void clankerd_vmnet_stop(clankerd_interface* handle) {
+int clankerd_vmnet_stop(clankerd_interface* handle, void* callback_context,
+                        clankerd_vmnet_stop_callback callback) {
   vmnet_interface_set_event_callback(handle->interface, VMNET_INTERFACE_PACKETS_AVAILABLE, NULL, NULL);
   dispatch_sync(handle->queue, ^{
                 });
@@ -33,35 +40,53 @@ void clankerd_vmnet_stop(clankerd_interface* handle) {
   });
   if (result != VMNET_SUCCESS) {
     fprintf(stderr, "clankerd-network: vmnet_stop_interface status=%u\n", result);
-    abort();
+    return CLANKERD_VMNET_STOP_ERROR;
   }
-  if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC))) {
-    fprintf(stderr, "clankerd-network: vmnet_stop_interface timed out\n");
-    abort();
+  if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, CLANKERD_VMNET_TIMEOUT_NS)) == 0) {
+    dispatch_release(done);
+    if (status != VMNET_SUCCESS) {
+      fprintf(stderr, "clankerd-network: vmnet_stop_interface completion status=%u\n", status);
+      dispatch_release(handle->queue);
+      free(handle);
+      return CLANKERD_VMNET_STOP_ERROR;
+    }
+    dispatch_release(handle->queue);
+    free(handle);
+    return CLANKERD_VMNET_STOP_OK;
   }
-  if (status != VMNET_SUCCESS) {
-    fprintf(stderr, "clankerd-network: vmnet_stop_interface completion status=%u\n", status);
-    abort();
-  }
-  dispatch_release(done);
-  dispatch_release(handle->queue);
-  free(handle);
+  fprintf(stderr, "clankerd-network: vmnet_stop_interface timed out after 15 seconds\n");
+  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+    dispatch_release(done);
+    vmnet_return_t final_status = status;
+    if (final_status != VMNET_SUCCESS)
+      fprintf(stderr, "clankerd-network: vmnet_stop_interface late completion status=%u\n", final_status);
+    dispatch_release(handle->queue);
+    free(handle);
+    callback(callback_context, final_status == VMNET_SUCCESS);
+  });
+  return CLANKERD_VMNET_STOP_TIMEOUT;
+}
+static void discard(clankerd_interface* handle, void* callback_context, clankerd_vmnet_stop_callback callback,
+                    int* timed_out) {
+  int stopped = clankerd_vmnet_stop(handle, callback_context, callback);
+  if (stopped == CLANKERD_VMNET_STOP_TIMEOUT) *timed_out = 1;
+  if (stopped == CLANKERD_VMNET_STOP_ERROR)
+    fprintf(stderr, "clankerd-network: cannot remove failed vmnet interface\n");
 }
 const uint64_t CLANKERD_VMNET_SHARED_MODE = VMNET_SHARED_MODE;
 const uint64_t CLANKERD_VMNET_HOST_MODE = VMNET_HOST_MODE;
 const uint64_t CLANKERD_VMNET_BRIDGED_MODE = VMNET_BRIDGED_MODE;
 
-clankerd_interface* clankerd_vmnet_create(const char* identity, uint64_t operation, const char* start, const char* end,
+clankerd_interface* clankerd_vmnet_create(uint64_t operation, const char* start, const char* end,
                                           const char* mask, const char* prefix, const char* shared,
-                                          char** actual_prefix) {
-  uuid_t id;
-  if (uuid_parse(identity, id)) return NULL;
+                                          char** actual_prefix, void* callback_context,
+                                          clankerd_vmnet_stop_callback callback, int* timed_out) {
   clankerd_interface* handle = calloc(1, sizeof(*handle));
   if (!handle) return NULL;
   handle->queue = dispatch_queue_create("io.clankerd.vmnet", NULL);
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
   xpc_object_t desc = xpc_dictionary_create(NULL, NULL, 0);
-  xpc_dictionary_set_uuid(desc, vmnet_interface_id_key, id);
   xpc_dictionary_set_uint64(desc, vmnet_operation_mode_key, operation);
   set_string(desc, vmnet_start_address_key, start);
   set_string(desc, vmnet_end_address_key, end);
@@ -76,16 +101,29 @@ clankerd_interface* clankerd_vmnet_create(const char* identity, uint64_t operati
     dispatch_semaphore_signal(done);
   });
   xpc_release(desc);
-  if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC))) _Exit(1);
+  if (!handle->interface) {
+    fprintf(stderr, "clankerd-network: vmnet_start_interface returned no interface\n");
+    return NULL;
+  }
+  if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, CLANKERD_VMNET_TIMEOUT_NS)) != 0) {
+    *timed_out = 1;
+    fprintf(stderr, "clankerd-network: vmnet_start_interface timed out after 15 seconds\n");
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+      dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+      dispatch_release(done);
+      if (metadata) xpc_release(metadata);
+      int started = status == VMNET_SUCCESS;
+      int stopped = clankerd_vmnet_stop(handle, callback_context, callback);
+      if (stopped != CLANKERD_VMNET_STOP_TIMEOUT)
+        callback(callback_context, !started || stopped == CLANKERD_VMNET_STOP_OK);
+    });
+    return NULL;
+  }
   dispatch_release(done);
-  if (!handle->interface || status != VMNET_SUCCESS || !metadata) {
+  if (status != VMNET_SUCCESS || !metadata) {
+    fprintf(stderr, "clankerd-network: vmnet_start_interface status=%u\n", status);
     if (metadata) xpc_release(metadata);
-    if (handle->interface)
-      clankerd_vmnet_stop(handle);
-    else {
-      dispatch_release(handle->queue);
-      free(handle);
-    }
+    discard(handle, callback_context, callback, timed_out);
     return NULL;
   }
   uint64_t mtu = xpc_dictionary_get_uint64(metadata, vmnet_mtu_key);
@@ -96,7 +134,7 @@ clankerd_interface* clankerd_vmnet_create(const char* identity, uint64_t operati
   if (mtu < 576 || mtu > 65535 || handle->max_packet < mtu + 14 || handle->max_packet > 65536) {
     free(*actual_prefix);
     *actual_prefix = NULL;
-    clankerd_vmnet_stop(handle);
+    discard(handle, callback_context, callback, timed_out);
     return NULL;
   }
   return handle;
@@ -106,7 +144,7 @@ int clankerd_vmnet_watch(clankerd_interface* handle, int fd) {
                                             ^(interface_event_t event, xpc_object_t metadata) {
                                               unsigned char signal = 0;
                                               if (send(fd, &signal, 1, 0) < 0 && errno != EAGAIN && errno != ENOBUFS)
-                                                abort();
+                                                fprintf(stderr, "clankerd-network: cannot wake packet worker errno=%d\n", errno);
                                             }) == VMNET_SUCCESS
              ? 0
              : -1;

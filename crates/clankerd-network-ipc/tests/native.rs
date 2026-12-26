@@ -1,24 +1,26 @@
 #![cfg(target_os = "macos")]
-use clankerd_network_ipc::{Connection, NetworkAttachmentMode, NetworkInterfaceSettings, Request};
+use clankerd_network_ipc::{Connection, NetworkAttachmentMode, Request, Subnet, SubnetSpec};
 use std::{
+    net::IpAddr,
     os::unix::net::UnixDatagram,
     time::{Duration, Instant},
 };
 
-fn create(owner: &Connection, key: &str, identity: &str) -> clankerd_network_ipc::Reply {
+fn attach(owner: &Connection, network_id: &str, machine_id: &str) -> clankerd_network_ipc::Reply {
     owner
-        .request(&Request::Create {
-            key: key.into(),
-            settings: NetworkInterfaceSettings {
-                interface_id: identity.into(),
-                network_attachment_mode: NetworkAttachmentMode::HostOnly,
-                start_address: Some("192.168.231.1".into()),
-                end_address: Some("192.168.231.254".into()),
-                subnet_mask: Some("255.255.255.0".into()),
-                ipv6_prefix: None,
-                bridge_interface: None,
-                subnet: "192.168.231.0/24".into(),
-            },
+        .request(&Request::Attach {
+            network_id: network_id.into(),
+            mode: NetworkAttachmentMode::HostOnly,
+            bridge_interface: None,
+            machine_id: machine_id.into(),
+            ipv4: Some(SubnetSpec {
+                subnet: Subnet {
+                    address: IpAddr::V4("192.168.231.0".parse().unwrap()),
+                    prefix_len: 24,
+                },
+                chosen: true,
+            }),
+            ipv6: None,
         })
         .unwrap()
 }
@@ -64,12 +66,11 @@ fn assert_gateway_arp(socket: &UnixDatagram) {
     }
 }
 
-fn connected(key: &str, generation: &str) -> bool {
+fn connected(machine_id: &str) -> bool {
     Connection::connect()
         .unwrap()
         .request(&Request::Status {
-            key: key.into(),
-            generation: generation.into(),
+            machine_id: machine_id.into(),
         })
         .unwrap()
         .response
@@ -78,58 +79,48 @@ fn connected(key: &str, generation: &str) -> bool {
 #[test]
 #[ignore = "requires the installed macOS network LaunchDaemon"]
 fn two_interfaces_share_daemon_and_disconnect_releases_only_its_interface() {
-    let key_a = format!("/tmp/clankerd-ipc-test-{}-a", std::process::id());
-    let key_b = format!("/tmp/clankerd-ipc-test-{}-b", std::process::id());
+    let network_id = format!("clankerd-ipc-test-{}", std::process::id());
+    let machine_a = format!("{network_id}-a");
+    let machine_b = format!("{network_id}-b");
     let owner_a = Connection::connect().unwrap();
     let owner_b = Connection::connect().unwrap();
-    let reply_a = create(&owner_a, &key_a, "c1a00000-0000-4000-8000-000000000001");
-    let reply_b = create(&owner_b, &key_b, "c1a00000-0000-4000-8000-000000000002");
-    let a = reply_a.response.generation.clone().unwrap();
-    let b = reply_b.response.generation.clone().unwrap();
+    let reply_a = attach(&owner_a, &network_id, &machine_a);
+    let reply_b = attach(&owner_b, &network_id, &machine_b);
+    assert_eq!(
+        reply_a.response.ipv4,
+        vec![Subnet {
+            address: IpAddr::V4("192.168.231.0".parse().unwrap()),
+            prefix_len: 24,
+        }]
+    );
+    assert!(reply_a.response.connected && reply_b.response.connected);
+    assert!(reply_b.packet.is_some());
     let packet_a = UnixDatagram::from(reply_a.packet.unwrap());
     assert_gateway_arp(&packet_a);
-    assert!(reply_b.packet.is_some());
-    assert!(!connected(&key_b, "old-generation"));
+    assert!(!connected("no-such-machine"));
     drop(owner_a);
     let deadline = Instant::now() + Duration::from_secs(10);
-    while connected(&key_a, &a) {
+    while connected(&machine_a) {
         assert!(
             Instant::now() < deadline,
             "disconnected owner retained interface"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    assert!(connected(&machine_b));
     let replacement_owner = Connection::connect().unwrap();
-    let replacement = create(
-        &replacement_owner,
-        &key_a,
-        "c1a00000-0000-4000-8000-000000000001",
-    );
-    let replacement_generation = replacement.response.generation.as_ref().unwrap();
-    assert_ne!(replacement_generation, &a);
-    replacement_owner
-        .request(&Request::Stop {
-            key: key_a.clone(),
-            generation: a.clone(),
-        })
-        .unwrap();
-    assert!(connected(&key_a, replacement_generation));
+    let replacement = attach(&replacement_owner, &network_id, &machine_a);
+    assert!(connected(&machine_a));
+    assert!(connected(&machine_b));
     assert_gateway_arp(&UnixDatagram::from(replacement.packet.unwrap()));
     drop(replacement_owner);
-    assert!(connected(&key_b, &b));
-    Connection::connect()
-        .unwrap()
-        .request(&Request::Stop {
-            key: key_b.clone(),
-            generation: "old-generation".into(),
-        })
-        .unwrap();
-    assert!(connected(&key_b, &b));
-    owner_b
-        .request(&Request::Stop {
-            key: key_b.clone(),
-            generation: b.clone(),
-        })
-        .unwrap();
-    assert!(!connected(&key_b, &b));
+    drop(owner_b);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while connected(&machine_a) || connected(&machine_b) {
+        assert!(
+            Instant::now() < deadline,
+            "disconnected owners retained interfaces"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

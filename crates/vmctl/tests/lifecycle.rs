@@ -219,22 +219,11 @@ fn entrypoint_env_user_and_workdir_flags_shape_the_workload() {
 }
 
 #[test]
-fn command_failure_leaves_the_machine_running_without_policy_restarts() {
+fn command_failure_leaves_the_machine_running_until_stopped() {
     let cli = Cli::new();
     let log = cli.root().join("log");
     let script = format!("echo run >> {}; exit 5", log.display());
-    let out = cli.run(&[
-        "run",
-        "-d",
-        "--restart",
-        "on-failure:2",
-        "--name",
-        "flaky",
-        "img",
-        "sh",
-        "-c",
-        &script,
-    ]);
+    let out = cli.run(&["run", "-d", "--name", "flaky", "img", "sh", "-c", &script]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     wait_for("workload exit", || {
         let inspect = cli.run(&["inspect", "flaky"]);
@@ -244,22 +233,13 @@ fn command_failure_leaves_the_machine_running_without_policy_restarts() {
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
     let inspect = cli.run(&["inspect", "flaky"]);
     let v: serde_json::Value = serde_json::from_slice(&inspect.stdout).unwrap();
-    assert_eq!(v[0]["state"]["restart_count"], 0);
     assert_eq!(v[0]["state"]["status"], "running");
     assert!(cli.run(&["stop", "flaky"]).status.success());
-    assert_eq!(v[0]["host_config"]["restart_policy"], "on-failure:2");
 }
 
 #[test]
-fn invalid_restart_and_pull_policies_are_usage_errors() {
+fn invalid_pull_policy_is_a_usage_error() {
     let cli = Cli::new();
-    let out = cli.run(&["create", "--restart", "sometimes", "img", "true"]);
-    assert_eq!(out.status.code(), Some(2));
-    assert!(
-        text(&out.stderr).contains("invalid restart policy"),
-        "{}",
-        text(&out.stderr)
-    );
     let out = cli.run(&["create", "--pull", "sometimes", "img", "true"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(

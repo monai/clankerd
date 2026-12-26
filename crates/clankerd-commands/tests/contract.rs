@@ -62,6 +62,43 @@ fn rejects_arguments_outside_the_shared_contract() {
 }
 
 #[test]
+fn none_is_accepted_for_create_run_and_update_and_omission_is_distinct() {
+    use clankerd_commands::{CreateArgs, HostArgs, RunArgs, UpdateArgs};
+    let host_of = |command: Command| -> HostArgs {
+        match command {
+            Command::Machine(machine) => match *machine {
+                MachineCommand::Create(CreateArgs { host, .. }) => host,
+                MachineCommand::Run(RunArgs { create, .. }) => create.host,
+                MachineCommand::Update(UpdateArgs { host, .. }) => host,
+                _ => panic!("expected create, run or update"),
+            },
+            _ => panic!("expected a machine command"),
+        }
+    };
+    for (action, arguments) in [
+        ("create", json!({"image": "example", "network": "none"})),
+        ("run", json!({"image": "example", "network": "none"})),
+        ("update", json!({"machines": ["sample"], "network": "none"})),
+    ] {
+        assert_eq!(
+            host_of(parse_machine(action, &arguments).unwrap()).virtual_network_reference,
+            Some("none".to_owned()),
+            "{action} should accept none"
+        );
+    }
+    assert_eq!(
+        host_of(parse_machine("create", &json!({"image": "example"})).unwrap())
+            .virtual_network_reference,
+        None
+    );
+    assert_eq!(
+        host_of(parse_machine("update", &json!({"machines": ["sample"], "cpus": 2})).unwrap())
+            .virtual_network_reference,
+        None
+    );
+}
+
+#[test]
 fn stop_uses_the_timeout_after_the_machine_name() {
     use clankerd_commands::{Invocation, parse_invocation};
 
@@ -78,4 +115,62 @@ fn stop_uses_the_timeout_after_the_machine_name() {
     };
     assert_eq!(time, 5, "{argv:?}");
     assert_eq!(machines, ["demo"], "{argv:?}");
+}
+
+#[test]
+fn network_create_accepts_bridged_mode_with_a_bridge_interface() {
+    let command = parse_command(
+        "network",
+        "create",
+        &json!({"name": "lan", "mode": "bridged", "bridge_interface": "en0"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    )
+    .unwrap();
+    let Command::Network(clankerd_commands::VirtualNetworkCommand::Create {
+        name,
+        mode,
+        bridge_interface,
+        subnet,
+    }) = command
+    else {
+        panic!("expected network create");
+    };
+    assert_eq!(name, "lan");
+    assert_eq!(mode, libclankerd::VirtualNetworkMode::Bridged);
+    assert_eq!(bridge_interface.as_deref(), Some("en0"));
+    assert!(subnet.is_empty());
+    assert!(
+        parse_command(
+            "network",
+            "create",
+            &json!({"name": "x", "ipv4": true})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .is_err()
+    );
+    let Command::Network(clankerd_commands::VirtualNetworkCommand::Create { subnet, .. }) =
+        parse_command(
+            "network",
+            "create",
+            &json!({"name": "dual", "subnet": ["192.168.109.0/24", "fd42:1::/64"]})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .unwrap()
+    else {
+        panic!("expected network create with families");
+    };
+    assert_eq!(subnet.len(), 2);
+    assert!(
+        parse_machine(
+            "create",
+            &json!({"image": "example", "bridge_interface": "en0"})
+        )
+        .is_err()
+    );
 }

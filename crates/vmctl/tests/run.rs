@@ -249,12 +249,17 @@ fn virtual_network_creation_owns_subnet_validation() {
         .status
         .success()
     );
+    let network: serde_json::Value =
+        serde_json::from_slice(&v(&["network", "inspect", "selected"]).stdout).unwrap();
+    assert_eq!(
+        network[0]["ipv4"],
+        serde_json::json!({"subnets": [{"address":"192.168.109.0","prefix_len":24}]})
+    );
+    assert_eq!(network[0]["ipv6"], serde_json::json!({"subnets": []}));
     let output = v(&["inspect", "member"]);
     let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(
-        info[0]["host_config"]["subnet"],
-        serde_json::json!({"address":"192.168.109.0","prefix_len":24})
-    );
+    assert_eq!(info[0]["host_config"]["virtual_network"], network[0]["id"]);
+    assert!(info[0]["host_config"].get("subnet").is_none());
     assert_eq!(
         v(&[
             "network",
@@ -270,7 +275,7 @@ fn virtual_network_creation_owns_subnet_validation() {
 }
 
 #[test]
-fn host_only_cli_persists_membership_and_a_distinct_default_subnet() {
+fn host_only_cli_persists_membership_by_network_id() {
     let dir = tempfile::tempdir().unwrap();
     let guestd = guestd();
     let _cleanup = common::cleanup_on_drop(dir.path(), &guestd);
@@ -303,9 +308,14 @@ fn host_only_cli_persists_membership_and_a_distinct_default_subnet() {
     );
     let inspected = vmctl(dir.path(), &guestd, &["inspect", "host-only"]);
     let info: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
-    assert_eq!(
-        info[0]["host_config"]["network_attachment_mode"],
-        "host-only"
+    assert!(
+        info[0]["host_config"]
+            .get("network_attachment_mode")
+            .is_none()
     );
-    assert_eq!(info[0]["host_config"]["virtual_network"], "local");
+    let network: serde_json::Value = serde_json::from_slice(
+        &vmctl(dir.path(), &guestd, &["network", "inspect", "local"]).stdout,
+    )
+    .unwrap();
+    assert_eq!(info[0]["host_config"]["virtual_network"], network[0]["id"]);
 }

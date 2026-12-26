@@ -29,20 +29,9 @@ use crate::volumes::VolumeStore;
 /// Who starts a machine.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartKind {
-    /// `MachineHandle::start`: a fresh run, the restart count begins again.
+    /// `MachineHandle::start`: a fresh run.
     Requested,
     RequestedAttached,
-    /// The restart policy.
-    PolicyRestart,
-}
-
-/// What `wait_until` waits for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WaitFor {
-    /// The current run ending.
-    RunEnd,
-    /// The machine being done, with no restart pending.
-    Settled,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -136,8 +125,10 @@ impl MachineHandle {
 
     pub(crate) fn summary(&self) -> Result<MachineSummary> {
         let (record, state) = self.inner.store.load(&self.id)?;
+        let attached = record.host_config.network_id.is_some();
         let mut network_status: Option<clankerd_proto::guest::NetworkStatus> = if state.status
             == MachineStatus::Running
+            && attached
             && self.inner.network_attachment_manager.is_some()
         {
             guest::call(
@@ -153,14 +144,12 @@ impl MachineHandle {
         };
         if let (Some(network_status), Some(manager)) =
             (&mut network_status, &self.inner.network_attachment_manager)
-            && !manager.connected(&self.inner.network_attachment_spec(&self.id))
+            && !manager.connected(&self.id)
         {
             for family in [&mut network_status.ipv4, &mut network_status.ipv6] {
                 family.local_available = false;
-                family.external = clankerd_proto::guest::ExternalConnectivity::Unavailable;
-                family.probe = None;
+                family.default_route = false;
             }
-            network_status.ready = false;
             network_status.diagnostic = "native Ethernet attachment is unavailable; restart the VM to restore networking; vsock management remains independent".into();
         }
         Ok(MachineSummary {
@@ -221,31 +210,18 @@ impl MachineHandle {
         Ok(status)
     }
 
-    /// A [`StartKind::PolicyRestart`] only proceeds while the machine is still
-    /// waiting for that restart.
     fn start_with(&self, kind: StartKind) -> Result<()> {
         let _lifecycle = self.inner.store.lock_lifecycle(&self.id)?;
-        let restart = kind == StartKind::PolicyRestart;
         let (mut record, state) = self.inner.store.load(&self.id)?;
         {
             let mut starting = self.inner.lock();
-            let status = state.status;
-            let busy = status == MachineStatus::Running
-                || starting.contains(&self.id)
-                || (!restart && status == MachineStatus::Restarting);
-            let cancelled = restart && status != MachineStatus::Restarting;
-            if busy || cancelled {
-                if restart {
-                    return Ok(());
-                }
+            if state.status == MachineStatus::Running || starting.contains(&self.id) {
                 return Err(Error::conflict(format!(
                     "machine {} is already running",
                     record.name
                 )));
             }
-            if !restart {
-                self.inner.stopped().remove(&self.id);
-            }
+            self.inner.stopped().remove(&self.id);
             starting.insert(self.id.clone());
         }
         let result = self.boot(&mut record, kind);
@@ -275,18 +251,28 @@ impl MachineHandle {
         )?;
         let mut argv = record.config.entrypoint.clone();
         argv.extend(record.config.cmd.iter().cloned());
-        let network_device = match &self.inner.network_attachment_manager {
-            Some(manager) => Some(
-                manager
-                    .prepare_device(&self.inner.network_attachment_spec(&self.id))
-                    .inspect_err(|err| {
-                        let _ = self
-                            .inner
-                            .update_state(&self.id, |s| s.error = err.message().to_owned());
-                    })?,
-            ),
+        let attachment = match &self.inner.network_attachment_manager {
+            Some(manager) => {
+                let attachment_spec = self.inner.network_attachment_spec(&self.id)?;
+                if attachment_spec.network.is_none() {
+                    None
+                } else {
+                    let device = manager
+                        .prepare_device(&attachment_spec)
+                        .inspect_err(|err| {
+                            let _ = self
+                                .inner
+                                .update_state(&self.id, |s| s.error = err.message().to_owned());
+                        })?;
+                    Some((attachment_spec, device))
+                }
+            }
             None => None,
         };
+        let guest_network = attachment
+            .as_ref()
+            .map(|(attachment_spec, _)| guest_network_config(attachment_spec));
+        let network_device = attachment.map(|(_, device)| device);
         let spec = BootSpec {
             forwarding: clankerd_proto::spawn::ForwardingConfig {
                 control_socket: socket.with_extension("tunnels"),
@@ -304,13 +290,10 @@ impl MachineHandle {
                 env: record.config.env.clone(),
                 working_dir: record.config.working_dir.clone(),
                 user: record.config.user.clone(),
+                hostname: crate::short_generated_id(&self.id).to_owned(),
                 clock: Some(Clock::now()),
                 mounts: plan.guest,
-                network: network_device.as_ref().map(|_| NetworkConfig {
-                    interface: "eth0".into(),
-                    hostname: crate::short_generated_id(&self.id).to_owned(),
-                    probe_endpoints: None,
-                }),
+                network: guest_network,
                 tty: record.config.tty,
                 open_stdin: record.config.open_stdin,
             },
@@ -327,10 +310,7 @@ impl MachineHandle {
                 .update_state(&self.id, |s| s.error = err.message().to_owned());
             err
         };
-        let handle = self.inner.vmm.boot(&spec, &volume_locks).map_err(|err| {
-            let _ = self.inner.stop_network_attachment(&self.id);
-            fail(err)
-        })?;
+        let handle = self.inner.vmm.boot(&spec, &volume_locks).map_err(fail)?;
         let alive = || self.inner.vmm.check_alive(&spec, &handle);
         let deadline = Instant::now() + self.inner.start_timeout;
         let startup = (|| {
@@ -351,7 +331,6 @@ impl MachineHandle {
             Ok(r) => r,
             Err(err) => {
                 kill_group(handle.pid);
-                let _ = self.inner.stop_network_attachment(&self.id);
                 let _ = fs::remove_file(&socket);
                 return Err(fail(err));
             }
@@ -362,7 +341,6 @@ impl MachineHandle {
                 start_tunnels(&self.inner, &self.id, &record.host_config.socket_bindings)
         {
             kill_group(handle.pid);
-            let _ = self.inner.stop_network_attachment(&self.id);
             self.inner.drop_tunnels(&self.id);
             let _ = fs::remove_file(&socket);
             return Err(fail(err));
@@ -374,9 +352,6 @@ impl MachineHandle {
             s.exit_code = 0;
             s.started_at = Some(SystemTime::now());
             s.finished_at = None;
-            if kind != StartKind::PolicyRestart {
-                s.restart_count = 0;
-            }
         })?;
         self.inner.emit(&self.id, EventAction::Started, None);
         if let Err(error) = guest::call(
@@ -387,7 +362,6 @@ impl MachineHandle {
         ) && read_exit_file(&exit_file).is_none()
         {
             kill_group(handle.pid);
-            let _ = self.inner.stop_network_attachment(&self.id);
             self.inner.drop_tunnels(&self.id);
             let _ = fs::remove_file(&socket);
             self.inner.update_state(&self.id, |s| {
@@ -412,11 +386,9 @@ impl MachineHandle {
     /// applied on failure.
     pub fn update(&self, config: &MachineConfig, mut host_config: HostConfig) -> Result<()> {
         crate::tunnel::validate_socket_bindings(&host_config.socket_bindings)?;
-        crate::config::validate_bridge_config(&host_config)?;
-        crate::network::validate_host_config(&host_config)?;
         crate::mount::validate(&host_config.mounts)?;
-        let networks = crate::networks::VirtualNetworkStore::lock(&self.inner.store)?;
         let _lifecycle = self.inner.store.lock_lifecycle(&self.id)?;
+        let networks = crate::networks::VirtualNetworkStore::lock(&self.inner.store)?;
         let starting = self.inner.lock();
         let (mut record, state) = self.inner.store.load(&self.id)?;
         let immutable = record.config.differing_fields(config);
@@ -426,11 +398,7 @@ impl MachineHandle {
                 immutable.join(", ")
             )));
         }
-        if matches!(
-            state.status,
-            MachineStatus::Running | MachineStatus::Restarting
-        ) || starting.contains(&self.id)
-        {
+        if state.status == MachineStatus::Running || starting.contains(&self.id) {
             return Err(Error::conflict(format!(
                 "cannot update machine {}: it is running; stop it first",
                 record.name
@@ -474,11 +442,7 @@ impl MachineHandle {
         let (image, defaults, base) = self.inner.resolve_image(reference, pull_policy)?;
         let starting = self.inner.lock();
         let (mut record, state) = self.inner.store.load(&self.id)?;
-        if matches!(
-            state.status,
-            MachineStatus::Running | MachineStatus::Restarting
-        ) || starting.contains(&self.id)
-        {
+        if state.status == MachineStatus::Running || starting.contains(&self.id) {
             return Err(Error::conflict(format!(
                 "cannot change the image of machine {}: it is running; stop it first",
                 record.name
@@ -622,10 +586,7 @@ impl MachineHandle {
                 return Ok(WaitResult { exit_code });
             }
             let state = self.inner.store.load_state(&self.id)?;
-            if !matches!(
-                state.status,
-                MachineStatus::Running | MachineStatus::Restarting
-            ) {
+            if state.status != MachineStatus::Running {
                 return Ok(WaitResult {
                     exit_code: state.exit_code,
                 });
@@ -638,22 +599,16 @@ impl MachineHandle {
     /// Returns immediately for a machine that never started.
     pub fn wait(&self) -> Result<WaitResult> {
         Ok(self
-            .wait_until(None, WaitFor::Settled)?
+            .wait_until(None)?
             .expect("waiting without a deadline ends with a result"))
     }
 
     /// Like [`MachineHandle::wait`], giving up with `None` at `deadline`.
-    ///
-    /// With [`WaitFor::Settled`] it also waits out restarts: the machine is done
-    /// only when no restart policy is about to start it again. With
-    /// [`WaitFor::RunEnd`] a run ending is enough.
-    fn wait_until(&self, deadline: Option<Instant>, what: WaitFor) -> Result<Option<WaitResult>> {
+    fn wait_until(&self, deadline: Option<Instant>) -> Result<Option<WaitResult>> {
         let mut starting = self.inner.lock();
         loop {
             let state = self.inner.store.load_state(&self.id)?;
-            let over = state.status != MachineStatus::Running
-                && !(what == WaitFor::Settled && state.status == MachineStatus::Restarting);
-            if over && !starting.contains(&self.id) {
+            if state.status != MachineStatus::Running && !starting.contains(&self.id) {
                 return Ok(Some(WaitResult {
                     exit_code: state.exit_code,
                 }));
@@ -683,17 +638,8 @@ impl MachineHandle {
     pub fn stop(&self, timeout: Duration) -> Result<()> {
         let deadline = Instant::now() + timeout;
         let (record, state) = self.inner.store.load(&self.id)?;
-        match state.status {
-            MachineStatus::Running => {}
-            MachineStatus::Restarting => {
-                self.inner.update_state(&self.id, |s| {
-                    if s.status == MachineStatus::Restarting {
-                        s.status = MachineStatus::Exited;
-                    }
-                })?;
-                return Ok(());
-            }
-            _ => return self.inner.stop_network_attachment(&self.id),
+        if state.status != MachineStatus::Running {
+            return Ok(());
         }
         if let Some(pid) = state.pid {
             fs::write(
@@ -716,14 +662,12 @@ impl MachineHandle {
             &ShutdownParams { signal },
             Some(deadline),
         );
-        if asked.is_ok() && self.wait_until(Some(deadline), WaitFor::RunEnd)?.is_some() {
-            return self.inner.stop_network_attachment(&self.id);
+        if asked.is_ok() && self.wait_until(Some(deadline))?.is_some() {
+            return Ok(());
         }
 
         match self.kill(libc::SIGKILL) {
-            Err(e) if e.kind() == ErrorKind::Conflict => {
-                self.inner.stop_network_attachment(&self.id)
-            }
+            Err(e) if e.kind() == ErrorKind::Conflict => Ok(()),
             other => other,
         }
     }
@@ -762,12 +706,9 @@ impl MachineHandle {
         self.inner.emit(&self.id, EventAction::Killed, None);
         self.inner.forced().insert(self.id.clone());
         kill_group(pid);
-        self.wait_until(
-            Some(Instant::now() + Duration::from_secs(10)),
-            WaitFor::RunEnd,
-        )?;
+        self.wait_until(Some(Instant::now() + Duration::from_secs(10)))?;
         self.inner.forced().remove(&self.id);
-        self.inner.stop_network_attachment(&self.id)
+        Ok(())
     }
 
     /// Everything the machine printed on its console (kernel, guestd and
@@ -818,10 +759,7 @@ impl MachineHandle {
                 record.name
             )));
         }
-        if matches!(
-            state.status,
-            MachineStatus::Running | MachineStatus::Restarting
-        ) {
+        if state.status == MachineStatus::Running {
             if !force {
                 return Err(Error::conflict(format!(
                     "cannot remove running machine {}: stop it first or use force",
@@ -833,7 +771,6 @@ impl MachineHandle {
                 wait_for_helper_exit(pid);
             }
         }
-        self.inner.stop_network_attachment(&self.id)?;
         self.inner.drop_tunnels(&self.id);
         self.inner.store.remove(&self.id)?;
         self.inner
@@ -920,8 +857,6 @@ fn wait_for_helper_exit(pid: u32) {
 }
 
 /// Persists the end of a run. `None` means the guest vanished: status `dead`.
-/// When the machine's restart policy asks for it the machine goes to
-/// `restarting` instead and a restart is scheduled.
 fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<u32>) {
     let Ok(_lifecycle) = inner.store.lock_existing_lifecycle(id) else {
         return;
@@ -934,11 +869,6 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
     }
 
     inner.drop_tunnels(id);
-    let network_lost = inner
-        .network_attachment_manager
-        .as_ref()
-        .is_some_and(|manager| !manager.connected(&inner.network_attachment_spec(id)));
-    let network_error = inner.stop_network_attachment(id).err();
     let _ = fs::remove_file(inner.socket_path(id));
     let requested = |name: &str| {
         fs::read_to_string(inner.store.machine_dir(id).join(name))
@@ -954,12 +884,6 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
     } else {
         None
     };
-    let policy = inner
-        .store
-        .load(id)
-        .map(|(r, _)| r.host_config.restart_policy)
-        .unwrap_or_default();
-    let mut restart_in = None;
     let _ = inner.update_state(id, |s| {
         if s.status != MachineStatus::Running {
             return;
@@ -972,80 +896,7 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
         };
         s.exit_code = code.unwrap_or(-1);
         s.pid = None;
-        let now = SystemTime::now();
-        s.finished_at = Some(now);
-        if let Some(error) = &network_error {
-            s.error = format!(
-                "network cleanup failed: {error}; restart machine manually after helper recovery"
-            );
-        } else if network_lost && !stopped_by_api {
-            s.error =
-                "native network ownership lost; restart machine manually after helper recovery"
-                    .into();
-        }
-        if !network_lost
-            && network_error.is_none()
-            && !stopped_by_api
-            && policy.restarts(s.exit_code, s.restart_count)
-        {
-            let ran = s
-                .started_at
-                .and_then(|t| now.duration_since(t).ok())
-                .unwrap_or_default();
-            let doublings = if ran >= STABLE_RUN {
-                0
-            } else {
-                s.restart_count.min(9)
-            };
-            restart_in =
-                Some((inner.restart_delay * 2u32.pow(doublings)).min(Duration::from_secs(60)));
-            s.status = MachineStatus::Restarting;
-            s.restart_count += 1;
-            inner.emit(id, EventAction::Restarting, None);
-        }
-    });
-    if let Some(delay) = restart_in {
-        spawn_restarter(inner.clone(), id.to_owned(), delay);
-    }
-}
-
-/// A run at least this long resets the restart backoff.
-const STABLE_RUN: Duration = Duration::from_secs(10);
-
-/// Starts the machine again after `delay`, unless it was stopped or removed
-/// meanwhile.
-fn spawn_restarter(inner: Arc<Inner>, id: String, delay: Duration) {
-    std::thread::spawn(move || {
-        let deadline = Instant::now() + delay;
-        let mut guard = inner.lock();
-        loop {
-            match inner.store.load_state(&id) {
-                Ok(s) if s.status == MachineStatus::Restarting => {}
-                _ => return,
-            }
-            match deadline.checked_duration_since(Instant::now()) {
-                Some(left) if !left.is_zero() => {
-                    guard = inner
-                        .changed
-                        .wait_timeout(guard, left)
-                        .unwrap_or_else(|e| e.into_inner())
-                        .0;
-                }
-                _ => break,
-            }
-        }
-        drop(guard);
-        if let Err(err) =
-            MachineHandle::new(inner.clone(), id.clone()).start_with(StartKind::PolicyRestart)
-            && err.kind() != ErrorKind::NotFound
-        {
-            let _ = inner.update_state(&id, |s| {
-                if s.status == MachineStatus::Restarting {
-                    s.status = MachineStatus::Exited;
-                    s.error = err.message().to_owned();
-                }
-            });
-        }
+        s.finished_at = Some(SystemTime::now());
     });
 }
 
@@ -1067,10 +918,6 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
     let Ok(state) = inner.store.load_state(id) else {
         return;
     };
-    if state.status == MachineStatus::Restarting {
-        spawn_restarter(inner.clone(), id.to_owned(), inner.restart_delay);
-        return;
-    }
     if state.status != MachineStatus::Running {
         return;
     }
@@ -1103,6 +950,16 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
         return;
     }
     record_exit(inner, id, code, state.pid);
+}
+
+fn guest_network_config(spec: &crate::network::NetworkAttachmentSpec) -> NetworkConfig {
+    let network = spec
+        .network
+        .as_ref()
+        .expect("attached machine has a network");
+    NetworkConfig {
+        mode: network.mode.network_attachment_mode(),
+    }
 }
 
 /// Forcefully ends the VMM helper and everything in its process group.

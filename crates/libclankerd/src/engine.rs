@@ -38,9 +38,6 @@ pub struct EngineConfig {
     pub cache_dir: Option<PathBuf>,
     /// Builds base disks; required to create machines when `cache_dir` is set.
     pub populator: Option<Arc<dyn BaseDiskPopulator>>,
-    /// Delay before the first restart under a restart policy; it doubles with
-    /// each quick failure (Docker starts at 100 ms).
-    pub restart_delay: Duration,
     /// Registries (`host:port`) reached over plain HTTP, like Docker's
     /// `insecure-registries`.
     pub insecure_registries: Vec<String>,
@@ -57,7 +54,6 @@ impl EngineConfig {
             runtime_dir: runtime_dir.into(),
             vmm: Arc::new(UnavailableVmm),
             start_timeout: Duration::from_secs(30),
-            restart_delay: Duration::from_millis(100),
             cache_dir: None,
             populator: None,
             insecure_registries: Vec::new(),
@@ -124,9 +120,9 @@ pub(crate) struct Inner {
     pub changed: Condvar,
     /// Machines whose VMM was killed on purpose (their end is exit code 137, not `dead`).
     pub forced: Mutex<HashSet<String>>,
-    /// Machines stopped through the API: their policy does not restart them.
+    /// Machines stopped through the API: their end keeps its exit code
+    /// instead of counting as a crash.
     pub stopped: Mutex<HashSet<String>>,
-    pub restart_delay: Duration,
     /// Tunnel resources of running machines, by id.
     pub tunnels: Mutex<HashMap<String, Arc<MachineTunnels>>>,
     pub events: EventBus,
@@ -184,25 +180,19 @@ impl Inner {
         drop(removed);
     }
 
-    pub fn network_attachment_spec(&self, id: &str) -> NetworkAttachmentSpec {
-        let host_config = self
-            .store
-            .load(id)
-            .map(|(record, _)| record.host_config.into_public())
-            .unwrap_or_default();
-        NetworkAttachmentSpec {
+    pub fn network_attachment_spec(&self, id: &str) -> Result<NetworkAttachmentSpec> {
+        let (record, _) = self.store.load(id)?;
+        let network = match &record.host_config.network_id {
+            Some(network_id) => {
+                Some(crate::networks::VirtualNetworkStore::lock(&self.store)?.resolve(network_id)?)
+            }
+            None => None,
+        };
+        Ok(NetworkAttachmentSpec {
             machine_id: id.to_owned(),
-            host_config,
-            machine_dir: self.store.machine_dir(id),
-        }
-    }
-
-    /// Releases the machine’s native network attachment.
-    pub fn stop_network_attachment(&self, id: &str) -> Result<()> {
-        if let Some(manager) = &self.network_attachment_manager {
-            manager.stop(&self.network_attachment_spec(id))?;
-        }
-        Ok(())
+            network,
+            state_dir: self.store.state_dir(),
+        })
     }
 
     /// Where the guest dials the host (stands in for a vsock port).
@@ -292,7 +282,6 @@ impl Engine {
             changed: Condvar::new(),
             forced: Mutex::default(),
             stopped: Mutex::default(),
-            restart_delay: config.restart_delay,
             tunnels: Mutex::default(),
             events: EventBus::default(),
         });
@@ -318,8 +307,6 @@ impl Engine {
         }
         validate_stop_signal(&config.stop_signal)?;
         validate_socket_bindings(&host_config.socket_bindings)?;
-        crate::config::validate_bridge_config(&host_config)?;
-        crate::network::validate_host_config(&host_config)?;
         crate::mount::validate(&host_config.mounts)?;
         if let Some(name) = name {
             validate_name(name)?;
@@ -474,9 +461,8 @@ impl Engine {
     pub fn list(&self, all: bool) -> Result<Vec<MachineSummary>> {
         let mut out = Vec::new();
         for id in self.inner.store.ids()? {
-            if let Ok(summary) = MachineHandle::new(self.inner.clone(), id).summary()
-                && (all || summary.state.status == crate::MachineStatus::Running)
-            {
+            let summary = MachineHandle::new(self.inner.clone(), id).summary()?;
+            if all || summary.state.status == crate::MachineStatus::Running {
                 out.push(summary);
             }
         }

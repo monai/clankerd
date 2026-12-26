@@ -49,6 +49,7 @@ pub fn init(workload: &Workload) -> Result<(), String> {
         Ok(_) => {}
         Err(e) => eprintln!("clankerd-guestd: delegating cgroup controllers: {e}"),
     }
+    set_hostname(&workload.hostname);
     crate::network::prepare();
     if let Some(net) = &workload.network
         && let Err(e) = crate::network::setup(net)
@@ -69,6 +70,17 @@ pub fn init(workload: &Workload) -> Result<(), String> {
     crate::workload_environment::start()?;
     crate::power::start_reaper();
     Ok(())
+}
+
+/// Sets the guest hostname. A failure is reported, not fatal:
+/// the workload runs under the kernel's default name rather than not at all.
+fn set_hostname(name: &str) {
+    if unsafe { libc::sethostname(name.as_ptr().cast(), name.len()) } < 0 {
+        eprintln!(
+            "clankerd-guestd: setting hostname: {}",
+            std::io::Error::last_os_error()
+        );
+    }
 }
 
 /// Writes the `/.clankerdenv` marker under `root`.
