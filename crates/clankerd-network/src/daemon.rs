@@ -233,7 +233,7 @@ fn attach(
     };
     let policy = crate::egress::Policy::new(mode, ipv4, ipv6);
     let interface_id = interface_identity(&format!("{uid}:{machine_id}"));
-    let (interface, _) =
+    let interface =
         match Interface::create(&interface_id, mode, bridge_interface.as_deref(), ipv4, ipv6) {
             Ok(created) => created,
             Err(CreateError::TimedOut) => {

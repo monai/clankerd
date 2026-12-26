@@ -20,7 +20,6 @@ pub struct Service {
     pub history: Mutex<Vec<AttachRecord>>,
     pub failure: Mutex<Option<String>>,
     pub wrong_prefix: bool,
-    pub missing_prefix: bool,
     /// When set, attach replies report this IPv4 subnet instead of
     /// the requested one, as if the helper picked a new subnet.
     pub reported_ipv4: Option<Subnet>,
@@ -66,8 +65,6 @@ impl NetworkHelperTransport for Service {
                         address: "fd42:bad::".parse::<IpAddr>().unwrap(),
                         prefix_len: 64,
                     }]
-                } else if self.missing_prefix {
-                    Vec::new()
                 } else {
                     ipv6.map(|spec| vec![spec.subnet]).unwrap_or_default()
                 };

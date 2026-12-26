@@ -95,15 +95,14 @@ impl Drop for Interface {
 }
 impl Interface {
     /// Create one machine's interface for a network whose subnets the
-    /// daemon has resolved. Returns the routable IPv6 subnet in use,
-    /// or `None` when the network has no IPv6.
+    /// daemon has resolved.
     pub fn create(
         interface_id: &str,
         mode: NetworkAttachmentMode,
         bridge_interface: Option<&str>,
         ipv4: Option<Subnet>,
         ipv6: Option<Subnet>,
-    ) -> Result<(Self, Option<Ipv6Addr>), CreateError> {
+    ) -> Result<Self, CreateError> {
         let expected = match ipv6 {
             Some(subnet) => match subnet.address {
                 IpAddr::V6(address) => Some(address),
@@ -196,33 +195,17 @@ impl Interface {
                 }
             }
         };
-        // A missing reported subnet is accepted: the requested one is
-        // taken as granted. A different one means the machine joined
-        // another tool's network. On a network without IPv6, any
-        // reported subnet is ignored.
-        let actual = match (expected, actual) {
-            (Some(expected), Some(actual)) if expected != actual => {
-                discard_interface(interface);
-                return Err(CreateError::Other(format!(
-                    "vmnet IPv6 prefix mismatch (requested {expected:?}, returned {actual:?})"
-                )));
-            }
-            (Some(expected), None) => {
-                eprintln!(
-                    "clankerd-network: vmnet did not report IPv6 prefix; using requested {expected:?}"
-                );
-                Some(expected)
-            }
-            (Some(_), Some(actual)) => Some(actual),
-            _ => None,
-        };
+        if let Err(error) = crate::subnets::check_reported_ipv6(ipv6, actual) {
+            discard_interface(interface);
+            return Err(CreateError::Other(error));
+        }
         if unsafe { clankerd_vmnet_watch(interface.handle, interface.wake.as_raw_fd()) } != 0 {
             discard_interface(interface);
             return Err(CreateError::Other(
                 "cannot subscribe to vmnet packet events".into(),
             ));
         }
-        Ok((interface, actual))
+        Ok(interface)
     }
     pub fn wake(&self) -> Arc<UnixDatagram> {
         self.wake.clone()

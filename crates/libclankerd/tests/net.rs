@@ -343,26 +343,6 @@ fn wrong_prefix_rolls_back_interface_before_vm_boot() {
     assert!(rig.vmm.specs.lock().unwrap().is_empty());
 }
 #[test]
-fn missing_prefix_starts_successfully() {
-    let rig = rig_with_service(Arc::new(network::Service {
-        missing_prefix: true,
-        ..Default::default()
-    }));
-    let m = long_running(&rig.engine, "missing-prefix");
-    m.start().unwrap();
-    assert_eq!(rig.service.count(), 1);
-    assert!(!rig.vmm.specs.lock().unwrap().is_empty());
-    // The device asked for IPv6 with no subnet known yet; the
-    // helper's missing routable report does not fail the start.
-    let device = rig.last_spec().network_device.unwrap();
-    assert_eq!(device.ipv6, None);
-    m.stop(Duration::from_secs(10)).unwrap();
-    m.remove(true).unwrap();
-    // Stop and remove do not contact the helper; its entry ends
-    // with the VM process connection, not with a request.
-    assert_eq!(rig.service.count(), 1);
-}
-#[test]
 fn membership_changes_are_sent_to_daemon_only_after_stopping() {
     let rig = rig();
     let a = rig

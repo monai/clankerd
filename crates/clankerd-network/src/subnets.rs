@@ -117,6 +117,26 @@ pub(crate) fn validate(family: Family, subnet: Subnet) -> Result<(), String> {
     }
 }
 
+pub fn check_reported_ipv6(
+    requested: Option<Subnet>,
+    reported: Option<Ipv6Addr>,
+) -> Result<(), String> {
+    let Some(requested) = requested else {
+        return Ok(());
+    };
+    match reported {
+        Some(reported) if requested.address == IpAddr::V6(reported) => Ok(()),
+        Some(reported) => Err(format!(
+            "macOS reported IPv6 subnet {reported}/{} instead of the requested {}/{}",
+            requested.prefix_len, requested.address, requested.prefix_len
+        )),
+        None => Err(format!(
+            "macOS did not report the requested IPv6 subnet {}/{}",
+            requested.address, requested.prefix_len
+        )),
+    }
+}
+
 /// Resolve one family's subnet for a starting network.
 ///
 /// `requested` is `None` when the family is present but no subnet is
@@ -387,6 +407,27 @@ mod tests {
         assert!(validate(Family::Ipv6, v6("2001:db8::/64")).is_err());
         assert!(validate(Family::Ipv6, v6("fd42::/63")).is_err());
         assert!(validate(Family::Ipv6, v4("192.168.105.0/24")).is_err());
+    }
+
+    #[test]
+    fn check_reported_ipv6_covers_the_four_cases() {
+        let requested = v6("fd42:1::/64");
+        let reported = |text: &str| Some(text.parse::<Ipv6Addr>().unwrap());
+        assert_eq!(check_reported_ipv6(None, None), Ok(()));
+        assert_eq!(check_reported_ipv6(None, reported("fd42:1::")), Ok(()));
+        assert_eq!(check_reported_ipv6(None, reported("fd42:2::")), Ok(()));
+        assert_eq!(
+            check_reported_ipv6(Some(requested), reported("fd42:1::")),
+            Ok(())
+        );
+        assert_eq!(
+            check_reported_ipv6(Some(requested), None).unwrap_err(),
+            "macOS did not report the requested IPv6 subnet fd42:1::/64"
+        );
+        assert_eq!(
+            check_reported_ipv6(Some(requested), reported("fd42:2::")).unwrap_err(),
+            "macOS reported IPv6 subnet fd42:2::/64 instead of the requested fd42:1::/64"
+        );
     }
 
     #[test]
