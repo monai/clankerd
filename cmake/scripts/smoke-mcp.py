@@ -89,7 +89,7 @@ def smoke(server, state, image, host_only_subnet=None):
                 require(
                     network["name"] == network_name and network["mode"] == "host-only"
                     and network["ipv4"] == {"subnets": [subnet]}
-                    and network["ipv6"] == {"subnets": []}
+                    and network["ipv6"] == {"subnets": []},
                     inspection,
                 )
                 network_id = network["id"]
