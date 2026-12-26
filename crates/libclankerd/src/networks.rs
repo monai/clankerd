@@ -63,6 +63,16 @@ impl FamilyPart {
     }
 }
 
+/// Check a subnet persisted on a network record: a subnet that passes
+/// [`Subnet::validate`], or the link-local IPv6 subnet a first start
+/// reports.
+fn validate_saved(subnet: &Subnet) -> Result<()> {
+    if subnet.is_ipv6() && subnet.is_link_local() {
+        return Ok(());
+    }
+    subnet.validate().map_err(Error::invalid_parameter)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VirtualNetwork {
     pub id: String,
@@ -88,7 +98,7 @@ impl VirtualNetwork {
                         "network subnet does not match its IP family",
                     ));
                 }
-                subnet.validate_saved()?;
+                validate_saved(subnet)?;
             }
         }
         if self.mode == VirtualNetworkMode::Bridged
@@ -198,7 +208,7 @@ impl VirtualNetworkStore {
         }
         validate_bridge_interface(mode, &bridge_interface)?;
         for subnet in &subnets {
-            subnet.validate_chosen()?;
+            subnet.validate().map_err(Error::invalid_parameter)?;
         }
         if subnets.iter().filter(|subnet| subnet.is_ipv4()).count() > 1 {
             return Err(Error::invalid_parameter("only one IPv4 subnet per network"));
@@ -253,13 +263,13 @@ impl VirtualNetworkStore {
         let mut network = self.get_by_id(id)?;
         if !ipv4.is_empty() {
             for subnet in &ipv4 {
-                subnet.validate_saved()?;
+                validate_saved(subnet)?;
             }
             network.ipv4.subnets = ipv4;
         }
         if !ipv6.is_empty() {
             for subnet in &ipv6 {
-                subnet.validate_saved()?;
+                validate_saved(subnet)?;
             }
             network.ipv6.subnets = ipv6;
         }

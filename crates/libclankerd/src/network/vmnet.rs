@@ -2,7 +2,7 @@ use super::NetworkAttachmentSpec;
 use crate::{Error, Result};
 use clankerd_network_ipc::{Connection, Request, Response, Subnet, SubnetSpec};
 use clankerd_proto::spawn::NetworkDeviceSpec;
-use std::{net::IpAddr, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 pub trait NetworkHelperTransport: Send + Sync {
     fn request(&self, request: &Request) -> std::io::Result<Response>;
@@ -98,31 +98,17 @@ pub fn save_reported_subnets(
     network_id: &str,
     response: &Response,
 ) -> std::io::Result<()> {
-    let ipv4: Vec<crate::Subnet> = response
+    let ipv4: Vec<Subnet> = response
         .ipv4
         .iter()
         .copied()
         .filter(|subnet| subnet.is_ipv4())
-        .map(|subnet| match subnet.address {
-            IpAddr::V4(address) => crate::Subnet {
-                address: IpAddr::V4(address),
-                prefix_len: subnet.prefix_len,
-            },
-            IpAddr::V6(_) => unreachable!("is_ipv4 checked"),
-        })
         .collect();
-    let ipv6: Vec<crate::Subnet> = response
+    let ipv6: Vec<Subnet> = response
         .ipv6
         .iter()
         .copied()
         .filter(|subnet| subnet.is_ipv6())
-        .map(|subnet| match subnet.address {
-            IpAddr::V6(address) => crate::Subnet {
-                address: IpAddr::V6(address),
-                prefix_len: subnet.prefix_len,
-            },
-            IpAddr::V4(_) => unreachable!("is_ipv6 checked"),
-        })
         .collect();
     if ipv4.is_empty() && ipv6.is_empty() {
         return Ok(());
@@ -140,10 +126,7 @@ pub fn save_reported_subnets(
 fn family_spec(part: &crate::FamilyPart) -> Option<SubnetSpec> {
     let subnet = part.routable_subnet()?;
     Some(SubnetSpec {
-        subnet: Subnet {
-            address: subnet.address,
-            prefix_len: subnet.prefix_len,
-        },
+        subnet,
         chosen: part.chosen,
     })
 }

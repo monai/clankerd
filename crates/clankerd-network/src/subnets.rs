@@ -105,39 +105,15 @@ fn pick_automatic(family: Family, in_use: &[(Subnet, String)]) -> Result<Subnet,
     }
 }
 
-/// Validate one subnet against its family: IPv4 aligned and RFC 1918
-/// /8 through /30, IPv6 an aligned /64 from fd00::/8. The daemon
-/// calls this for every subnet in every attach request, so a subnet
-/// from a machine joining a running network is checked too, not only
-/// the first machine's when [`choose`] runs.
+/// Validate one subnet against its family. The daemon calls this for
+/// every subnet in every attach request, so a subnet from a machine
+/// joining a running network is checked too, not only the first
+/// machine's when [`choose`] runs.
 pub(crate) fn validate(family: Family, subnet: Subnet) -> Result<(), String> {
     match family {
-        Family::Ipv4 => {
-            let IpAddr::V4(address) = subnet.address else {
-                return Err("IPv4 subnet must be an IPv4 address".into());
-            };
-            if !(8..=30).contains(&subnet.prefix_len) {
-                return Err("IPv4 subnet must be /8 through /30".into());
-            }
-            let mask = u32::MAX << (32 - subnet.prefix_len);
-            let end = Ipv4Addr::from(u32::from(address) | !mask);
-            if u32::from(address) & !mask != 0 || !address.is_private() || !end.is_private() {
-                return Err("IPv4 subnet must be aligned and private".into());
-            }
-            Ok(())
-        }
-        Family::Ipv6 => {
-            let IpAddr::V6(address) = subnet.address else {
-                return Err("IPv6 subnet must be an IPv6 address".into());
-            };
-            if subnet.prefix_len != 64
-                || address.octets()[0] != 0xfd
-                || u128::from(address) & u128::from(u64::MAX) != 0
-            {
-                return Err("IPv6 subnet must be a fd00::/8 /64".into());
-            }
-            Ok(())
-        }
+        Family::Ipv4 if !subnet.is_ipv4() => Err("IPv4 subnet must be an IPv4 address".into()),
+        Family::Ipv6 if !subnet.is_ipv6() => Err("IPv6 subnet must be an IPv6 address".into()),
+        _ => subnet.validate(),
     }
 }
 

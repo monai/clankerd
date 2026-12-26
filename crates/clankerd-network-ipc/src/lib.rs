@@ -69,6 +69,51 @@ impl Subnet {
         self.prefix_len == 64
             && matches!(self.address, std::net::IpAddr::V6(addr) if addr.is_unicast_link_local())
     }
+    /// Check a subnet a developer may choose: IPv4 RFC 1918 /8 through
+    /// /30, or IPv6 `fd00::/8` /64, aligned in both cases.
+    pub fn validate(&self) -> Result<(), String> {
+        match self.address {
+            std::net::IpAddr::V4(address) => {
+                if !(8..=30).contains(&self.prefix_len) {
+                    return Err(
+                        "IPv4 subnet must be private (RFC1918) with prefix /8 through /30".into(),
+                    );
+                }
+                let mask = u32::MAX << (32 - self.prefix_len);
+                let base = u32::from(address);
+                let end = std::net::Ipv4Addr::from(base | !mask);
+                if base & !mask != 0 || !address.is_private() || !end.is_private() {
+                    return Err("IPv4 subnet must be aligned and private (RFC1918)".into());
+                }
+                Ok(())
+            }
+            std::net::IpAddr::V6(address) => {
+                if self.prefix_len != 64
+                    || address.octets()[0] != 0xfd
+                    || u128::from(address) & u128::from(u64::MAX) != 0
+                {
+                    return Err("IPv6 subnet must be an aligned /64 from fd00::/8".into());
+                }
+                Ok(())
+            }
+        }
+    }
+}
+impl std::str::FromStr for Subnet {
+    type Err = String;
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (address, prefix) = text.split_once('/').ok_or_else(|| {
+            "expected a subnet in CIDR notation, e.g. 192.168.109.0/24 or fd42:1::/64".to_owned()
+        })?;
+        let network = Self {
+            address: address.parse().map_err(|_| "subnet needs an IP address")?,
+            prefix_len: prefix
+                .parse()
+                .map_err(|_| "subnet needs a numeric prefix")?,
+        };
+        network.validate()?;
+        Ok(network)
+    }
 }
 
 /// A subnet as requested for one family: chosen by the developer, or an
@@ -173,6 +218,47 @@ mod tests {
         SerializeTuple, SerializeTupleStruct, SerializeTupleVariant, Serializer,
     };
     use serde_json::Value;
+
+    #[test]
+    fn subnet_validate_and_parse_cover_good_bad_unaligned_public_and_wrong_length() {
+        fn subnet(address: &str, prefix_len: u8) -> Subnet {
+            Subnet {
+                address: address.parse().unwrap(),
+                prefix_len,
+            }
+        }
+        for good in [subnet("192.168.105.0", 24), subnet("fd42:1::", 64)] {
+            good.validate().unwrap();
+        }
+        assert_eq!(
+            "192.168.105.0/24".parse::<Subnet>().unwrap(),
+            subnet("192.168.105.0", 24)
+        );
+        assert_eq!(
+            "fd42:1::/64".parse::<Subnet>().unwrap(),
+            subnet("fd42:1::", 64)
+        );
+        for bad in [
+            subnet("192.168.105.1", 24),
+            subnet("fd42:1::1", 64),
+            subnet("8.8.8.0", 24),
+            subnet("2001:db8::", 64),
+            subnet("192.168.105.0", 31),
+            subnet("fd42::", 63),
+        ] {
+            assert!(bad.validate().is_err(), "{bad:?}");
+        }
+        for bad in [
+            "192.168.105.1/24",
+            "fd42:1::1/64",
+            "8.8.8.0/24",
+            "2001:db8::/64",
+            "192.168.105.0/31",
+            "fd42::/63",
+        ] {
+            assert!(bad.parse::<Subnet>().is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn network_attachment_modes_use_canonical_wire_names() {

@@ -1,5 +1,6 @@
 //! Machine configuration, split like Docker's `Config` / `HostConfig`.
 
+pub use clankerd_network_ipc::Subnet;
 pub use clankerd_proto::tunnel::SocketBinding;
 
 use serde::{Deserialize, Serialize};
@@ -82,92 +83,6 @@ impl std::fmt::Display for PullPolicy {
             PullPolicy::Always => "always",
             PullPolicy::Never => "never",
         })
-    }
-}
-
-/// One subnet, for either IP family: its network address and prefix
-/// length. An IPv4 subnet is aligned and private (RFC 1918), /8 through
-/// /30; an IPv6 subnet is an aligned /64 from `fd00::/8`. Neither family
-/// is preferred.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Subnet {
-    pub address: std::net::IpAddr,
-    pub prefix_len: u8,
-}
-impl Subnet {
-    pub const fn is_ipv4(self) -> bool {
-        matches!(self.address, std::net::IpAddr::V4(_))
-    }
-    pub const fn is_ipv6(self) -> bool {
-        matches!(self.address, std::net::IpAddr::V6(_))
-    }
-    /// The IPv6 link-local subnet (`fe80::/64`), reported after a network
-    /// with IPv6 first starts and never chosen by a developer.
-    pub const fn is_link_local(self) -> bool {
-        self.prefix_len == 64
-            && matches!(
-                self.address,
-                std::net::IpAddr::V6(addr) if addr.is_unicast_link_local()
-            )
-    }
-    /// Check a subnet a developer may choose: IPv4 RFC 1918 /8 through
-    /// /30, or IPv6 `fd00::/8` /64, aligned in both cases.
-    pub fn validate_chosen(&self) -> crate::Result<()> {
-        match self.address {
-            std::net::IpAddr::V4(address) => {
-                if !(8..=30).contains(&self.prefix_len) {
-                    return Err(crate::Error::invalid_parameter(
-                        "IPv4 subnet must be private (RFC1918) with prefix /8 through /30",
-                    ));
-                }
-                let mask = u32::MAX << (32 - self.prefix_len);
-                let base = u32::from(address);
-                let end = std::net::Ipv4Addr::from(base | !mask);
-                if base & !mask != 0 || !address.is_private() || !end.is_private() {
-                    return Err(crate::Error::invalid_parameter(
-                        "IPv4 subnet must be aligned and private (RFC1918)",
-                    ));
-                }
-                Ok(())
-            }
-            std::net::IpAddr::V6(address) => {
-                if self.prefix_len != 64
-                    || address.octets()[0] != 0xfd
-                    || u128::from(address) & u128::from(u64::MAX) != 0
-                {
-                    return Err(crate::Error::invalid_parameter(
-                        "IPv6 subnet must be an aligned /64 from fd00::/8",
-                    ));
-                }
-                Ok(())
-            }
-        }
-    }
-    /// Check a subnet persisted on a network record: a chosen subnet, or
-    /// the link-local IPv6 subnet a first start reports.
-    pub fn validate_saved(&self) -> crate::Result<()> {
-        if self.is_ipv6() && self.is_link_local() {
-            return Ok(());
-        }
-        self.validate_chosen()
-    }
-}
-impl std::str::FromStr for Subnet {
-    type Err = String;
-    fn from_str(text: &str) -> Result<Self, String> {
-        let (address, prefix) = text.split_once('/').ok_or_else(|| {
-            "expected a subnet in CIDR notation, e.g. 192.168.109.0/24 or fd42:1::/64".to_owned()
-        })?;
-        let network = Self {
-            address: address.parse().map_err(|_| "subnet needs an IP address")?,
-            prefix_len: prefix
-                .parse()
-                .map_err(|_| "subnet needs a numeric prefix")?,
-        };
-        network
-            .validate_chosen()
-            .map_err(|error| error.message().to_owned())?;
-        Ok(network)
     }
 }
 
