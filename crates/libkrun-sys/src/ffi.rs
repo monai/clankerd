@@ -47,6 +47,8 @@ unsafe extern "C" {
         flags: u32,
     ) -> i32;
     pub fn krun_set_console_output(ctx_id: u32, c_filepath: *const c_char) -> i32;
+    pub fn krun_disable_implicit_vsock(ctx_id: u32) -> i32;
+    pub fn krun_add_vsock(ctx_id: u32, tsi_features: u32) -> i32;
     /// With `listen`, libkrun binds a unix socket at `c_filepath` and forwards
     /// connections to the guest's vsock `port`.
     pub fn krun_add_vsock_port2(
