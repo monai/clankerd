@@ -19,10 +19,12 @@ pub struct Service {
     pub entries: Mutex<BTreeMap<String, String>>,
     pub history: Mutex<Vec<AttachRecord>>,
     pub failure: Mutex<Option<String>>,
-    pub wrong_prefix: bool,
     /// When set, attach replies report this IPv4 subnet instead of
     /// the requested one, as if the helper picked a new subnet.
     pub reported_ipv4: Option<Subnet>,
+    /// When set, attach replies report this IPv6 subnet instead of
+    /// the requested one, as if the helper picked a new subnet.
+    pub reported_ipv6: Option<Subnet>,
 }
 impl Service {
     pub fn last(&self) -> AttachRecord {
@@ -60,14 +62,10 @@ impl NetworkHelperTransport for Service {
                     .reported_ipv4
                     .map(|subnet| vec![subnet])
                     .unwrap_or_else(|| ipv4.map(|spec| vec![spec.subnet]).unwrap_or_default());
-                response.ipv6 = if self.wrong_prefix {
-                    vec![Subnet {
-                        address: "fd42:bad::".parse::<IpAddr>().unwrap(),
-                        prefix_len: 64,
-                    }]
-                } else {
-                    ipv6.map(|spec| vec![spec.subnet]).unwrap_or_default()
-                };
+                response.ipv6 = self
+                    .reported_ipv6
+                    .map(|subnet| vec![subnet])
+                    .unwrap_or_else(|| ipv6.map(|spec| vec![spec.subnet]).unwrap_or_default());
                 // Like the daemon, a non-bridged reply also carries
                 // its link-local subnet.
                 if *mode != NetworkAttachmentMode::Bridged {
@@ -77,14 +75,10 @@ impl NetworkHelperTransport for Service {
                     });
                 }
                 response.connected = true;
-                // A wrong reported prefix fails the attach in the
-                // daemon, so the machine never becomes attached.
-                if !self.wrong_prefix {
-                    self.entries
-                        .lock()
-                        .unwrap()
-                        .insert(machine_id.clone(), network_id.clone());
-                }
+                self.entries
+                    .lock()
+                    .unwrap()
+                    .insert(machine_id.clone(), network_id.clone());
             }
             Request::Status { machine_id } => {
                 response.connected = self.entries.lock().unwrap().contains_key(machine_id);

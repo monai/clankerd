@@ -21,10 +21,8 @@ impl Vmm for Recording {
         locks: &libclankerd::vmm::VolumeLocks,
     ) -> libclankerd::Result<BootHandle> {
         if let Some(device) = &spec.network_device {
-            // Like NetworkInterfaceHandle::open: attach, accept a
-            // missing reported IPv6 subnet, reject a different
-            // routable one, and save what was reported. No lease
-            // file is ever written.
+            // Like NetworkInterfaceHandle::open: attach and save
+            // what was reported. No lease file is ever written.
             use libclankerd::network::NetworkHelperTransport;
             let response = self
                 .service
@@ -41,16 +39,6 @@ impl Vmm for Recording {
                 return Err(libclankerd::Error::unavailable(
                     "helper did not acknowledge the attachment",
                 ));
-            }
-            let reported_ipv6 = response
-                .ipv6
-                .iter()
-                .copied()
-                .find(|s| s.is_ipv6() && !s.is_link_local());
-            if let (Some(reported), Some(requested)) = (reported_ipv6, device.ipv6)
-                && reported.address != requested.subnet.address
-            {
-                return Err(libclankerd::Error::unavailable("wrong prefix"));
             }
             let state_dir = spec
                 .machine_dir
@@ -312,35 +300,76 @@ fn chosen_subnets_are_sent_as_chosen_and_saved_chosen_stays_chosen() {
     m.remove(true).unwrap();
 }
 #[test]
-fn wrong_prefix_rolls_back_interface_before_vm_boot() {
+fn a_replaced_automatic_ipv6_subnet_is_saved_and_sent_again() {
     let rig = rig_with_service(Arc::new(network::Service {
-        wrong_prefix: true,
+        reported_ipv6: Some(clankerd_network_ipc::Subnet {
+            address: "fd42:2::".parse().unwrap(),
+            prefix_len: 64,
+        }),
         ..Default::default()
     }));
-    // A chosen IPv6 subnet is requested, so a different reported
-    // routable subnet means the machine joined another network.
-    rig.engine
+    let network = rig
+        .engine
         .create_virtual_network(
-            "prefix-net",
+            "replaced-net",
             libclankerd::VirtualNetworkMode::Shared,
-            vec!["fd42:1::/64".parse().unwrap()],
+            Vec::new(),
             None,
         )
         .unwrap();
+    // Seed the saved automatic subnet a first start would have left:
+    // fd42:1::/64, not chosen. The helper now reports fd42:2::/64.
+    libclankerd::network::save_reported_subnets(
+        &rig._env.root().join("state"),
+        &network.id,
+        &clankerd_network_ipc::Response {
+            ipv6: vec![clankerd_network_ipc::Subnet {
+                address: "fd42:1::".parse().unwrap(),
+                prefix_len: 64,
+            }],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let saved = rig.engine.inspect_virtual_network("replaced-net").unwrap();
+    assert_eq!(
+        saved.ipv6.routable_subnet(),
+        Some(libclankerd::Subnet {
+            address: "fd42:1::".parse().unwrap(),
+            prefix_len: 64,
+        })
+    );
+    assert!(!saved.ipv6.chosen);
     let m = rig
         .engine
         .create(
-            Some("prefix"),
+            Some("replaced"),
             sh("sleep 60"),
             HostConfig {
-                network: libclankerd::NetworkSelection::Reference("prefix-net".into()),
+                network: libclankerd::NetworkSelection::Reference("replaced-net".into()),
                 ..Default::default()
             },
         )
         .unwrap();
-    assert!(m.start().is_err());
-    assert_eq!(rig.service.count(), 0);
-    assert!(rig.vmm.specs.lock().unwrap().is_empty());
+    m.start().unwrap();
+    let first = rig.service.last();
+    assert_eq!(first.ipv6.unwrap().subnet.address.to_string(), "fd42:1::");
+    assert!(!first.ipv6.unwrap().chosen);
+    let saved = rig.engine.inspect_virtual_network("replaced-net").unwrap();
+    assert_eq!(
+        saved.ipv6.routable_subnet(),
+        Some(libclankerd::Subnet {
+            address: "fd42:2::".parse().unwrap(),
+            prefix_len: 64,
+        })
+    );
+    assert!(!saved.ipv6.chosen);
+    m.stop(Duration::from_secs(10)).unwrap();
+    m.start().unwrap();
+    let again = rig.service.last();
+    assert_eq!(again.ipv6.unwrap().subnet.address.to_string(), "fd42:2::");
+    assert!(!again.ipv6.unwrap().chosen);
+    m.remove(true).unwrap();
 }
 #[test]
 fn membership_changes_are_sent_to_daemon_only_after_stopping() {

@@ -56,19 +56,6 @@ impl NetworkInterfaceHandle {
                 "daemon did not acknowledge the requested network attachment",
             ));
         }
-        // A missing reported IPv6 subnet is accepted (ticket 03): the
-        // helper takes the requested one as granted. A different
-        // routable subnet means the machine joined another tool's
-        // network. Link-local is not a routable subnet.
-        let reported_ipv6 = routable_ipv6(&reply.response);
-        if let (Some(reported), Some(requested)) = (reported_ipv6, device.ipv6)
-            && reported.address != requested.subnet.address
-        {
-            return Err(std::io::Error::other(format!(
-                "daemon returned IPv6 subnet {}/{} instead of requested {}",
-                reported.address, reported.prefix_len, requested.subnet.address
-            )));
-        }
         // Save the reported subnets before the boot can fail, so the
         // next start sends them.
         save_reported_subnets(&device.state_dir, &device.network_id, &reply.response)?;
@@ -79,15 +66,6 @@ impl NetworkInterfaceHandle {
             connection,
         })
     }
-}
-
-/// The routable IPv6 subnet in a reply, ignoring link-local.
-fn routable_ipv6(response: &Response) -> Option<Subnet> {
-    response
-        .ipv6
-        .iter()
-        .copied()
-        .find(|s| s.is_ipv6() && !s.is_link_local())
 }
 
 /// Persist the subnets a helper attach reported, under the network
