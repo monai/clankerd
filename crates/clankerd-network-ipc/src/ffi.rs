@@ -58,6 +58,5 @@ unsafe extern "C" {
         context: Raw,
         request: extern "C" fn(Raw, Raw, u32, u64, Raw) -> bool,
         disconnected: extern "C" fn(u64, Raw),
-        shutdown: extern "C" fn(Raw),
     ) -> !;
 }

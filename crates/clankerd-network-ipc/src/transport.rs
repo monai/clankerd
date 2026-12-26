@@ -73,7 +73,6 @@ pub fn serve(server: Server) -> ! {
             (&server as *const Server).cast_mut().cast(),
             request,
             disconnected,
-            shutdown,
         )
     }
 }
@@ -106,10 +105,6 @@ extern "C" fn disconnected(connection: u64, context: ffi::Raw) {
     let server = unsafe { &*context.cast::<Server>() };
     (server.disconnected)(connection);
 }
-extern "C" fn shutdown(context: ffi::Raw) {
-    let server = unsafe { &*context.cast::<Server>() };
-    (server.shutdown)();
-}
 
 #[cfg(test)]
 mod tests {
@@ -119,7 +114,6 @@ mod tests {
         Server {
             request,
             disconnected: |_| {},
-            shutdown: || {},
         }
     }
     fn dispatch(message: &Object, server: &Server) -> Object {

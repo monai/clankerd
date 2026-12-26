@@ -1,15 +1,3 @@
-//! Pick one family's subnet when a network first starts.
-//!
-//! The daemon gathers the subnets already in use — the Mac's network
-//! interfaces (via `getifaddrs`) plus every network in its running
-//! table, including one not finished being removed — and asks
-//! [`choose`] once per present family. A chosen subnet that is in use
-//! fails the start; an automatic one reuses its saved subnet when it
-//! is free and otherwise gets a fresh one. An IPv6-only network also
-//! asks for a private IPv4 range here; the daemon logs it and does not
-//! report or save it. This module knows nothing about macOS, so its
-//! tests run on Linux too.
-
 use clankerd_network_ipc::{NetworkAttachmentMode, Subnet, SubnetSpec};
 use std::{
     io::Read,
@@ -105,10 +93,6 @@ fn pick_automatic(family: Family, in_use: &[(Subnet, String)]) -> Result<Subnet,
     }
 }
 
-/// Validate one subnet against its family. The daemon calls this for
-/// every subnet in every attach request, so a subnet from a machine
-/// joining a running network is checked too, not only the first
-/// machine's when [`choose`] runs.
 pub(crate) fn validate(family: Family, subnet: Subnet) -> Result<(), String> {
     match family {
         Family::Ipv4 if !subnet.is_ipv4() => Err("IPv4 subnet must be an IPv4 address".into()),
@@ -139,8 +123,7 @@ pub fn check_reported_ipv6(
 
 /// Resolve one family's subnet for a starting network.
 ///
-/// `requested` is `None` when the family is present but no subnet is
-/// known yet: a fresh automatic subnet is picked (IPv4 always; IPv6
+/// `requested` is `None` when no subnet is known yet: a fresh automatic subnet is picked (IPv4 always; IPv6
 /// on shared networks only — host-only IPv6 stays link-local only,
 /// so `Ok(None)`). `Some` carries a subnet the library saved: with
 /// `chosen` it is the developer's, and it fails the start when in

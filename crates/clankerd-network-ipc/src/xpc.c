@@ -17,12 +17,11 @@ void* clankerd_xpc_connect(void) {
   xpc_connection_resume(connection);
   return connection;
 }
-void clankerd_xpc_serve(void* context, handler_t handler, disconnect_t disconnected, void (*shutdown)(void*)) {
+void clankerd_xpc_serve(void* context, handler_t handler, disconnect_t disconnected) {
   signal(SIGTERM, SIG_IGN);
   dispatch_source_t termination = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0,
                                                          dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0));
   dispatch_source_set_event_handler(termination, ^{
-    shutdown(context);
     exit(0);
   });
   dispatch_resume(termination);

@@ -2,7 +2,7 @@
 use clankerd_network_ipc::{NetworkAttachmentMode, Subnet};
 use std::{
     ffi::{CStr, CString, c_char, c_int, c_void},
-    fmt, io,
+    io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     os::{fd::AsRawFd, unix::net::UnixDatagram},
     sync::Arc,
@@ -21,12 +21,14 @@ unsafe extern "C" {
         prefix: *const c_char,
         shared: *const c_char,
         actual_prefix: *mut *mut c_char,
+        callback_context: *mut c_void,
+        callback: unsafe extern "C" fn(*mut c_void, c_int),
         timed_out: *mut c_int,
     ) -> *mut c_void;
     fn clankerd_vmnet_stop(
         handle: *mut c_void,
         callback_context: *mut c_void,
-        callback: Option<unsafe extern "C" fn(*mut c_void, c_int)>,
+        callback: unsafe extern "C" fn(*mut c_void, c_int),
     ) -> c_int;
     fn clankerd_vmnet_watch(handle: *mut c_void, fd: i32) -> i32;
     fn clankerd_vmnet_read(
@@ -40,34 +42,29 @@ unsafe extern "C" {
     fn clankerd_vmnet_list() -> *mut c_char;
 }
 
-#[derive(Debug)]
 pub enum CreateError {
+    /// macOS may still hold the interface; `late` runs when it is gone.
     TimedOut,
-    Other(String),
-}
-impl fmt::Display for CreateError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TimedOut => f.write_str("vmnet start timed out after 15 seconds"),
-            Self::Other(error) => f.write_str(error),
-        }
-    }
+    Failed(String),
+    /// The caller must stop the interface.
+    Unusable(Interface, String),
 }
 pub enum StopOutcome {
     Stopped,
     TimedOut,
 }
 
-struct LateCompletion {
-    callback: Box<dyn FnOnce(bool) + Send>,
+struct LateCompletion(Box<dyn FnOnce(bool) + Send>);
+impl LateCompletion {
+    fn into_context(late: impl FnOnce(bool) + Send + 'static) -> *mut c_void {
+        Box::into_raw(Box::new(Self(Box::new(late)))).cast()
+    }
+    unsafe fn from_context(context: *mut c_void) -> Self {
+        *unsafe { Box::from_raw(context.cast()) }
+    }
 }
 unsafe extern "C" fn late_completion(context: *mut c_void, success: c_int) {
-    if context.is_null() {
-        return;
-    }
-    let completion = unsafe { Box::from_raw(context.cast::<LateCompletion>()) };
-    let LateCompletion { callback } = *completion;
-    callback(success != 0);
+    (unsafe { LateCompletion::from_context(context) }.0)(success != 0);
 }
 
 pub struct Interface {
@@ -76,23 +73,6 @@ pub struct Interface {
     notifications: UnixDatagram,
 }
 unsafe impl Send for Interface {}
-impl Drop for Interface {
-    fn drop(&mut self) {
-        if self.handle.is_null() {
-            return;
-        }
-        let handle = self.handle;
-        self.handle = std::ptr::null_mut();
-        let result = unsafe { clankerd_vmnet_stop(handle, std::ptr::null_mut(), None) };
-        if result == 1 {
-            eprintln!(
-                "clankerd-network: vmnet interface removal timed out after 15 seconds; helper keeps running"
-            );
-        } else if result != 0 {
-            eprintln!("clankerd-network: vmnet interface removal failed; helper keeps running");
-        }
-    }
-}
 impl Interface {
     /// Create one machine's interface for a network whose subnets the
     /// daemon has resolved.
@@ -102,18 +82,8 @@ impl Interface {
         bridge_interface: Option<&str>,
         ipv4: Option<Subnet>,
         ipv6: Option<Subnet>,
+        late: impl FnOnce(bool) + Send + 'static,
     ) -> Result<Self, CreateError> {
-        let expected = match ipv6 {
-            Some(subnet) => match subnet.address {
-                IpAddr::V6(address) => Some(address),
-                IpAddr::V4(_) => {
-                    return Err(CreateError::Other(
-                        "IPv6 subnet must be an IPv6 address".into(),
-                    ));
-                }
-            },
-            None => None,
-        };
         let range = ipv4.map(ipv4_range);
         let (start, end, mask) = (
             range.as_ref().map(|r| r.0),
@@ -121,31 +91,32 @@ impl Interface {
             range.as_ref().map(|r| r.2),
         );
         let (notifications, wake) =
-            UnixDatagram::pair().map_err(|e| CreateError::Other(e.to_string()))?;
+            UnixDatagram::pair().map_err(|e| CreateError::Failed(e.to_string()))?;
         notifications
             .set_nonblocking(true)
-            .map_err(|e| CreateError::Other(e.to_string()))?;
+            .map_err(|e| CreateError::Failed(e.to_string()))?;
         wake.set_nonblocking(true)
-            .map_err(|e| CreateError::Other(e.to_string()))?;
+            .map_err(|e| CreateError::Failed(e.to_string()))?;
         let wake = Arc::new(wake);
         let strings = [
             Some(interface_id),
             start.map(|a| a.to_string()).as_deref(),
             end.map(|a| a.to_string()).as_deref(),
             mask.map(|a| a.to_string()).as_deref(),
-            expected.map(|p| p.to_string()).as_deref(),
+            ipv6.map(|subnet| subnet.address.to_string()).as_deref(),
             bridge_interface,
         ]
         .map(|s| s.map(CString::new).transpose())
         .into_iter()
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| CreateError::Other(e.to_string()))?;
+        .map_err(|e| CreateError::Failed(e.to_string()))?;
         let p: Vec<_> = strings
             .iter()
             .map(|s| s.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()))
             .collect();
         let mut prefix = std::ptr::null_mut();
         let mut timed_out: c_int = 0;
+        let context = LateCompletion::into_context(late);
         let handle = unsafe {
             let operation = match mode {
                 NetworkAttachmentMode::Shared => CLANKERD_VMNET_SHARED_MODE,
@@ -161,18 +132,19 @@ impl Interface {
                 p[4],
                 p[5],
                 &mut prefix,
+                context,
+                late_completion,
                 &mut timed_out,
             )
         };
+        if timed_out != 0 {
+            return Err(CreateError::TimedOut);
+        }
+        drop(unsafe { LateCompletion::from_context(context) });
         if handle.is_null() {
-            if timed_out != 0 {
-                // Cross-target compilation covers this branch's types and
-                // error mapping. A hung vmnet call cannot be produced on
-                // demand, so this timeout and its late removal in vmnet.c
-                // remain unproved at runtime; the Mac command gets no check.
-                return Err(CreateError::TimedOut);
-            }
-            return Err(CreateError::Other("vmnet interface creation failed".into()));
+            return Err(CreateError::Failed(
+                "vmnet interface creation failed".into(),
+            ));
         }
         let interface = Self {
             handle,
@@ -189,19 +161,15 @@ impl Interface {
             unsafe { libc::free(prefix.cast()) };
             match parsed {
                 Ok(value) => Some(value),
-                Err(error) => {
-                    discard_interface(interface);
-                    return Err(CreateError::Other(error));
-                }
+                Err(error) => return Err(CreateError::Unusable(interface, error)),
             }
         };
         if let Err(error) = crate::subnets::check_reported_ipv6(ipv6, actual) {
-            discard_interface(interface);
-            return Err(CreateError::Other(error));
+            return Err(CreateError::Unusable(interface, error));
         }
         if unsafe { clankerd_vmnet_watch(interface.handle, interface.wake.as_raw_fd()) } != 0 {
-            discard_interface(interface);
-            return Err(CreateError::Other(
+            return Err(CreateError::Unusable(
+                interface,
                 "cannot subscribe to vmnet packet events".into(),
             ));
         }
@@ -212,30 +180,16 @@ impl Interface {
     }
     /// Stop the interface on the calling background thread. On timeout the
     /// helper keeps running, and `late` runs when macOS finishes removing it.
-    pub fn stop<F>(mut self, late: F) -> Result<StopOutcome, String>
-    where
-        F: FnOnce(bool) + Send + 'static,
-    {
-        let context = Box::into_raw(Box::new(LateCompletion {
-            callback: Box::new(late),
-        }));
-        let handle = self.handle;
-        self.handle = std::ptr::null_mut();
-        let result = unsafe { clankerd_vmnet_stop(handle, context.cast(), Some(late_completion)) };
+    pub fn stop(self, late: impl FnOnce(bool) + Send + 'static) -> Result<StopOutcome, String> {
+        let context = LateCompletion::into_context(late);
+        let result = unsafe { clankerd_vmnet_stop(self.handle, context, late_completion) };
+        if result == 1 {
+            return Ok(StopOutcome::TimedOut);
+        }
+        drop(unsafe { LateCompletion::from_context(context) });
         match result {
-            0 => {
-                unsafe { drop(Box::from_raw(context.cast::<LateCompletion>())) };
-                Ok(StopOutcome::Stopped)
-            }
-            1 => Ok(StopOutcome::TimedOut),
-            2 => {
-                unsafe { drop(Box::from_raw(context.cast::<LateCompletion>())) };
-                Err("vmnet interface stop failed".into())
-            }
-            other => {
-                unsafe { drop(Box::from_raw(context.cast::<LateCompletion>())) };
-                Err(format!("vmnet interface stop returned {other}"))
-            }
+            0 => Ok(StopOutcome::Stopped),
+            _ => Err("failed".into()),
         }
     }
 }
@@ -266,16 +220,6 @@ impl crate::packets::PacketIo for Interface {
             _ => Err(io::Error::other("vmnet write failed")),
         }
     }
-}
-
-pub(crate) fn discard_interface(interface: Interface) {
-    let _worker = std::thread::spawn(move || match interface.stop(|_| {}) {
-        Ok(StopOutcome::Stopped) => {}
-        Ok(StopOutcome::TimedOut) => eprintln!(
-            "clankerd-network: failed start cleanup timed out after 15 seconds; helper keeps running"
-        ),
-        Err(error) => eprintln!("clankerd-network: failed start cleanup: {error}"),
-    });
 }
 
 fn ipv4_range(subnet: Subnet) -> (Ipv4Addr, Ipv4Addr, Ipv4Addr) {

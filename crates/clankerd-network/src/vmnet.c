@@ -55,10 +55,6 @@ int clankerd_vmnet_stop(clankerd_interface* handle, void* callback_context,
     free(handle);
     return CLANKERD_VMNET_STOP_OK;
   }
-  // Reviewed by hand here; C against the macOS SDK is compiled on the Mac,
-  // not on this Linux host. A hung vmnet call cannot be produced on demand,
-  // so this timeout and the late completion cleanup remain unproved at
-  // runtime. The Mac command gets no check.
   fprintf(stderr, "clankerd-network: vmnet_stop_interface timed out after 15 seconds\n");
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
@@ -68,10 +64,16 @@ int clankerd_vmnet_stop(clankerd_interface* handle, void* callback_context,
       fprintf(stderr, "clankerd-network: vmnet_stop_interface late completion status=%u\n", final_status);
     dispatch_release(handle->queue);
     free(handle);
-    if (callback)
-      callback(callback_context, final_status == VMNET_SUCCESS ? 1 : 0);
+    callback(callback_context, final_status == VMNET_SUCCESS);
   });
   return CLANKERD_VMNET_STOP_TIMEOUT;
+}
+static void discard(clankerd_interface* handle, void* callback_context, clankerd_vmnet_stop_callback callback,
+                    int* timed_out) {
+  int stopped = clankerd_vmnet_stop(handle, callback_context, callback);
+  if (stopped == CLANKERD_VMNET_STOP_TIMEOUT) *timed_out = 1;
+  if (stopped == CLANKERD_VMNET_STOP_ERROR)
+    fprintf(stderr, "clankerd-network: cannot remove failed vmnet interface\n");
 }
 const uint64_t CLANKERD_VMNET_SHARED_MODE = VMNET_SHARED_MODE;
 const uint64_t CLANKERD_VMNET_HOST_MODE = VMNET_HOST_MODE;
@@ -79,8 +81,8 @@ const uint64_t CLANKERD_VMNET_BRIDGED_MODE = VMNET_BRIDGED_MODE;
 
 clankerd_interface* clankerd_vmnet_create(const char* identity, uint64_t operation, const char* start, const char* end,
                                           const char* mask, const char* prefix, const char* shared,
-                                          char** actual_prefix, int* timed_out) {
-  if (timed_out) *timed_out = 0;
+                                          char** actual_prefix, void* callback_context,
+                                          clankerd_vmnet_stop_callback callback, int* timed_out) {
   uuid_t id;
   if (uuid_parse(identity, id)) return NULL;
   clankerd_interface* handle = calloc(1, sizeof(*handle));
@@ -103,42 +105,29 @@ clankerd_interface* clankerd_vmnet_create(const char* identity, uint64_t operati
     dispatch_semaphore_signal(done);
   });
   xpc_release(desc);
+  if (!handle->interface) {
+    fprintf(stderr, "clankerd-network: vmnet_start_interface returned no interface\n");
+    return NULL;
+  }
   if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, CLANKERD_VMNET_TIMEOUT_NS)) != 0) {
-    if (timed_out) *timed_out = 1;
-    // Reviewed by hand here; C against the macOS SDK is compiled on the Mac,
-    // not on this Linux host. A hung vmnet call cannot be produced on demand,
-    // so this timeout and the late completion cleanup remain unproved at
-    // runtime. The Mac command gets no check.
+    *timed_out = 1;
     fprintf(stderr, "clankerd-network: vmnet_start_interface timed out after 15 seconds\n");
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
       dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
       dispatch_release(done);
-      if (metadata) {
-        xpc_release(metadata);
-        metadata = NULL;
-      }
-      if (handle->interface) {
-        int stopped = clankerd_vmnet_stop(handle, NULL, NULL);
-        if (stopped == CLANKERD_VMNET_STOP_ERROR)
-          fprintf(stderr, "clankerd-network: cannot remove late vmnet interface\n");
-      } else {
-        dispatch_release(handle->queue);
-        free(handle);
-      }
+      if (metadata) xpc_release(metadata);
+      int started = status == VMNET_SUCCESS;
+      int stopped = clankerd_vmnet_stop(handle, callback_context, callback);
+      if (stopped != CLANKERD_VMNET_STOP_TIMEOUT)
+        callback(callback_context, !started || stopped == CLANKERD_VMNET_STOP_OK);
     });
     return NULL;
   }
   dispatch_release(done);
-  if (!handle->interface || status != VMNET_SUCCESS || !metadata) {
+  if (status != VMNET_SUCCESS || !metadata) {
+    fprintf(stderr, "clankerd-network: vmnet_start_interface status=%u\n", status);
     if (metadata) xpc_release(metadata);
-    if (handle->interface) {
-      int stopped = clankerd_vmnet_stop(handle, NULL, NULL);
-      if (stopped == CLANKERD_VMNET_STOP_ERROR)
-        fprintf(stderr, "clankerd-network: cannot remove failed vmnet interface\n");
-    } else {
-      dispatch_release(handle->queue);
-      free(handle);
-    }
+    discard(handle, callback_context, callback, timed_out);
     return NULL;
   }
   uint64_t mtu = xpc_dictionary_get_uint64(metadata, vmnet_mtu_key);
@@ -149,9 +138,7 @@ clankerd_interface* clankerd_vmnet_create(const char* identity, uint64_t operati
   if (mtu < 576 || mtu > 65535 || handle->max_packet < mtu + 14 || handle->max_packet > 65536) {
     free(*actual_prefix);
     *actual_prefix = NULL;
-    int stopped = clankerd_vmnet_stop(handle, NULL, NULL);
-    if (stopped == CLANKERD_VMNET_STOP_ERROR)
-      fprintf(stderr, "clankerd-network: cannot remove invalid vmnet interface\n");
+    discard(handle, callback_context, callback, timed_out);
     return NULL;
   }
   return handle;
