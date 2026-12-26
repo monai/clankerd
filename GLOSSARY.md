@@ -50,10 +50,10 @@ The operating system and software running inside a machine.
 ### Networking
 
 **IP family**:
-IPv4 or IPv6. A network has one or both, and neither is preferred.
+IPv4 or IPv6. Every network has both, and neither is preferred.
 
 **Virtual network**:
-A named network with a mode and one or both IP families. Shared and host-only networks have subnets for each family they have; bridged networks have a bridge interface instead of subnets. It can exist before any machine joins.
+A named network with a mode and both IP families. Shared and host-only networks have subnets; bridged networks have a bridge interface instead of subnets. It can exist before any machine joins.
 _Avoid_: Group or domain as the name of the network object; subnet when referring to membership.
 
 **Virtual network mode**:
@@ -71,7 +71,7 @@ An IP address range assigned to a network, expressed using an address and prefix
 _Avoid_: IP address class when describing the network's address range.
 
 **Default network**:
-The virtual network named `default`. A machine that names no network joins it; Clankerd creates it, shared with both IP families, when a machine first needs it. It is an ordinary virtual network, stored by ID like any other.
+The virtual network named `default`. A machine that names no network joins it; Clankerd creates it, shared, when a machine first needs it. It is an ordinary virtual network, stored by ID like any other.
 
 **Shared network**:
 A virtual network that supplies built-in Internet access in addition to connectivity with the host and peers.

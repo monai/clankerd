@@ -41,7 +41,7 @@ Machine actions have root shortcuts. Machine `ls` uses shortcut `ps`; image `ls`
 
 Global options precede the resource. Action options precede operands. After create/run IMAGE or exec MACHINE, remaining tokens are literal guest argv. Invoke a guest shell explicitly when shell interpretation is required. CLI settings override environment settings, then defaults.
 
-Creation accepts `--name`, `--env`, `--user`, `--workdir`, `--entrypoint`, `--interactive`, `--tty`, `--stop-signal`, `--cpus`, `--memory`, `--pull`, `--network`, `--bridge-interface`, `--mount`, `--volume` and `--socket`. Exec has its own environment/user/workdir/stdin/TTY overrides. Update changes host settings plus `--mount-add`, `--mount-remove`, `--socket-add` and `--socket-remove`. Update and reimage require stopped machines. Network and physical bridge selections conflict. Inspect the actual command help before composing operands.
+Creation accepts `--name`, `--env`, `--user`, `--workdir`, `--entrypoint`, `--interactive`, `--tty`, `--stop-signal`, `--cpus`, `--memory`, `--pull`, `--network`, `--mount`, `--volume` and `--socket`. Exec has its own environment/user/workdir/stdin/TTY overrides. Update changes host settings plus `--mount-add`, `--mount-remove`, `--socket-add` and `--socket-remove`. Update and reimage require stopped machines. `network create` accepts `--mode`, `--bridge-interface` and `--subnet`. Inspect the actual command help before composing operands.
 
 Image pulls target linux/arm64. Pull policies are missing, always and never. A crashed machine stays `dead` until started again. Registry tests require real connectivity or an explicit registry fixture. Do not infer authentication support from historical scripts.
 

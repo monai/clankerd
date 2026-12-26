@@ -121,34 +121,35 @@ Linux ownership and permissions in host extended attributes.
 "$vmctl" network inspect team
 ```
 
-Machines join the `default` network when no `--network` is given; Clankerd
-creates it, shared with both IP families, on first use. Networks are stored
-by ID, and a machine's record holds its network's ID. Choose `host-only`
-for host and peer access without built-in Internet access. Create a
+Every network has both IP families. Machines join the `default` network when
+no `--network` is given; Clankerd creates it, shared, on first use. Networks
+are stored by ID, and a machine's record holds its network's ID. Choose
+`host-only` for host and peer access without built-in Internet access. Create a
 `bridged` network with `--bridge-interface en0` to join the physical LAN.
-Use `--network none` for a
-machine with no network interface; it still runs, and exec, logs, stop,
-mounts and sockets work on it.
+Use `--network none` for a machine with no network interface; it still runs,
+and exec, logs, stop, mounts and sockets work on it.
 
-Choose a network's subnets with `--subnet`, once for each family:
+Choose a network's subnets with `--subnet`, at most once for each family:
 
 ```sh
-"$vmctl" network create --subnet 192.168.120.0/24 --subnet fd42:1::/64 team
+"$vmctl" network create --subnet 192.168.120.0/24 --subnet fd42:1::/64 lab
 ```
 
 An IPv4 subnet is an aligned RFC 1918 prefix from /8 to /30; an IPv6
-subnet is an aligned /64 from `fd00::/8`. Naming a subnet also selects
-its family, so `--subnet 192.168.120.0/24` alone makes an IPv4-only
-network. In MCP, `subnet` is an array with the same entries. Without
-`--subnet`, the network helper picks subnets when the network first
-starts, avoiding subnets already in use on the Mac, and the network
-keeps them between starts. A chosen subnet that is already in use
-fails the start with an error naming the subnet and what uses it;
-two networks may hold the same chosen subnet, but they cannot run
-at the same time. A chosen IPv6 subnet on a host-only network is
-accepted at creation and fails at start; create such a network
-without `--subnet` instead. Bridged networks take no `--subnet`:
-the LAN supplies the addresses.
+subnet is an aligned /64 from `fd00::/8`. A `--subnet` for one family leaves
+the other automatic. In MCP, `subnet` is an array with the same entries.
+The network helper picks automatic subnets when the network first starts,
+avoiding subnets already in use on the Mac. The network keeps them between
+starts, and the helper replaces one that has since been taken. A host-only
+network gets no automatic routable IPv6 subnet, only the link-local one.
+
+A chosen subnet that is already in use fails the start with an error naming
+the subnet and what uses it. Two networks may hold the same chosen subnet,
+but they cannot run at the same time. If macOS does not provide the requested
+IPv6 subnet, the start fails. A chosen IPv6 subnet on a host-only network is
+accepted at creation and fails at start; create such a network without an
+IPv6 `--subnet`. Bridged networks take no `--subnet`: the LAN supplies the
+addresses.
 
 Change network membership with `vmctl machine update --network NAME MACHINE`
 while the machine is stopped. Remove a virtual network after all machines leave it. Cross-network access
@@ -267,7 +268,7 @@ All Rust components live under `crates/`:
 | `crates/libkrun-sys/` | Rust bindings and boot configuration for libkrun |
 | `cmake/` | Build graph and locked guest distribution inputs |
 | `crates/clankerd-guestd/rootfs/` | Guest management environment policy |
-| `tests/support/` | Shared test support files |
+| `crates/test-support/` | Shared test support code |
 | `cmake/tests/` | Build-contract tests |
 | `images/` | Docker image recipes and startup helpers for running Docker inside a machine |
 | `docs/` | Agent conventions and architectural decisions |
@@ -303,9 +304,9 @@ macOS-only paths; unprivileged runs also omit mounted-filesystem tests.
 
 On a Mac, build the signed bundle and run `test-native` for bind semantics,
 `verify-host-lifecycle` for lifecycle assertions, or `verify-host-networking`
-for the one-command networking check (dead-network boot, IPv4/IPv6 timing on
-shared and host-only networks, IPv4 reuse after a restart, and idle-machine
-silence) through CMake. The networking check needs the network helper
+for the one-command networking check (starts and stops, subnet choice,
+address timing, traffic and isolation of `--network none`) through CMake. The
+networking check needs the network helper
 installed from the same bundle (administrator authorization) and registry
 access; on Linux its target fails with a reason instead of running. See the
 [verification skill](.agents/skills/verify-clankerd/SKILL.md) for prerequisites and evidence.
