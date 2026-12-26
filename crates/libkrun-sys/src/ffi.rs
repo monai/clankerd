@@ -36,7 +36,7 @@ unsafe extern "C" {
         semantics: u32,
     ) -> i32;
     /// Attach virtio-net to a configured datagram FD (NULL path). A successful
-    /// call transfers descriptor ownership to libkrun. Clankerd uses no optional
+    /// call transfers descriptor ownership to libkrun. clankerd uses no optional
     /// offloads or connection preamble. Signature from libkrun v1.19.6.
     pub fn krun_add_net_unixgram(
         ctx_id: u32,

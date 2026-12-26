@@ -293,7 +293,7 @@ fn local_subnets() -> Result<Vec<(Subnet, String)>, String> {
                                     address: IpAddr::V4(masked),
                                     prefix_len: prefix,
                                 },
-                                format!("Mac network interface {name} (not a Clankerd network)"),
+                                format!("Mac network interface {name} (not a clankerd network)"),
                             ));
                         }
                     }
@@ -317,7 +317,7 @@ fn local_subnets() -> Result<Vec<(Subnet, String)>, String> {
                                         prefix_len: prefix,
                                     },
                                     format!(
-                                        "Mac network interface {name} (not a Clankerd network)"
+                                        "Mac network interface {name} (not a clankerd network)"
                                     ),
                                 ));
                             }

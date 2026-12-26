@@ -110,12 +110,12 @@ impl<S> Registry<S> {
                 network.clone()
             }
             None => {
-                // Clankerd networks first: a running one also shows up as a
+                // clankerd networks first: a running one also shows up as a
                 // Mac interface, and the error must name the network.
                 let mut in_use = Vec::new();
                 for (id, network) in &self.networks {
                     for subnet in [network.ipv4, network.ipv6].into_iter().flatten() {
-                        in_use.push((subnet, format!("Clankerd network {id}")));
+                        in_use.push((subnet, format!("clankerd network {id}")));
                     }
                 }
                 in_use.extend(local_subnets()?);
@@ -265,7 +265,7 @@ mod tests {
         });
         assert_eq!(
             step(&mut registry, &third).unwrap_err(),
-            "subnet 192.168.65.0/24 is already in use by Clankerd network first"
+            "subnet 192.168.65.0/24 is already in use by clankerd network first"
         );
         registry.removed(first_id);
         assert_eq!(start(&mut registry, &third).1.ipv4, first.ipv4);

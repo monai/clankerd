@@ -4,7 +4,7 @@ status: retired
 
 # Isolate virtual networks by membership
 
-This record describes the former PF enforcement design. Clankerd now delegates
+This record describes the former PF enforcement design. clankerd now delegates
 cross-network reachability to macOS routing and firewall policy.
 
 The former design used distinct subnets and host PF rules to allow communication

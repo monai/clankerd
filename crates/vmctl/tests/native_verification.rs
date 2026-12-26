@@ -910,7 +910,7 @@ fn networking_check_reports_address_timing_reuse_and_idle_silence() {
     // (4) Idle / no outside connection. Seam: guest /proc/net/tcp{,6}
     // after 5s idle, asserting no ESTABLISHED (state 01) socket with a
     // non-loopback, non-unspecified remote. The workload is only
-    // `sleep`, so any such socket would be Clankerd's own. This is
+    // `sleep`, so any such socket would be clankerd's own. This is
     // indirect proof: it covers persistent TCP, not UDP/DHCP or ICMP.
     native.ok(&[
         "machine",

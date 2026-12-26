@@ -33,7 +33,7 @@ fn overlaps(a: Subnet, b: Subnet) -> bool {
 
 /// The first in-use entry overlapping `subnet`, if any, as the error a
 /// taken chosen subnet reports: the requested subnet, and what uses it
-/// (a Clankerd network, or a Mac interface, which is not one).
+/// (a clankerd network, or a Mac interface, which is not one).
 fn in_use_error(requested: Subnet, in_use: &[(Subnet, String)]) -> Option<String> {
     in_use
         .iter()
@@ -192,10 +192,10 @@ mod tests {
             .collect()
     }
     fn clankerd(id: &str) -> String {
-        format!("Clankerd network {id}")
+        format!("clankerd network {id}")
     }
     fn interface(name: &str) -> String {
-        format!("Mac network interface {name} (not a Clankerd network)")
+        format!("Mac network interface {name} (not a clankerd network)")
     }
 
     #[test]
@@ -274,7 +274,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("192.168.105.0/24"), "{error}");
-        assert!(error.contains("Clankerd network team"), "{error}");
+        assert!(error.contains("clankerd network team"), "{error}");
         let error = choose(
             &by_clankerd,
             Family::Ipv6,
@@ -283,7 +283,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("fd42:1::/64"), "{error}");
-        assert!(error.contains("Clankerd network team"), "{error}");
+        assert!(error.contains("clankerd network team"), "{error}");
 
         let by_interface = in_use(vec![
             (v4("192.168.105.0/24"), &interface("en0")),
@@ -298,7 +298,7 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("192.168.105.0/24"), "{error}");
         assert!(error.contains("Mac network interface en0"), "{error}");
-        assert!(error.contains("not a Clankerd network"), "{error}");
+        assert!(error.contains("not a clankerd network"), "{error}");
         let error = choose(
             &by_interface,
             Family::Ipv6,
@@ -308,7 +308,7 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("fd42:1::/64"), "{error}");
         assert!(error.contains("Mac network interface en0"), "{error}");
-        assert!(error.contains("not a Clankerd network"), "{error}");
+        assert!(error.contains("not a clankerd network"), "{error}");
 
         // A free chosen subnet is used as given.
         assert_eq!(

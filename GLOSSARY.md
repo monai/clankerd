@@ -1,6 +1,6 @@
-# Clankerd
+# clankerd
 
-Clankerd manages machines, their connectivity, and their storage.
+clankerd manages machines, their connectivity, and their storage.
 
 ## Naming convention
 
@@ -8,16 +8,22 @@ Clankerd manages machines, their connectivity, and their storage.
 - Keep the term's words in order. Change case and separators to match the identifier. Use abbreviations only when they are part of the glossary term.
 - Add words that distinguish what the value represents or how callers use it. Omit a qualifier from a member name when its owner supplies the same meaning.
 - Keep third-party spellings where the third party requires them. Use glossary terms elsewhere.
-- When changing a Clankerd name, update its definition and all uses together. Leave no alias for the previous name.
+- When changing a clankerd name, update its definition and all uses together. Leave no alias for the previous name.
 
 Write *moon lantern* as `MoonLantern`, `moon_lantern`, or `moon-lantern`. Use `MoonLanternSpec` for creation inputs and `MoonLanternHandle` for access to an opened lantern. Use `MoonLanternGlowMode` for the type and `glow_mode` for the field on `MoonLantern`.
 
 ## Language
 
+### Product
+
+**clankerd**:
+The name of this product. Write it in lowercase everywhere, also at the start of a sentence and in headings. Change its case only where an identifier requires it, as in `CLANKERD_STATE_DIR`.
+_Avoid_: Clankerd
+
 ### Resources and operations
 
 **Resource**:
-A machine, OCI image, virtual network or volume managed by Clankerd.
+A machine, OCI image, virtual network or volume managed by clankerd.
 
 **Resource identifier (ID)**:
 The canonical identity of a resource. Use the full generated ID for a machine or virtual network, the image digest for an OCI image and the volume name for a volume. The abbreviation ID is permitted.
@@ -71,7 +77,7 @@ An IP address range assigned to a network, expressed using an address and prefix
 _Avoid_: IP address class when describing the network's address range.
 
 **Default network**:
-The virtual network named `default`. A machine that names no network joins it; Clankerd creates it, shared, when a machine first needs it. It is an ordinary virtual network, stored by ID like any other.
+The virtual network named `default`. A machine that names no network joins it; clankerd creates it, shared, when a machine first needs it. It is an ordinary virtual network, stored by ID like any other.
 
 **Shared network**:
 A virtual network that supplies built-in Internet access in addition to connectivity with the host and peers.
