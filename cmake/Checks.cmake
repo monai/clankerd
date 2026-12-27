@@ -104,10 +104,10 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
         COMMAND "${CLANKERD_CARGO_TARGET_DIR}/release/uniffi-bindgen" generate --language swift --no-format --out-dir "${CMAKE_BINARY_DIR}/swift/generated" "${CLANKERD_CARGO_TARGET_DIR}/release/libclankerd_ffi.a"
         COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_ffi.swift" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFI/"
         COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_commands.swift" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFI/"
-        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_ffiFFI.h" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFIFFI/"
-        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_ffiFFI.modulemap" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFIFFI/module.modulemap"
-        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_commandsFFI.h" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdCommandsFFI/"
-        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_commandsFFI.modulemap" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdCommandsFFI/module.modulemap"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_ffiFFI.h" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFIFFI/include/"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_ffiFFI.modulemap" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFIFFI/include/module.modulemap"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_commandsFFI.h" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdCommandsFFI/include/"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_commandsFFI.modulemap" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdCommandsFFI/include/module.modulemap"
         COMMAND swift build --package-path "${CMAKE_BINARY_DIR}/swift/ClankerdFFI" -Xlinker "-L${CLANKERD_CARGO_TARGET_DIR}/release"
         WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 else()
