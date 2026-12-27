@@ -1,0 +1,524 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>clankerd wireframe kit</title>
+<link rel="stylesheet" href="wireframe.css">
+<style>
+.kit-item { padding: 20px 24px; border-bottom: 1px solid var(--line); }
+.kit-item > h2 { font-size: 15px; margin-bottom: 12px; }
+.kit-pair { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.kit-demo { min-width: 460px; max-width: 100%; }
+.kit-pair > pre { flex: 1; min-width: 420px; max-height: 420px; overflow: auto; padding: 10px; background: #fff; border: 1px dashed var(--line2); font: 11px/1.45 var(--mono); }
+</style>
+<header class="wf-header"><h1>clankerd wireframe kit</h1><p><a href="#c0">Window with unified toolbar</a> · <a href="#c1">Inactive window and small panel</a> · <a href="#c2">NSSplitView layouts</a> · <a href="#c3">Source list sidebar</a> · <a href="#c4">NSTableView</a> · <a href="#c5">Table empty state</a> · <a href="#c6">NSOutlineView</a> · <a href="#c7">Inspector</a> · <a href="#c8">Classic form</a> · <a href="#c9">Grouped inset form</a> · <a href="#c10">Push buttons</a> · <a href="#c11">Text fields</a> · <a href="#c12">Pop-up, pull-down, combo, stepper</a> · <a href="#c13">NSSlider</a> · <a href="#c14">Checkbox, radio, switch, segmented, path</a> · <a href="#c15">NSTabView and NSBox</a> · <a href="#c16">Indicators and image well</a> · <a href="#c17">Console and terminal</a> · <a href="#c18">Sheet</a> · <a href="#c19">Assistant step sheet</a> · <a href="#c20">NSAlert</a> · <a href="#c21">NSPopover and tooltip</a> · <a href="#c22">NSMenu</a> · <a href="#c23">Menu bar and menu bar extra</a> · <a href="#c24">Notification and drop target</a> · <a href="#c25">Template gallery</a> · <a href="#c26">Annotations and story step (not macOS)</a> · <a href="#c27">Walkthrough page shell (not macOS)</a></p></header>
+<section class="kit-item" id="c0"><h2>Window with unified toolbar</h2><div class="kit-pair"><div class="kit-demo"><div class="NSWindow w-720x480">
+  <div class="NSToolbar">
+    <span class="traffic-lights"><i></i><i></i><i></i></span>
+    <span class="NSToolbarItem"><span class="sym">side</span></span>
+    <span class="title">Machines<span class="subtitle">3 running</span></span>
+    <span class="spacer"></span>
+    <span class="NSToolbarItem">▶</span><span class="NSToolbarItem">■</span>
+    <span class="NSSegmentedControl"><span class="is-selected">All</span><span>Running</span></span>
+    <span class="NSPopUpButton pull-down">⋯</span>
+    <span class="NSSearchField" style="width:120px">Search</span>
+    <span class="NSToolbarItem is-selected"><span class="sym">insp</span></span>
+  </div>
+  <div class="content">Window content</div>
+</div></div><pre>&lt;div class=&quot;NSWindow w-720x480&quot;&gt;
+  &lt;div class=&quot;NSToolbar&quot;&gt;
+    &lt;span class=&quot;traffic-lights&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;
+    &lt;span class=&quot;NSToolbarItem&quot;&gt;&lt;span class=&quot;sym&quot;&gt;side&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;title&quot;&gt;Machines&lt;span class=&quot;subtitle&quot;&gt;3 running&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;spacer&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;NSToolbarItem&quot;&gt;▶&lt;/span&gt;&lt;span class=&quot;NSToolbarItem&quot;&gt;■&lt;/span&gt;
+    &lt;span class=&quot;NSSegmentedControl&quot;&gt;&lt;span class=&quot;is-selected&quot;&gt;All&lt;/span&gt;&lt;span&gt;Running&lt;/span&gt;&lt;/span&gt;
+    &lt;span class=&quot;NSPopUpButton pull-down&quot;&gt;⋯&lt;/span&gt;
+    &lt;span class=&quot;NSSearchField&quot; style=&quot;width:120px&quot;&gt;Search&lt;/span&gt;
+    &lt;span class=&quot;NSToolbarItem is-selected&quot;&gt;&lt;span class=&quot;sym&quot;&gt;insp&lt;/span&gt;&lt;/span&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;content&quot;&gt;Window content&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c1"><h2>Inactive window and small panel</h2><div class="kit-pair"><div class="kit-demo"><div class="row">
+  <div class="NSWindow panel">
+    <div class="NSTitlebar"><span class="traffic-lights"><i></i><i></i><i></i></span><span class="title">Get Info</span></div>
+    <div class="content">Key window</div>
+  </div>
+  <div class="NSWindow panel is-inactive">
+    <div class="NSTitlebar"><span class="traffic-lights"><i></i><i></i><i></i></span><span class="title">Get Info</span></div>
+    <div class="content">Background window</div>
+  </div>
+</div></div><pre>&lt;div class=&quot;row&quot;&gt;
+  &lt;div class=&quot;NSWindow panel&quot;&gt;
+    &lt;div class=&quot;NSTitlebar&quot;&gt;&lt;span class=&quot;traffic-lights&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;&lt;span class=&quot;title&quot;&gt;Get Info&lt;/span&gt;&lt;/div&gt;
+    &lt;div class=&quot;content&quot;&gt;Key window&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;NSWindow panel is-inactive&quot;&gt;
+    &lt;div class=&quot;NSTitlebar&quot;&gt;&lt;span class=&quot;traffic-lights&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;&lt;span class=&quot;title&quot;&gt;Get Info&lt;/span&gt;&lt;/div&gt;
+    &lt;div class=&quot;content&quot;&gt;Background window&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c2"><h2>NSSplitView layouts</h2><div class="kit-pair"><div class="kit-demo"><div class="col">
+<div class="NSWindow" style="width:720px;height:170px">
+  <div class="NSTitlebar"><span class="traffic-lights"><i></i><i></i><i></i></span><span class="title">Split</span></div>
+  <div class="NSSplitView">
+    <div class="sidebar"><div class="pad">sidebar</div></div>
+    <div class="content"><div class="pad">content</div></div>
+  </div>
+</div>
+<div class="NSWindow" style="width:720px;height:170px">
+  <div class="NSTitlebar"><span class="traffic-lights"><i></i><i></i><i></i></span><span class="title">Split</span></div>
+  <div class="NSSplitView">
+    <div class="sidebar"><div class="pad">sidebar</div></div>
+    <div class="content"><div class="pad">content</div></div>
+    <div class="inspector"><div class="pad">inspector</div></div>
+  </div>
+</div>
+<div class="NSWindow" style="width:720px;height:170px">
+  <div class="NSTitlebar"><span class="traffic-lights"><i></i><i></i><i></i></span><span class="title">Split</span></div>
+  <div class="NSSplitView">
+    <div class="sidebar"><div class="pad">sidebar</div></div>
+    <div class="list"><div class="pad">list</div></div>
+    <div class="detail"><div class="pad">detail</div></div>
+  </div>
+</div>
+</div></div><pre>&lt;div class=&quot;col&quot;&gt;
+&lt;div class=&quot;NSWindow&quot; style=&quot;width:720px;height:170px&quot;&gt;
+  &lt;div class=&quot;NSTitlebar&quot;&gt;&lt;span class=&quot;traffic-lights&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;&lt;span class=&quot;title&quot;&gt;Split&lt;/span&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSSplitView&quot;&gt;
+    &lt;div class=&quot;sidebar&quot;&gt;&lt;div class=&quot;pad&quot;&gt;sidebar&lt;/div&gt;&lt;/div&gt;
+    &lt;div class=&quot;content&quot;&gt;&lt;div class=&quot;pad&quot;&gt;content&lt;/div&gt;&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;
+&lt;div class=&quot;NSWindow&quot; style=&quot;width:720px;height:170px&quot;&gt;
+  &lt;div class=&quot;NSTitlebar&quot;&gt;&lt;span class=&quot;traffic-lights&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;&lt;span class=&quot;title&quot;&gt;Split&lt;/span&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSSplitView&quot;&gt;
+    &lt;div class=&quot;sidebar&quot;&gt;&lt;div class=&quot;pad&quot;&gt;sidebar&lt;/div&gt;&lt;/div&gt;
+    &lt;div class=&quot;content&quot;&gt;&lt;div class=&quot;pad&quot;&gt;content&lt;/div&gt;&lt;/div&gt;
+    &lt;div class=&quot;inspector&quot;&gt;&lt;div class=&quot;pad&quot;&gt;inspector&lt;/div&gt;&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;
+&lt;div class=&quot;NSWindow&quot; style=&quot;width:720px;height:170px&quot;&gt;
+  &lt;div class=&quot;NSTitlebar&quot;&gt;&lt;span class=&quot;traffic-lights&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;&lt;span class=&quot;title&quot;&gt;Split&lt;/span&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSSplitView&quot;&gt;
+    &lt;div class=&quot;sidebar&quot;&gt;&lt;div class=&quot;pad&quot;&gt;sidebar&lt;/div&gt;&lt;/div&gt;
+    &lt;div class=&quot;list&quot;&gt;&lt;div class=&quot;pad&quot;&gt;list&lt;/div&gt;&lt;/div&gt;
+    &lt;div class=&quot;detail&quot;&gt;&lt;div class=&quot;pad&quot;&gt;detail&lt;/div&gt;&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c3"><h2>Source list sidebar</h2><div class="kit-pair"><div class="kit-demo"><div class="NSSplitView" style="height:230px;width:220px">
+  <div class="sidebar NSSourceList">
+    <h4>Library</h4>
+    <div class="item is-selected is-focused"><span class="sym">m</span>Machines<span class="badge">3</span></div>
+    <div class="item"><span class="sym">img</span>Images</div>
+    <div class="item"><span class="sym">vol</span>Volumes</div>
+    <div class="item"><span class="disclosure open"></span>Networks</div>
+    <div class="item level-1 is-selected"><span class="sym">net</span>default</div>
+    <div class="item level-1"><span class="sym">net</span>lab</div>
+  </div>
+</div></div><pre>&lt;div class=&quot;NSSplitView&quot; style=&quot;height:230px;width:220px&quot;&gt;
+  &lt;div class=&quot;sidebar NSSourceList&quot;&gt;
+    &lt;h4&gt;Library&lt;/h4&gt;
+    &lt;div class=&quot;item is-selected is-focused&quot;&gt;&lt;span class=&quot;sym&quot;&gt;m&lt;/span&gt;Machines&lt;span class=&quot;badge&quot;&gt;3&lt;/span&gt;&lt;/div&gt;
+    &lt;div class=&quot;item&quot;&gt;&lt;span class=&quot;sym&quot;&gt;img&lt;/span&gt;Images&lt;/div&gt;
+    &lt;div class=&quot;item&quot;&gt;&lt;span class=&quot;sym&quot;&gt;vol&lt;/span&gt;Volumes&lt;/div&gt;
+    &lt;div class=&quot;item&quot;&gt;&lt;span class=&quot;disclosure open&quot;&gt;&lt;/span&gt;Networks&lt;/div&gt;
+    &lt;div class=&quot;item level-1 is-selected&quot;&gt;&lt;span class=&quot;sym&quot;&gt;net&lt;/span&gt;default&lt;/div&gt;
+    &lt;div class=&quot;item level-1&quot;&gt;&lt;span class=&quot;sym&quot;&gt;net&lt;/span&gt;lab&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c4"><h2>NSTableView</h2><div class="kit-pair"><div class="kit-demo"><div style="width:520px">
+  <div class="NSScrollView">
+    <table class="NSTableView">
+      <tr><th class="sorted">Name</th><th>Status</th><th>Image</th></tr>
+      <tr><td>clankerd <span class="secondary mono">3f9a1c2b77e0</span></td><td><span class="dot running"></span>Up</td><td>sandbox:full</td></tr>
+      <tr class="is-selected"><td>dev</td><td><span class="dot running"></span>Up</td><td>debian:trixie</td></tr>
+      <tr class="is-selected"><td>dind</td><td><span class="dot"></span>Exited (0)</td><td>clankerd-dind</td></tr>
+      <tr><td>worker</td><td><span class="dot error"></span>Dead</td><td>debian:trixie</td></tr>
+    </table>
+  </div>
+  <div class="NSTableView-bar"><span>+</span><span>−</span></div>
+</div></div><pre>&lt;div style=&quot;width:520px&quot;&gt;
+  &lt;div class=&quot;NSScrollView&quot;&gt;
+    &lt;table class=&quot;NSTableView&quot;&gt;
+      &lt;tr&gt;&lt;th class=&quot;sorted&quot;&gt;Name&lt;/th&gt;&lt;th&gt;Status&lt;/th&gt;&lt;th&gt;Image&lt;/th&gt;&lt;/tr&gt;
+      &lt;tr&gt;&lt;td&gt;clankerd &lt;span class=&quot;secondary mono&quot;&gt;3f9a1c2b77e0&lt;/span&gt;&lt;/td&gt;&lt;td&gt;&lt;span class=&quot;dot running&quot;&gt;&lt;/span&gt;Up&lt;/td&gt;&lt;td&gt;sandbox:full&lt;/td&gt;&lt;/tr&gt;
+      &lt;tr class=&quot;is-selected&quot;&gt;&lt;td&gt;dev&lt;/td&gt;&lt;td&gt;&lt;span class=&quot;dot running&quot;&gt;&lt;/span&gt;Up&lt;/td&gt;&lt;td&gt;debian:trixie&lt;/td&gt;&lt;/tr&gt;
+      &lt;tr class=&quot;is-selected&quot;&gt;&lt;td&gt;dind&lt;/td&gt;&lt;td&gt;&lt;span class=&quot;dot&quot;&gt;&lt;/span&gt;Exited (0)&lt;/td&gt;&lt;td&gt;clankerd-dind&lt;/td&gt;&lt;/tr&gt;
+      &lt;tr&gt;&lt;td&gt;worker&lt;/td&gt;&lt;td&gt;&lt;span class=&quot;dot error&quot;&gt;&lt;/span&gt;Dead&lt;/td&gt;&lt;td&gt;debian:trixie&lt;/td&gt;&lt;/tr&gt;
+    &lt;/table&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;NSTableView-bar&quot;&gt;&lt;span&gt;+&lt;/span&gt;&lt;span&gt;−&lt;/span&gt;&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c5"><h2>Table empty state</h2><div class="kit-pair"><div class="kit-demo"><div class="NSScrollView" style="width:520px">
+  <table class="NSTableView"><tr><th>Name</th><th>Status</th><th>Image</th></tr></table>
+  <div class="NSTableView-empty">
+    <h3>No Machines</h3>
+    <span>Create a machine from an OCI image.</span>
+    <span class="NSButton default">New Machine…</span>
+  </div>
+</div></div><pre>&lt;div class=&quot;NSScrollView&quot; style=&quot;width:520px&quot;&gt;
+  &lt;table class=&quot;NSTableView&quot;&gt;&lt;tr&gt;&lt;th&gt;Name&lt;/th&gt;&lt;th&gt;Status&lt;/th&gt;&lt;th&gt;Image&lt;/th&gt;&lt;/tr&gt;&lt;/table&gt;
+  &lt;div class=&quot;NSTableView-empty&quot;&gt;
+    &lt;h3&gt;No Machines&lt;/h3&gt;
+    &lt;span&gt;Create a machine from an OCI image.&lt;/span&gt;
+    &lt;span class=&quot;NSButton default&quot;&gt;New Machine…&lt;/span&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c6"><h2>NSOutlineView</h2><div class="kit-pair"><div class="kit-demo"><div class="NSScrollView" style="width:420px">
+  <table class="NSTableView NSOutlineView">
+    <tr><th>Name</th><th>Size</th></tr>
+    <tr><td><span class="disclosure open"></span> debian</td><td></td></tr>
+    <tr class="is-selected"><td class="level-1"><span class="disclosure open"></span> debian:trixie</td><td>49 MB</td></tr>
+    <tr><td class="level-2">layer sha256:9c1e</td><td>49 MB</td></tr>
+    <tr><td><span class="disclosure"></span> ghcr.io/monai/sandbox</td><td></td></tr>
+  </table>
+</div></div><pre>&lt;div class=&quot;NSScrollView&quot; style=&quot;width:420px&quot;&gt;
+  &lt;table class=&quot;NSTableView NSOutlineView&quot;&gt;
+    &lt;tr&gt;&lt;th&gt;Name&lt;/th&gt;&lt;th&gt;Size&lt;/th&gt;&lt;/tr&gt;
+    &lt;tr&gt;&lt;td&gt;&lt;span class=&quot;disclosure open&quot;&gt;&lt;/span&gt; debian&lt;/td&gt;&lt;td&gt;&lt;/td&gt;&lt;/tr&gt;
+    &lt;tr class=&quot;is-selected&quot;&gt;&lt;td class=&quot;level-1&quot;&gt;&lt;span class=&quot;disclosure open&quot;&gt;&lt;/span&gt; debian:trixie&lt;/td&gt;&lt;td&gt;49 MB&lt;/td&gt;&lt;/tr&gt;
+    &lt;tr&gt;&lt;td class=&quot;level-2&quot;&gt;layer sha256:9c1e&lt;/td&gt;&lt;td&gt;49 MB&lt;/td&gt;&lt;/tr&gt;
+    &lt;tr&gt;&lt;td&gt;&lt;span class=&quot;disclosure&quot;&gt;&lt;/span&gt; ghcr.io/monai/sandbox&lt;/td&gt;&lt;td&gt;&lt;/td&gt;&lt;/tr&gt;
+  &lt;/table&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c7"><h2>Inspector</h2><div class="kit-pair"><div class="kit-demo"><div class="NSScrollView NSInspector" style="width:260px">
+  <section>
+    <h4><span class="disclosure open"></span>General</h4>
+    <dl><dt>Name</dt><dd>dev</dd><dt>ID</dt><dd class="mono">3f9a1c2b77e0</dd><dt>Status</dt><dd><span class="dot running"></span>Up</dd></dl>
+  </section>
+  <section>
+    <h4><span class="disclosure open"></span>Resources</h4>
+    <dl><dt>CPUs</dt><dd>2</dd><dt>Memory</dt><dd>2 GiB</dd></dl>
+  </section>
+  <section><h4><span class="disclosure"></span>Mounts</h4></section>
+</div></div><pre>&lt;div class=&quot;NSScrollView NSInspector&quot; style=&quot;width:260px&quot;&gt;
+  &lt;section&gt;
+    &lt;h4&gt;&lt;span class=&quot;disclosure open&quot;&gt;&lt;/span&gt;General&lt;/h4&gt;
+    &lt;dl&gt;&lt;dt&gt;Name&lt;/dt&gt;&lt;dd&gt;dev&lt;/dd&gt;&lt;dt&gt;ID&lt;/dt&gt;&lt;dd class=&quot;mono&quot;&gt;3f9a1c2b77e0&lt;/dd&gt;&lt;dt&gt;Status&lt;/dt&gt;&lt;dd&gt;&lt;span class=&quot;dot running&quot;&gt;&lt;/span&gt;Up&lt;/dd&gt;&lt;/dl&gt;
+  &lt;/section&gt;
+  &lt;section&gt;
+    &lt;h4&gt;&lt;span class=&quot;disclosure open&quot;&gt;&lt;/span&gt;Resources&lt;/h4&gt;
+    &lt;dl&gt;&lt;dt&gt;CPUs&lt;/dt&gt;&lt;dd&gt;2&lt;/dd&gt;&lt;dt&gt;Memory&lt;/dt&gt;&lt;dd&gt;2 GiB&lt;/dd&gt;&lt;/dl&gt;
+  &lt;/section&gt;
+  &lt;section&gt;&lt;h4&gt;&lt;span class=&quot;disclosure&quot;&gt;&lt;/span&gt;Mounts&lt;/h4&gt;&lt;/section&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c8"><h2>Classic form</h2><div class="kit-pair"><div class="kit-demo"><div class="NSGridView" style="width:460px">
+  <span class="label">Name:</span><div><span class="NSTextField is-focused">dev</span></div>
+  <span class="help">Letters, digits, “_”, “.” and “-”.</span>
+  <span class="label">CPUs:</span><div class="row"><span class="NSTextField" style="width:48px">2</span><span class="NSStepper"></span></div>
+  <span class="label top">Network mode:</span>
+  <div class="col"><span class="NSButton radio is-on">Shared</span><span class="NSButton radio">Host-only</span></div>
+</div></div><pre>&lt;div class=&quot;NSGridView&quot; style=&quot;width:460px&quot;&gt;
+  &lt;span class=&quot;label&quot;&gt;Name:&lt;/span&gt;&lt;div&gt;&lt;span class=&quot;NSTextField is-focused&quot;&gt;dev&lt;/span&gt;&lt;/div&gt;
+  &lt;span class=&quot;help&quot;&gt;Letters, digits, “_”, “.” and “-”.&lt;/span&gt;
+  &lt;span class=&quot;label&quot;&gt;CPUs:&lt;/span&gt;&lt;div class=&quot;row&quot;&gt;&lt;span class=&quot;NSTextField&quot; style=&quot;width:48px&quot;&gt;2&lt;/span&gt;&lt;span class=&quot;NSStepper&quot;&gt;&lt;/span&gt;&lt;/div&gt;
+  &lt;span class=&quot;label top&quot;&gt;Network mode:&lt;/span&gt;
+  &lt;div class=&quot;col&quot;&gt;&lt;span class=&quot;NSButton radio is-on&quot;&gt;Shared&lt;/span&gt;&lt;span class=&quot;NSButton radio&quot;&gt;Host-only&lt;/span&gt;&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c9"><h2>Grouped inset form</h2><div class="kit-pair"><div class="kit-demo"><div class="Form grouped" style="width:460px">
+  <h4>Resources</h4>
+  <div class="group">
+    <div class="row"><span>CPUs</span><span class="NSPopUpButton">2</span></div>
+    <div class="row"><span>Memory</span><span class="NSTextField" style="width:80px">1 GiB</span></div>
+    <div class="row"><span>Read-only</span><span class="NSSwitch is-on"></span></div>
+  </div>
+  <div class="help">Changes apply the next time the machine starts.</div>
+</div></div><pre>&lt;div class=&quot;Form grouped&quot; style=&quot;width:460px&quot;&gt;
+  &lt;h4&gt;Resources&lt;/h4&gt;
+  &lt;div class=&quot;group&quot;&gt;
+    &lt;div class=&quot;row&quot;&gt;&lt;span&gt;CPUs&lt;/span&gt;&lt;span class=&quot;NSPopUpButton&quot;&gt;2&lt;/span&gt;&lt;/div&gt;
+    &lt;div class=&quot;row&quot;&gt;&lt;span&gt;Memory&lt;/span&gt;&lt;span class=&quot;NSTextField&quot; style=&quot;width:80px&quot;&gt;1 GiB&lt;/span&gt;&lt;/div&gt;
+    &lt;div class=&quot;row&quot;&gt;&lt;span&gt;Read-only&lt;/span&gt;&lt;span class=&quot;NSSwitch is-on&quot;&gt;&lt;/span&gt;&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;help&quot;&gt;Changes apply the next time the machine starts.&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c10"><h2>Push buttons</h2><div class="kit-pair"><div class="kit-demo"><div class="row">
+  <span class="NSButton">Cancel</span><span class="NSButton default">Create</span>
+  <span class="NSButton destructive">Delete</span><span class="NSButton is-disabled">Start</span>
+  <span class="NSButton is-focused">Focused</span><span class="NSButton help-button">?</span>
+  <a class="NSButton link">Learn more</a>
+</div></div><pre>&lt;div class=&quot;row&quot;&gt;
+  &lt;span class=&quot;NSButton&quot;&gt;Cancel&lt;/span&gt;&lt;span class=&quot;NSButton default&quot;&gt;Create&lt;/span&gt;
+  &lt;span class=&quot;NSButton destructive&quot;&gt;Delete&lt;/span&gt;&lt;span class=&quot;NSButton is-disabled&quot;&gt;Start&lt;/span&gt;
+  &lt;span class=&quot;NSButton is-focused&quot;&gt;Focused&lt;/span&gt;&lt;span class=&quot;NSButton help-button&quot;&gt;?&lt;/span&gt;
+  &lt;a class=&quot;NSButton link&quot;&gt;Learn more&lt;/a&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c11"><h2>Text fields</h2><div class="kit-pair"><div class="kit-demo"><div class="col">
+  <span class="NSTextField">dev</span>
+  <span class="NSTextField placeholder">machine name</span>
+  <span class="NSTextField is-error">my machine</span>
+  <span class="error-message">Names cannot contain spaces.</span>
+  <span class="NSTextField secure">••••••••</span>
+  <span class="NSSearchField">Search</span>
+  <span class="NSTokenField"><span class="token">HOME=/root</span><span class="token">LANG=C.UTF-8</span></span>
+</div></div><pre>&lt;div class=&quot;col&quot;&gt;
+  &lt;span class=&quot;NSTextField&quot;&gt;dev&lt;/span&gt;
+  &lt;span class=&quot;NSTextField placeholder&quot;&gt;machine name&lt;/span&gt;
+  &lt;span class=&quot;NSTextField is-error&quot;&gt;my machine&lt;/span&gt;
+  &lt;span class=&quot;error-message&quot;&gt;Names cannot contain spaces.&lt;/span&gt;
+  &lt;span class=&quot;NSTextField secure&quot;&gt;••••••••&lt;/span&gt;
+  &lt;span class=&quot;NSSearchField&quot;&gt;Search&lt;/span&gt;
+  &lt;span class=&quot;NSTokenField&quot;&gt;&lt;span class=&quot;token&quot;&gt;HOME=/root&lt;/span&gt;&lt;span class=&quot;token&quot;&gt;LANG=C.UTF-8&lt;/span&gt;&lt;/span&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c12"><h2>Pop-up, pull-down, combo, stepper</h2><div class="kit-pair"><div class="kit-demo"><div class="row">
+  <span class="NSPopUpButton">Shared</span><span class="NSPopUpButton pull-down">Actions</span>
+  <span class="NSComboBox">debian:trixie</span>
+  <span class="NSTextField" style="width:48px">4</span><span class="NSStepper"></span>
+</div></div><pre>&lt;div class=&quot;row&quot;&gt;
+  &lt;span class=&quot;NSPopUpButton&quot;&gt;Shared&lt;/span&gt;&lt;span class=&quot;NSPopUpButton pull-down&quot;&gt;Actions&lt;/span&gt;
+  &lt;span class=&quot;NSComboBox&quot;&gt;debian:trixie&lt;/span&gt;
+  &lt;span class=&quot;NSTextField&quot; style=&quot;width:48px&quot;&gt;4&lt;/span&gt;&lt;span class=&quot;NSStepper&quot;&gt;&lt;/span&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c13"><h2>NSSlider</h2><div class="kit-pair"><div class="kit-demo"><div class="NSSlider" style="--value:25%">
+  <div class="track"></div>
+  <div class="ticks"><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="labels"><span>1 GiB</span><span>8 GiB</span><span>16 GiB</span></div>
+</div></div><pre>&lt;div class=&quot;NSSlider&quot; style=&quot;--value:25%&quot;&gt;
+  &lt;div class=&quot;track&quot;&gt;&lt;/div&gt;
+  &lt;div class=&quot;ticks&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/div&gt;
+  &lt;div class=&quot;labels&quot;&gt;&lt;span&gt;1 GiB&lt;/span&gt;&lt;span&gt;8 GiB&lt;/span&gt;&lt;span&gt;16 GiB&lt;/span&gt;&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c14"><h2>Checkbox, radio, switch, segmented, path</h2><div class="kit-pair"><div class="kit-demo"><div class="col">
+  <span class="NSButton checkbox is-on">Read-only</span><span class="NSButton checkbox">Force</span>
+  <span class="NSButton radio is-on">Shared</span><span class="NSButton radio">Bridged</span>
+  <div class="row"><span class="NSSwitch is-on"></span><span class="NSSwitch"></span></div>
+  <span class="NSSegmentedControl"><span class="is-selected">Info</span><span>Logs</span><span>Terminal</span></span>
+  <span class="NSPathControl"><span><span class="sym">hd</span> Macintosh HD</span><span>Users</span><span>me</span><span>projects</span></span>
+  <span class="show-advanced"><span class="disclosure"></span>Show Advanced</span>
+</div></div><pre>&lt;div class=&quot;col&quot;&gt;
+  &lt;span class=&quot;NSButton checkbox is-on&quot;&gt;Read-only&lt;/span&gt;&lt;span class=&quot;NSButton checkbox&quot;&gt;Force&lt;/span&gt;
+  &lt;span class=&quot;NSButton radio is-on&quot;&gt;Shared&lt;/span&gt;&lt;span class=&quot;NSButton radio&quot;&gt;Bridged&lt;/span&gt;
+  &lt;div class=&quot;row&quot;&gt;&lt;span class=&quot;NSSwitch is-on&quot;&gt;&lt;/span&gt;&lt;span class=&quot;NSSwitch&quot;&gt;&lt;/span&gt;&lt;/div&gt;
+  &lt;span class=&quot;NSSegmentedControl&quot;&gt;&lt;span class=&quot;is-selected&quot;&gt;Info&lt;/span&gt;&lt;span&gt;Logs&lt;/span&gt;&lt;span&gt;Terminal&lt;/span&gt;&lt;/span&gt;
+  &lt;span class=&quot;NSPathControl&quot;&gt;&lt;span&gt;&lt;span class=&quot;sym&quot;&gt;hd&lt;/span&gt; Macintosh HD&lt;/span&gt;&lt;span&gt;Users&lt;/span&gt;&lt;span&gt;me&lt;/span&gt;&lt;span&gt;projects&lt;/span&gt;&lt;/span&gt;
+  &lt;span class=&quot;show-advanced&quot;&gt;&lt;span class=&quot;disclosure&quot;&gt;&lt;/span&gt;Show Advanced&lt;/span&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c15"><h2>NSTabView and NSBox</h2><div class="kit-pair"><div class="kit-demo"><div class="col" style="width:420px">
+  <div class="NSTabView" style="width:100%">
+    <div class="tabs"><span class="NSSegmentedControl"><span class="is-selected">General</span><span>Mounts</span><span>Network</span></span></div>
+    <div class="pane">Tab content</div>
+  </div>
+  <div style="width:100%"><div class="NSBox-title">Sockets</div><div class="NSBox-content">Titled group content</div></div>
+</div></div><pre>&lt;div class=&quot;col&quot; style=&quot;width:420px&quot;&gt;
+  &lt;div class=&quot;NSTabView&quot; style=&quot;width:100%&quot;&gt;
+    &lt;div class=&quot;tabs&quot;&gt;&lt;span class=&quot;NSSegmentedControl&quot;&gt;&lt;span class=&quot;is-selected&quot;&gt;General&lt;/span&gt;&lt;span&gt;Mounts&lt;/span&gt;&lt;span&gt;Network&lt;/span&gt;&lt;/span&gt;&lt;/div&gt;
+    &lt;div class=&quot;pane&quot;&gt;Tab content&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div style=&quot;width:100%&quot;&gt;&lt;div class=&quot;NSBox-title&quot;&gt;Sockets&lt;/div&gt;&lt;div class=&quot;NSBox-content&quot;&gt;Titled group content&lt;/div&gt;&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c16"><h2>Indicators and image well</h2><div class="kit-pair"><div class="kit-demo"><div class="col">
+  <span class="NSLevelIndicator"><i class="is-on"></i><i class="is-on"></i><i class="is-on"></i><i></i><i></i></span>
+  <div class="NSProgressIndicator" style="--value:60%"></div>
+  <div class="NSProgressIndicator indeterminate"></div>
+  <div class="NSProgressIndicator spinner"></div>
+  <div class="row"><span class="NSImageView">image</span><span class="NSImageView app-icon">app icon</span></div>
+</div></div><pre>&lt;div class=&quot;col&quot;&gt;
+  &lt;span class=&quot;NSLevelIndicator&quot;&gt;&lt;i class=&quot;is-on&quot;&gt;&lt;/i&gt;&lt;i class=&quot;is-on&quot;&gt;&lt;/i&gt;&lt;i class=&quot;is-on&quot;&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;
+  &lt;div class=&quot;NSProgressIndicator&quot; style=&quot;--value:60%&quot;&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSProgressIndicator indeterminate&quot;&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSProgressIndicator spinner&quot;&gt;&lt;/div&gt;
+  &lt;div class=&quot;row&quot;&gt;&lt;span class=&quot;NSImageView&quot;&gt;image&lt;/span&gt;&lt;span class=&quot;NSImageView app-icon&quot;&gt;app icon&lt;/span&gt;&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c17"><h2>Console and terminal</h2><div class="kit-pair"><div class="kit-demo"><div class="col" style="width:460px">
+  <div class="NSTextView" style="width:100%;height:80px"><span class="dim">[    0.000000]</span> Booting Linux
+<span class="dim">[    0.412000]</span> guestd: ready
+workload started
+listening on :8080
+request 200 GET /</div>
+  <div class="NSTextView dark" style="width:100%">$ uname -m
+aarch64
+<span class="prompt">root@dev:/# </span></div>
+</div></div><pre>&lt;div class=&quot;col&quot; style=&quot;width:460px&quot;&gt;
+  &lt;div class=&quot;NSTextView&quot; style=&quot;width:100%;height:80px&quot;&gt;&lt;span class=&quot;dim&quot;&gt;[    0.000000]&lt;/span&gt; Booting Linux
+&lt;span class=&quot;dim&quot;&gt;[    0.412000]&lt;/span&gt; guestd: ready
+workload started
+listening on :8080
+request 200 GET /&lt;/div&gt;
+  &lt;div class=&quot;NSTextView dark&quot; style=&quot;width:100%&quot;&gt;$ uname -m
+aarch64
+&lt;span class=&quot;prompt&quot;&gt;root@dev:/# &lt;/span&gt;&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c18"><h2>Sheet</h2><div class="kit-pair"><div class="kit-demo"><div class="NSWindow" style="width:720px;height:300px">
+  <div class="NSToolbar"><span class="traffic-lights"><i></i><i></i><i></i></span><span class="title">Volumes</span></div>
+  <div class="content">Parent window content</div>
+  <div class="NSSheet-dim"></div>
+  <div class="NSSheet">
+    <h3>New Volume</h3>
+    <div class="NSGridView"><span class="label">Name:</span><div><span class="NSTextField is-focused">data</span></div>
+      <span class="label">Size:</span><div><span class="NSPopUpButton">16 GiB</span></div></div>
+    <div class="buttons"><span class="NSButton">Cancel</span><span class="NSButton default">Create</span></div>
+  </div>
+</div></div><pre>&lt;div class=&quot;NSWindow&quot; style=&quot;width:720px;height:300px&quot;&gt;
+  &lt;div class=&quot;NSToolbar&quot;&gt;&lt;span class=&quot;traffic-lights&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;&lt;span class=&quot;title&quot;&gt;Volumes&lt;/span&gt;&lt;/div&gt;
+  &lt;div class=&quot;content&quot;&gt;Parent window content&lt;/div&gt;
+  &lt;div class=&quot;NSSheet-dim&quot;&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSSheet&quot;&gt;
+    &lt;h3&gt;New Volume&lt;/h3&gt;
+    &lt;div class=&quot;NSGridView&quot;&gt;&lt;span class=&quot;label&quot;&gt;Name:&lt;/span&gt;&lt;div&gt;&lt;span class=&quot;NSTextField is-focused&quot;&gt;data&lt;/span&gt;&lt;/div&gt;
+      &lt;span class=&quot;label&quot;&gt;Size:&lt;/span&gt;&lt;div&gt;&lt;span class=&quot;NSPopUpButton&quot;&gt;16 GiB&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;
+    &lt;div class=&quot;buttons&quot;&gt;&lt;span class=&quot;NSButton&quot;&gt;Cancel&lt;/span&gt;&lt;span class=&quot;NSButton default&quot;&gt;Create&lt;/span&gt;&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c19"><h2>Assistant step sheet</h2><div class="kit-pair"><div class="kit-demo"><div class="NSWindow" style="width:720px;height:280px">
+  <div class="NSTitlebar"><span class="traffic-lights"><i></i><i></i><i></i></span><span class="title">clankerd</span></div>
+  <div class="NSSheet-dim"></div>
+  <div class="NSSheet">
+    <div class="step-indicator">Step 2 of 3</div>
+    <h3>Choose resources</h3>
+    <div class="NSGridView"><span class="label">Memory:</span><div><span class="NSPopUpButton">2 GiB</span></div></div>
+    <div class="buttons"><span class="NSButton">Cancel</span><span class="spacer"></span><span class="NSButton">Back</span><span class="NSButton default">Continue</span></div>
+  </div>
+</div></div><pre>&lt;div class=&quot;NSWindow&quot; style=&quot;width:720px;height:280px&quot;&gt;
+  &lt;div class=&quot;NSTitlebar&quot;&gt;&lt;span class=&quot;traffic-lights&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;&lt;span class=&quot;title&quot;&gt;clankerd&lt;/span&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSSheet-dim&quot;&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSSheet&quot;&gt;
+    &lt;div class=&quot;step-indicator&quot;&gt;Step 2 of 3&lt;/div&gt;
+    &lt;h3&gt;Choose resources&lt;/h3&gt;
+    &lt;div class=&quot;NSGridView&quot;&gt;&lt;span class=&quot;label&quot;&gt;Memory:&lt;/span&gt;&lt;div&gt;&lt;span class=&quot;NSPopUpButton&quot;&gt;2 GiB&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;
+    &lt;div class=&quot;buttons&quot;&gt;&lt;span class=&quot;NSButton&quot;&gt;Cancel&lt;/span&gt;&lt;span class=&quot;spacer&quot;&gt;&lt;/span&gt;&lt;span class=&quot;NSButton&quot;&gt;Back&lt;/span&gt;&lt;span class=&quot;NSButton default&quot;&gt;Continue&lt;/span&gt;&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c20"><h2>NSAlert</h2><div class="kit-pair"><div class="kit-demo"><div class="col">
+  <div class="NSAlert">
+    <span class="NSImageView app-icon">app</span>
+    <div class="body">
+      <h3>Stop “dev”?</h3><p>The workload receives SIGTERM.</p>
+      <span class="NSButton checkbox">Do not ask again</span>
+      <div class="buttons"><span class="NSButton">Cancel</span><span class="NSButton default">Stop</span></div>
+    </div>
+  </div>
+  <div class="NSAlert critical">
+    <span class="NSImageView app-icon">app</span>
+    <div class="body">
+      <h3>Delete volume “data”?</h3><p>Its contents are deleted. You can’t undo this.</p>
+      <div class="buttons"><span class="NSButton default">Cancel</span><span class="NSButton destructive">Delete</span></div>
+    </div>
+  </div>
+</div></div><pre>&lt;div class=&quot;col&quot;&gt;
+  &lt;div class=&quot;NSAlert&quot;&gt;
+    &lt;span class=&quot;NSImageView app-icon&quot;&gt;app&lt;/span&gt;
+    &lt;div class=&quot;body&quot;&gt;
+      &lt;h3&gt;Stop “dev”?&lt;/h3&gt;&lt;p&gt;The workload receives SIGTERM.&lt;/p&gt;
+      &lt;span class=&quot;NSButton checkbox&quot;&gt;Do not ask again&lt;/span&gt;
+      &lt;div class=&quot;buttons&quot;&gt;&lt;span class=&quot;NSButton&quot;&gt;Cancel&lt;/span&gt;&lt;span class=&quot;NSButton default&quot;&gt;Stop&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;NSAlert critical&quot;&gt;
+    &lt;span class=&quot;NSImageView app-icon&quot;&gt;app&lt;/span&gt;
+    &lt;div class=&quot;body&quot;&gt;
+      &lt;h3&gt;Delete volume “data”?&lt;/h3&gt;&lt;p&gt;Its contents are deleted. You can’t undo this.&lt;/p&gt;
+      &lt;div class=&quot;buttons&quot;&gt;&lt;span class=&quot;NSButton default&quot;&gt;Cancel&lt;/span&gt;&lt;span class=&quot;NSButton destructive&quot;&gt;Delete&lt;/span&gt;&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c21"><h2>NSPopover and tooltip</h2><div class="kit-pair"><div class="kit-demo"><div class="row" style="align-items:flex-start;gap:24px;padding-top:8px">
+  <div class="NSPopover"><b>Addresses</b><div class="mono">192.168.64.3</div></div>
+  <div class="NSPopover arrow-left">Arrow on the left</div>
+  <span class="NSToolTip">Start machine</span>
+</div></div><pre>&lt;div class=&quot;row&quot; style=&quot;align-items:flex-start;gap:24px;padding-top:8px&quot;&gt;
+  &lt;div class=&quot;NSPopover&quot;&gt;&lt;b&gt;Addresses&lt;/b&gt;&lt;div class=&quot;mono&quot;&gt;192.168.64.3&lt;/div&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSPopover arrow-left&quot;&gt;Arrow on the left&lt;/div&gt;
+  &lt;span class=&quot;NSToolTip&quot;&gt;Start machine&lt;/span&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c22"><h2>NSMenu</h2><div class="kit-pair"><div class="kit-demo"><div class="row" style="align-items:flex-start">
+  <div class="NSMenu">
+    <div class="NSMenuItem is-selected">Start<kbd>⌘R</kbd></div>
+    <div class="NSMenuItem is-disabled">Stop<kbd>⌘.</kbd></div>
+    <hr>
+    <div class="NSMenuItem is-checked">Show Stopped</div>
+    <div class="NSMenuItem has-submenu">Network</div>
+    <hr>
+    <div class="NSMenuItem">Delete…<kbd>⌘⌫</kbd></div>
+  </div>
+  <div class="NSMenu"><div class="NSMenuItem header">Network</div><div class="NSMenuItem is-checked">default</div><div class="NSMenuItem">lab</div></div>
+</div></div><pre>&lt;div class=&quot;row&quot; style=&quot;align-items:flex-start&quot;&gt;
+  &lt;div class=&quot;NSMenu&quot;&gt;
+    &lt;div class=&quot;NSMenuItem is-selected&quot;&gt;Start&lt;kbd&gt;⌘R&lt;/kbd&gt;&lt;/div&gt;
+    &lt;div class=&quot;NSMenuItem is-disabled&quot;&gt;Stop&lt;kbd&gt;⌘.&lt;/kbd&gt;&lt;/div&gt;
+    &lt;hr&gt;
+    &lt;div class=&quot;NSMenuItem is-checked&quot;&gt;Show Stopped&lt;/div&gt;
+    &lt;div class=&quot;NSMenuItem has-submenu&quot;&gt;Network&lt;/div&gt;
+    &lt;hr&gt;
+    &lt;div class=&quot;NSMenuItem&quot;&gt;Delete…&lt;kbd&gt;⌘⌫&lt;/kbd&gt;&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;NSMenu&quot;&gt;&lt;div class=&quot;NSMenuItem header&quot;&gt;Network&lt;/div&gt;&lt;div class=&quot;NSMenuItem is-checked&quot;&gt;default&lt;/div&gt;&lt;div class=&quot;NSMenuItem&quot;&gt;lab&lt;/div&gt;&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c23"><h2>Menu bar and menu bar extra</h2><div class="kit-pair"><div class="kit-demo"><div class="NSScreen" style="width:720px;min-height:220px">
+  <div class="NSMainMenu">
+    <span><span class="sym">apl</span></span><span class="app-name">clankerd</span><span class="is-selected">File</span><span>Edit</span><span>View</span><span>Machine</span><span>Window</span><span>Help</span>
+    <span class="spacer"></span>
+    <span class="NSStatusItem is-selected"><span class="sym">ck</span></span><span>Sat 09:41</span>
+  </div>
+  <div class="NSMenu" style="position:absolute;top:24px;left:105px"><div class="NSMenuItem">New Machine…<kbd>⌘N</kbd></div><div class="NSMenuItem">Pull Image…</div></div>
+  <div class="NSMenu" style="position:absolute;top:24px;right:8px">
+    <div class="NSMenuItem header">Running</div>
+    <div class="NSMenuItem has-submenu"><span class="dot running"></span>clankerd</div>
+    <hr>
+    <div class="NSMenuItem">Open clankerd</div><div class="NSMenuItem">Quit<kbd>⌘Q</kbd></div>
+  </div>
+</div></div><pre>&lt;div class=&quot;NSScreen&quot; style=&quot;width:720px;min-height:220px&quot;&gt;
+  &lt;div class=&quot;NSMainMenu&quot;&gt;
+    &lt;span&gt;&lt;span class=&quot;sym&quot;&gt;apl&lt;/span&gt;&lt;/span&gt;&lt;span class=&quot;app-name&quot;&gt;clankerd&lt;/span&gt;&lt;span class=&quot;is-selected&quot;&gt;File&lt;/span&gt;&lt;span&gt;Edit&lt;/span&gt;&lt;span&gt;View&lt;/span&gt;&lt;span&gt;Machine&lt;/span&gt;&lt;span&gt;Window&lt;/span&gt;&lt;span&gt;Help&lt;/span&gt;
+    &lt;span class=&quot;spacer&quot;&gt;&lt;/span&gt;
+    &lt;span class=&quot;NSStatusItem is-selected&quot;&gt;&lt;span class=&quot;sym&quot;&gt;ck&lt;/span&gt;&lt;/span&gt;&lt;span&gt;Sat 09:41&lt;/span&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;NSMenu&quot; style=&quot;position:absolute;top:24px;left:105px&quot;&gt;&lt;div class=&quot;NSMenuItem&quot;&gt;New Machine…&lt;kbd&gt;⌘N&lt;/kbd&gt;&lt;/div&gt;&lt;div class=&quot;NSMenuItem&quot;&gt;Pull Image…&lt;/div&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSMenu&quot; style=&quot;position:absolute;top:24px;right:8px&quot;&gt;
+    &lt;div class=&quot;NSMenuItem header&quot;&gt;Running&lt;/div&gt;
+    &lt;div class=&quot;NSMenuItem has-submenu&quot;&gt;&lt;span class=&quot;dot running&quot;&gt;&lt;/span&gt;clankerd&lt;/div&gt;
+    &lt;hr&gt;
+    &lt;div class=&quot;NSMenuItem&quot;&gt;Open clankerd&lt;/div&gt;&lt;div class=&quot;NSMenuItem&quot;&gt;Quit&lt;kbd&gt;⌘Q&lt;/kbd&gt;&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c24"><h2>Notification and drop target</h2><div class="kit-pair"><div class="kit-demo"><div class="col">
+  <div class="UNNotification"><span class="NSImageView app-icon">app</span><div><b>Image pulled</b><div>debian:trixie is ready.</div></div><span class="time">now</span></div>
+  <div class="NSScrollView NSTableView-empty is-drop-target" style="width:340px">Drop a folder to mount it</div>
+</div></div><pre>&lt;div class=&quot;col&quot;&gt;
+  &lt;div class=&quot;UNNotification&quot;&gt;&lt;span class=&quot;NSImageView app-icon&quot;&gt;app&lt;/span&gt;&lt;div&gt;&lt;b&gt;Image pulled&lt;/b&gt;&lt;div&gt;debian:trixie is ready.&lt;/div&gt;&lt;/div&gt;&lt;span class=&quot;time&quot;&gt;now&lt;/span&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSScrollView NSTableView-empty is-drop-target&quot; style=&quot;width:340px&quot;&gt;Drop a folder to mount it&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c25"><h2>Template gallery</h2><div class="kit-pair"><div class="kit-demo"><div class="NSCollectionView" style="width:450px">
+  <div class="NSCollectionViewItem is-selected"><span class="NSImageView">icon</span><b>Debian</b><small>Plain sandbox</small></div>
+  <div class="NSCollectionViewItem"><span class="NSImageView">icon</span><b>Docker</b><small>Docker-in-clankerd</small></div>
+  <div class="NSCollectionViewItem"><span class="NSImageView">icon</span><b>Custom</b><small>Any OCI image</small></div>
+</div></div><pre>&lt;div class=&quot;NSCollectionView&quot; style=&quot;width:450px&quot;&gt;
+  &lt;div class=&quot;NSCollectionViewItem is-selected&quot;&gt;&lt;span class=&quot;NSImageView&quot;&gt;icon&lt;/span&gt;&lt;b&gt;Debian&lt;/b&gt;&lt;small&gt;Plain sandbox&lt;/small&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSCollectionViewItem&quot;&gt;&lt;span class=&quot;NSImageView&quot;&gt;icon&lt;/span&gt;&lt;b&gt;Docker&lt;/b&gt;&lt;small&gt;Docker-in-clankerd&lt;/small&gt;&lt;/div&gt;
+  &lt;div class=&quot;NSCollectionViewItem&quot;&gt;&lt;span class=&quot;NSImageView&quot;&gt;icon&lt;/span&gt;&lt;b&gt;Custom&lt;/b&gt;&lt;small&gt;Any OCI image&lt;/small&gt;&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>
+<section class="kit-item" id="c26"><h2>Annotations and story step (not macOS)</h2><div class="kit-pair"><div class="kit-demo"><section class="wf-story">
+  <header><span class="wf-step">1</span><h2>Start a machine</h2><p>“I want my sandbox running.”</p></header>
+  <div class="wf-body">
+    <div class="wf-frame">
+      <div class="NSWindow panel"><div class="NSTitlebar"><span class="traffic-lights"><i></i><i></i><i></i></span><span class="title">dev</span></div>
+        <div class="content"><span class="NSButton default">Start</span></div></div>
+      <span class="wf-mark" style="top:38px;left:80px">1</span>
+    </div>
+    <ol class="wf-notes">
+      <li><span class="wf-mark">1</span><span>Starts the machine. <span class="wf-op">machine_start</span></span></li>
+      <li><span class="wf-mark">2</span><span>Saved presets. <span class="wf-op beyond">templates</span></span></li>
+    </ol>
+  </div>
+</section></div><pre>&lt;section class=&quot;wf-story&quot;&gt;
+  &lt;header&gt;&lt;span class=&quot;wf-step&quot;&gt;1&lt;/span&gt;&lt;h2&gt;Start a machine&lt;/h2&gt;&lt;p&gt;“I want my sandbox running.”&lt;/p&gt;&lt;/header&gt;
+  &lt;div class=&quot;wf-body&quot;&gt;
+    &lt;div class=&quot;wf-frame&quot;&gt;
+      &lt;div class=&quot;NSWindow panel&quot;&gt;&lt;div class=&quot;NSTitlebar&quot;&gt;&lt;span class=&quot;traffic-lights&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;&lt;span class=&quot;title&quot;&gt;dev&lt;/span&gt;&lt;/div&gt;
+        &lt;div class=&quot;content&quot;&gt;&lt;span class=&quot;NSButton default&quot;&gt;Start&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;
+      &lt;span class=&quot;wf-mark&quot; style=&quot;top:38px;left:80px&quot;&gt;1&lt;/span&gt;
+    &lt;/div&gt;
+    &lt;ol class=&quot;wf-notes&quot;&gt;
+      &lt;li&gt;&lt;span class=&quot;wf-mark&quot;&gt;1&lt;/span&gt;&lt;span&gt;Starts the machine. &lt;span class=&quot;wf-op&quot;&gt;machine_start&lt;/span&gt;&lt;/span&gt;&lt;/li&gt;
+      &lt;li&gt;&lt;span class=&quot;wf-mark&quot;&gt;2&lt;/span&gt;&lt;span&gt;Saved presets. &lt;span class=&quot;wf-op beyond&quot;&gt;templates&lt;/span&gt;&lt;/span&gt;&lt;/li&gt;
+    &lt;/ol&gt;
+  &lt;/div&gt;
+&lt;/section&gt;</pre></div></section>
+<section class="kit-item" id="c27"><h2>Walkthrough page shell (not macOS)</h2><div class="kit-pair"><div class="kit-demo"><div style="width:720px;border:1px solid #d2d2d7">
+  <nav class="wf-nav"><b>Version A</b><a href="#" class="is-selected">Stories</a><a href="#">Coverage</a><span class="spacer"></span><a href="#">Version B</a><a href="#">Version C</a></nav>
+  <header class="wf-header"><h1>Story 1: First machine</h1><p>A new user creates and starts a machine.</p></header>
+  <div class="wf-pager"><a href="#">← Previous story</a><a href="#">Next story →</a></div>
+</div></div><pre>&lt;div style=&quot;width:720px;border:1px solid #d2d2d7&quot;&gt;
+  &lt;nav class=&quot;wf-nav&quot;&gt;&lt;b&gt;Version A&lt;/b&gt;&lt;a href=&quot;#&quot; class=&quot;is-selected&quot;&gt;Stories&lt;/a&gt;&lt;a href=&quot;#&quot;&gt;Coverage&lt;/a&gt;&lt;span class=&quot;spacer&quot;&gt;&lt;/span&gt;&lt;a href=&quot;#&quot;&gt;Version B&lt;/a&gt;&lt;a href=&quot;#&quot;&gt;Version C&lt;/a&gt;&lt;/nav&gt;
+  &lt;header class=&quot;wf-header&quot;&gt;&lt;h1&gt;Story 1: First machine&lt;/h1&gt;&lt;p&gt;A new user creates and starts a machine.&lt;/p&gt;&lt;/header&gt;
+  &lt;div class=&quot;wf-pager&quot;&gt;&lt;a href=&quot;#&quot;&gt;← Previous story&lt;/a&gt;&lt;a href=&quot;#&quot;&gt;Next story →&lt;/a&gt;&lt;/div&gt;
+&lt;/div&gt;</pre></div></section>

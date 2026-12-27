@@ -1,0 +1,432 @@
+"""S01-S17 for version A. Each step: (title, frame html, [(mark, note, [ops])]). An op starting with '*' is beyond contract."""
+from kit import *
+from forms import *
+
+STORIES = []
+def story(sid, title, intent, *steps): STORIES.append((sid, title, intent, list(steps)))
+def S(title, frame, *notes): return (title, frame, list(notes))
+def N(mark, text, *ops): return (mark, text, list(ops))
+
+def empty(title, text, *btns, extra=""):
+    return f'<div class="NSTableView-empty"><h3>{title}</h3><p>{text}</p><div class="row">{"".join(btns)}</div>{extra}</div>'
+
+def main(sel=("clankerd",), insp="clankerd", over="", note="", title=None, side="Machines", over_t=None, drop=(), extra=None, actions=None, insp_html=None, **kw):
+    data = machine_data(over_t, drop, extra)
+    count = lambda *s: sum(v[0] in s for v in data.values())
+    sub = f"{count('run', 'wx')} running" + "".join(f", {count(x)} {x}" for x in ("starting", "stopping") if count(x)) + note
+    badges = {"Machines": str(len(data)), "Running": str(count("run", "wx"))}
+    content = machines_table(sel, over_t, drop, extra, running_only=side == "Running")
+    if insp_html is None and insp: insp_html = insp_machine(insp, **kw)
+    if actions is None:
+        st = data[sel[0]][0] if sel else None
+        actions = () if not sel else ("stop", "shell") if st == "run" else ("stop",) if st == "wx" else ("start",)
+    return window(content, side, title, sub, insp_html, over, actions, badges)
+
+def side_by(*frames): return f'<div style="display:flex;flex-direction:column;gap:20px">{"".join(frames)}</div>'
+
+# ------------------------------------------------------------------ S01
+nothing = dict(badges={"Machines": "0", "Running": "0"})
+helper_banner = f'<div class="banner" style="margin:10px">{M(2)}<span><b>Network helper not installed.</b> Machines with a network cannot start.</span>{btn("Install Helper…")}</div>'
+def no_machines(mark=""): return empty("No Machines", "Create a Linux machine from an OCI image.", mark + btn("New Machine…", "default"), btn("Run Command…"))
+empty_machines = no_machines()
+story("S01", "First launch", "I just installed the app; is everything ready?",
+ S("Empty library", window(helper_banner + no_machines(M(1)), sub="no machines", badges=nothing["badges"], insp=None),
+   N(1, "The app opens on an empty Machines table. It lists all machines, including stopped ones.", "machine_ls"),
+   N(2, "A banner shows only while the helper is missing. The app reads launchctl state; neither CLI nor MCP reports helper status.", "*helper status")),
+ S("Networks list is empty too", window(empty("No Virtual Networks", "clankerd creates <b>default</b> (shared) when the first networked machine is created.", M(1) + btn("New Network…")), "Networks", sub="none", badges=nothing["badges"]),
+   N(1, "Nothing to set up: the default network appears by itself. Machines with network None need neither a network nor the helper.", "network_ls")),
+ S("Install the helper", window(empty_machines, sub="no machines", badges=nothing["badges"], over=alert("Install the clankerd network helper?",
+   f"{M(1)}It runs as a root service (io.clankerd.network) and connects machines to virtual networks. macOS asks for an administrator password. Machine operations never do.",
+   [btn("Not Now"), btn("Install…", "default")], extra=f'<p class="help">{M(2)}From a source checkout: <span class="mono">cmake --build --preset homebrew --target install-network-helper</span></p>')),
+   N(1, "Standard NSAlert as a sheet, then the system authorization dialog.", "*helper install"),
+   N(2, "The only install route that exists today is the CMake target. An in-app installer is new work.", "*helper install")),
+ S("Administrator prompt (system dialog)", window(empty_machines, sub="no machines", badges=nothing["badges"], over=alert("clankerd wants to make changes.",
+   f"Enter an administrator password to allow this.",
+   [btn("Cancel"), btn("OK", "default")], extra=grid(("User Name:", tf("juozas", "m2")), (f"{M(1)}Password:", '<span class="NSTextField secure m2">••••••••</span>')))),
+   N(1, "Drawn by macOS, not the app. Cancel returns to the banner; creating stays possible, starting a networked machine then fails with “unavailable”.", "*helper install")),
+ S("Ready", window(empty_machines, sub="no machines", badges=nothing["badges"]),
+   N(None, "Banner gone. Status is also in Settings ▸ Network Helper (S16).", "*helper status"),
+   N(None, "First New Machine with the default popup value creates <b>default</b> as part of machine create.", "machine_create")))
+
+# ------------------------------------------------------------------ S02
+F = dict(name="clankerd", image="ghcr.io/monai/sandbox:full", memory="8", mounts=S02_MOUNTS)
+behind = dict(sel=(), insp=None, drop=("clankerd",))
+def create(tab, f, **kw): return main(over=machine_sheet(tab, f, **kw), **behind)
+path_editor = lambda src, tgt, m1=None: grid(("Type:", pop("Folder")), ("Source:", f'<span class="NSPathControl"><span>juozas</span><span>projects</span><span>agent</span><span>{src}</span></span> ' + btn("Choose…")),
+    ("Guest path:", (M(m1) if m1 else "") + tf(tgt)), ("", check("Read only", False) + ' &nbsp; <span class="show-advanced"><span class="disclosure open"></span>Advanced</span>'),
+    ("Ownership:", pop("Simplified") + ' <span class="help">or Complete</span>'))
+open_panel = sheet('<h3>Choose a folder to share</h3><div class="row" style="margin-bottom:8px">' + pop("agent") + '<span class="NSSearchField">Search</span></div>'
+    + '<div class="NSScrollView">' + table(["Name", "Date Modified"], [["clankerd", "Today"], ["pi", "Today"], ["root", "Yesterday"], ["skills", "12 Dec"], ['<span class="tertiary">notes.txt</span>', '<span class="tertiary">Today</span>']], sel={0}) + '</div>'
+    + buttons(btn("Cancel"), M(1) + btn("Choose", "default"), left=btn("New Folder")), w=460, top=110)
+finder = ('<div class="NSWindow panel" style="position:absolute;left:-6px;top:250px;width:200px;z-index:20"><div class="NSTitlebar"><span class="traffic-lights"><i></i><i></i><i></i></span><span class="title">agent</span></div>'
+    f'<div class="NSSourceList"><div class="item"><span class="sym">dir</span>pi</div><div class="item is-selected is-focused">{M(1)}<span class="sym">dir</span>skills</div><div class="item"><span class="sym">dir</span>root</div></div></div>')
+cmd_line = "clankerd-home:/home/agent"
+story("S02", "Set up the long-lived agent sandbox", "Create clankerd from ghcr.io/monai/sandbox:full with 8 GB, two volumes and five host folders, then save it as a template.",
+ S("New Machine: General", create("General", F, mk={"name": 1, "image": 2, "memory": 3, "start": 4}),
+   N(1, "⌘N (File ▸ New Machine…, or + New in the toolbar). Default name is machine-&lt;8 hex&gt;; the user types <b>clankerd</b>.", "machine_create"),
+   N(2, "Combo box lists local references; any OCI reference can be typed. linux/arm64, anonymous registry access only."),
+   N(3, "Memory 8 GB (binary units, default 1 GB). CPUs default 2. Command, User, Working directory and Environment keep image values."),
+   N(4, "Off here, matching the real command, which only creates.")),
+ S("Storage: volumes created on demand", create("Storage", dict(F, mounts=S02_MOUNTS[:2], sel=0, editor=grid(("Type:", pop("Volume")), ("Volume:", M(1) + '<span class="NSComboBox">clankerd-home</span>'), ("Guest path:", tf("/home/agent"))),
+     hint="<b>clankerd-home</b> and <b>clankerd-storage</b> do not exist yet: each is created with 16 GB. For another size, create the volume first (S11)."), mk={"hint": 2}),
+   N(1, "+ adds a row; choose Volume and type a name. Volume mounts have no Read Only and no size.", "machine_create"),
+   N(2, "The app compares names with volume ls and says what will be created.", "volume_ls")),
+ S("Storage: pick a host folder", main(over=machine_sheet("Storage", dict(F, mounts=S02_MOUNTS[:2])) + open_panel, **behind),
+   N(1, "+ ▸ Folder… opens NSOpenPanel limited to directories (single files cannot be bound). The app passes the absolute path.", "machine_create")),
+ S("Storage: drag a folder from Finder", f'<div style="padding-left:6px">{create("Storage", dict(F, mounts=S02_MOUNTS, sel=6, drop=True, editor=path_editor("skills", "/mnt/skills", 3)), mk={"mounts": 2})}{finder}</div>',
+   N(1, "Drag folders from Finder onto the mounts table. Files are refused (no drop highlight)."),
+   N(2, "All seven mounts, in the order of the real command. The guest path is suggested as /mnt/&lt;folder&gt; and edited in place.", "machine_create"),
+   N(3, "Nested sources (root/ and root/ssh/) are allowed; only guest paths must be unique. None of the five folders is read-only in the real command; the Read Only column is where to set it.")),
+ S("Network tab", create("Network", F, mk={"net": 1}),
+   N(1, "Popup of existing networks plus None. The real command omits --network, so default is kept; clankerd creates it if missing.", "network_ls", "machine_create")),
+ S("Advanced tab", create("Advanced", F, mk={"entry": 1, "tty": 2, "pull": 3, "sock": 4}),
+   N(1, "Rare fields live here. Entrypoint is one string; the Clear checkbox sends an empty string.", "machine_create"),
+   N(2, "tty and interactive are CLI-only (MCP cannot set them)."),
+   N(3, "Pull policy default is Missing."),
+   N(4, "Socket bindings and, in each folder mount, Ownership: Complete complete the create parameters. Save-as-template is offered after creation.")),
+ S("Create: image pull in progress", main(over=sheet(f'{M(1)}' + progress("Creating “clankerd”…", "Downloading ghcr.io/monai/sandbox:full and building its base disk. clankerd reports no progress and this cannot be cancelled.", extra=f'<p class="help">{M(2)}Other image actions and machine creations wait until this finishes.</p>'), w=420, top=90), **behind),
+   N(1, "Create blocks until the image is ready. Indeterminate bar; Cancel is disabled and says why. The machine is not listed until then.", "machine_create", "image_pull"),
+   N(2, "The image cache lock is held, also against the CLI and agents.", "image_pull")),
+ S("Variant: the name is taken", main(sel=(), insp=None, over=machine_sheet("General", dict(F, name_cls="is-error", name_err="Another machine is named “clankerd”."), mk={"name": 2}) + alert("The machine could not be created.", f'{M(1)}A machine named “clankerd” already exists. Choose another name.', [btn("OK", "default")])),
+   N(1, "Error kind <b>conflict</b> in plain words. OK returns to the sheet with every value kept.", "machine_create"),
+   N(2, "The app also checks the name while typing against machine ls.", "machine_ls")),
+ S("Variant: a source folder is missing", create("Storage", dict(F, mounts=S02_MOUNTS, sel=3, editor=path_editor("pi", "/mnt/pi") + f'<span class="error-message">{M(1)}“~/projects/agent/pi” is not a folder. It must exist at create and at every start.</span>')),
+   N(1, "Kind <b>invalid_parameter</b>. The app selects the offending row. The same check fails a later start if the folder disappears (S07 handles start errors).", "machine_create")),
+ S("Result", main(state="created", over_t={"clankerd": {0: "created", 5: "—"}}, mounts=[("Volumes", "clankerd-home → /home/agent<br>clankerd-storage → /storage"), ("Folders", "5 shared")]),
+   N(None, f"The new row is selected and the inspector shows it as Created. Name, image, command, env, user and workdir are now fixed (S08).", "machine_ls", "machine_inspect")),
+ S("Save as Template…", main(state="created", over_t={"clankerd": {0: "created", 5: "—"}}, over=sheet('<h3>Save as Template</h3>' + grid(("Template name:", M(1) + tf("Agent sandbox")), ("Name pattern:", M(2) + tf("sandbox-{n}")),
+       ("clankerd-home:", M(3) + pop("Use the volume clankerd-home")), ("clankerd-storage:", pop("Use the volume clankerd-storage")), ("Network:", pop("default")), ("", check("Start after creating", True)))
+       + '<p class="help" style="margin-top:10px">All other settings are copied from clankerd.</p>' + buttons(btn("Edit All Settings…"), btn("Save", "default")), w=520, top=90)),
+   N(1, "Machine ▸ Save as Template… reads the machine’s configuration.", "machine_inspect", "*templates"),
+   N(2, "{n} is filled with the lowest number that gives an unused name.", "*templates"),
+   N(3, "Each volume mount points at an existing volume or a volume template. “Edit All Settings…” opens the full tabbed sheet.", "*templates")))
+
+# ------------------------------------------------------------------ S03
+tpl_cols = ["Name", "Image", "Name Pattern", "CPUs", "Memory", "Network", "Mounts", "Start"]
+tpl_rows = [["Agent sandbox", "ghcr.io/monai/sandbox:full", "sandbox-{n}", "2", "8 GB", "default", "7", "Yes"], ["Debian scratch", "debian:trixie", "scratch-{n}", "2", "1 GB", "default", "0", "No"]]
+def tpl_window(sel=0, over="", kind="Machine Templates", cols=tpl_cols, rows=tpl_rows, sub="2 templates", note=None):
+    content = table(cols, rows, sel={sel} if sel is not None else ()) + '<div class="spacer"></div>' + bar(sel is not None)
+    return window(content, kind, sub=sub, over=over)
+newmenu = ('<div style="position:absolute;left:560px;top:46px;z-index:20;display:flex;align-items:flex-start;gap:2px"><div class="NSMenu">'
+    f'<div class="NSMenuItem">New Machine…<kbd>⌘N</kbd></div><div class="NSMenuItem has-submenu is-selected">New from Template</div><div class="NSMenuItem">Run Command…<kbd>⇧⌘R</kbd></div><hr><div class="NSMenuItem">New Volume…</div><div class="NSMenuItem">New Network…</div><div class="NSMenuItem">Pull Image…</div></div>'
+    f'<div class="NSMenu" style="margin-top:22px"><div class="NSMenuItem is-selected">{M(1)}Agent sandbox</div><div class="NSMenuItem">Debian scratch</div></div></div>')
+ws = [(k, s, t, r) for k, s, t, r in S02_MOUNTS]
+new_mounts = [("Volume", "workspace-1 (new)", "/home/agent", False)] + ws[2:]
+new_mounts[1] = ("Folder", HOME + "/clankerd-2", "/workspace", False)
+T = dict(name="sandbox-2", image="ghcr.io/monai/sandbox:full", memory="8", start=True)
+banner_t = '<span>From template <b>Agent sandbox</b>. Change anything, then Create.</span>'
+story("S03", "Another sandbox from a template", "Give me a fresh sandbox like the last one, called sandbox-2, with a different workspace folder.",
+ S("Pick the template", main(over=newmenu),
+   N(1, "Toolbar + New (or File ▸ New from Template ▸). Also: double-click a row in Machine Templates.", "*templates")),
+ S("Prefilled sheet, override the name", main(over=machine_sheet("General", T, banner=banner_t, mk={"name": 1, "start": 2})),
+   N(1, "The pattern prefills sandbox-1; the user types <b>sandbox-2</b>.", "*templates"),
+   N(2, "Start after creating comes from the template.", "*templates")),
+ S("Volumes: clankerd-home is busy", main(over=machine_sheet("Storage", dict(T, mounts=ws, sel=0, editor=grid(("Type:", pop("Volume")), ("Volume:", M(1) + pop("clankerd-home — in use by clankerd (running)")), ("Guest path:", tf("/home/agent")))), banner=banner_t)),
+   N(1, "Two machines may reference a volume, but only one can run with it. The app warns before Create, since start would fail with “volume is in use”.", "volume_ls", "machine_inspect")),
+ S("New volume from a volume template, new folder", main(over=machine_sheet("Storage", dict(T, mounts=new_mounts, sel=0, editor=grid(("Type:", pop("Volume")), ("Volume:", M(1) + pop("New from template: Workspace 32 GB")), ("Name:", tf("workspace-1") + ' <span class="help">32 GB, created first</span>')),
+     hint=f"{M(3)}clankerd-storage removed with −, for the same reason."), banner=banner_t, mk={"mounts": 2, "hint": 3})),
+   N(1, "The volume popup offers volume templates. The app creates the volume before the machine.", "volume_create", "*templates"),
+   N(2, "/workspace now points at ~/projects/agent/clankerd-2, picked with Choose….", "machine_create"),
+   N(3, "Removing a row only changes this new machine, not the template.")),
+ S("Network may come from a template too", main(over=machine_sheet("Network", dict(T, netmenu='<div class="NSMenu" style="display:block;width:280px;margin-top:4px"><div class="NSMenuItem is-checked">default (shared)</div><div class="NSMenuItem">team (shared)</div><div class="NSMenuItem">lan (bridged, en0)</div><div class="NSMenuItem">None</div><hr><div class="NSMenuItem header">From Template</div><div class="NSMenuItem">Isolated lab</div></div>'), banner=banner_t, mk={"net": 1})),
+   N(1, "Choosing Isolated lab would run network create first. This walkthrough keeps default.", "network_create", "*templates")),
+ S("Create, then start", main(sel=("sandbox-2",), insp=None, extra={"sandbox-2": ["starting", "ghcr.io/monai/sandbox:full", "2", "8 GB", "default", "—"]}, insp_html=insp_machine("sandbox-2", state="starting"), actions=()) ,
+   N(None, "The sheet closes after volume create and machine create succeed; the row then shows Starting… for the blocking start (30 s limit).", "volume_create", "machine_create", "machine_start"),
+   N(None, "If a later stage fails, earlier resources stay (the volume, or a Created machine). The alert names them; nothing is rolled back.")))
+
+# ------------------------------------------------------------------ S04
+stopped = {"clankerd": {0: "stop", 5: "—"}}
+shell_cmd = "/Applications/clankerd.app/…/vmctl machine exec -it clankerd /bin/bash"
+alt = {"Stop": ("Stop with Timeout…", "⌥⌘.")}
+ctx_stop = floating(machine_menu("Stop", rename=alt, marks={"Stop": 1}), 330, 120)
+story("S04", "Daily loop: start, shell, stop", "Start clankerd, work in a shell, stop it later.",
+ S("Stopped, select and start", main(over_t=stopped, state="stop"),
+   N(None, "Select clankerd; ▶ Start, Machine ▸ Start (⌘↩) or the context menu.", "machine_start")),
+ S("Starting…", main(over_t={"clankerd": {0: "starting", 5: "—"}}, state="starting", actions=()),
+   N(None, "Start blocks until the guest is ready, at most 30 s, with no progress. The spinner sits in the row; the rest of the window stays usable. Starting… exists only in the app.", "machine_start")),
+ S("Running, address follows", main(),
+   N(None, "Addresses may arrive after start returns, so the app re-inspects until they do.", "machine_inspect", "machine_ls")),
+ S("Open Shell in Terminal", side_by(terminal("juozas — vmctl machine exec -it clankerd /bin/bash — 80×24", f'    {M(1)}<span class="dim">$ {shell_cmd}</span>\nagent@clankerd:/workspace$ <span class="prompt"></span>')),
+   N(1, "Machine ▸ Open Shell (⌃⌘T) opens Terminal.app with a generated command file, so no automation permission is needed. The app adds its global options. Closing the window ends this exec session only; the machine keeps running.", "machine_exec")),
+ S("Stop", main(over=ctx_stop),
+   N(1, "■ Stop or ⌘. uses the 10 s default, then SIGKILL. Holding ⌥ in the menu swaps in the alternate item with a timeout.", "machine_stop")),
+ S("Stop with a timeout", main(over=alert("Stop “clankerd”?", "The workload gets SIGTERM, then is killed after the timeout.", [btn("Cancel"), btn("Stop", "default")], extra=grid(("Timeout:", M(1) + tf("60", "s") + ' <span class="NSStepper"></span> seconds')))),
+   N(1, "Maps to --time.", "machine_stop")),
+ S("Stopping… takes too long", main(over_t={"clankerd": {0: "stopping"}}, state="stopping", actions=("stop",), over=floating(machine_menu("Kill", ("Start", "Open Shell", "Reimage…"), alt, {"Kill": 2}), 330, 120)),
+   N(2, "Machine ▸ Kill sends SIGKILL now. Both calls take the machine’s lock, so Kill may wait for Stop (not verified on macOS). If Stop already won, Kill returns conflict “not running” and the app ignores it.", "machine_kill", "machine_stop")),
+ S("Stopped", main(over_t={"clankerd": {0: "k137", 5: "—"}}, state="k137"),
+   N(None, "A killed machine reads Stopped (exited 137). A clean stop shows the workload’s code. Stopping a stopped machine succeeds silently.", "machine_ls")))
+
+# ------------------------------------------------------------------ S05
+def runform(f, tab="General", mk=None): return main(over=machine_sheet(tab, f, mode="run", mk=mk))
+R = dict(image="debian:trixie", cmd="uname -a")
+def output(body, status, btns, title="Run: debian:trixie uname -a", top=60):
+    return sheet(f'<h3>{title}</h3><div class="NSTextView" style="height:260px">{body}</div><p class="help" style="margin-top:8px">{status}</p>{btns}', w=640, top=top)
+story("S05", "Run a one-off command", "Run uname -a in debian:trixie, read the output, leave nothing behind.",
+ S("Run Command…", runform(R, mk={"image": 1, "cmd": 2, "how": 3, "ok": 4}),
+   N(1, "⇧⌘R opens the same tabbed sheet as New Machine, so every create parameter is available.", "machine_run"),
+   N(2, "Arguments after the image. Empty keeps the image command."),
+   N(3, "Show output (default), Detached, or Interactive."),
+   N(4, "Run (Return).", "machine_run")),
+ S("Live output", main(over=output(f'{M(1)}<span class="dim">stdout and stderr, as they arrive</span>\nLinux machine-4b1d90ce 6.12.0 #1 SMP aarch64 GNU/Linux\n', f'{M(2)}{SPIN}Running. The machine is removed when the command ends; volumes are kept.', buttons(M(3) + btn("Stop")))),
+   N(1, "Output streams live (the GUI follows CLI behaviour; MCP captures 64 KiB after completion and times out at 1–300 s). No GUI timeout.", "machine_run"),
+   N(2, "A missing image is pulled first, with the same blocking indeterminate state as S02.", "image_pull"),
+   N(3, "Stop = first Ctrl-C: SIGINT to the workload. ⌘. does the same.", "machine_run")),
+ S("Stop pressed once", main(over=output("^C\n", f'{SPIN}SIGINT sent. Waiting for the workload.', buttons(M(1) + btn("Force Stop", "destructive")), title="Run: debian:trixie sleep 600")),
+   N(1, "Second press force-removes the machine; exit status 130.", "machine_run", "machine_rm")),
+ S("Finished", main(over=output("Linux machine-4b1d90ce 6.12.0 #1 SMP aarch64 GNU/Linux\n", f'{M(1)}Exit code <b>0</b>. Machine removed after the run.', buttons(btn("Copy Output"), btn("Done", "default")))),
+   N(1, "A non-zero code is shown the same way, not as an alert: it is the command’s result.", "machine_run")),
+ S("Variant: detached", main(over=machine_sheet("General", dict(image="debian:trixie", cmd="sleep infinity", name="dev", how="detach"), mode="run", mk={"how": 1})),
+   N(1, "Creates and starts, then selects <b>dev</b> in the table. No output sheet. If the start fails, the machine remains as Created and the alert says so.", "machine_run")),
+ S("Variant: interactive one-off", side_by(main(over=machine_sheet("General", dict(image="debian:trixie", cmd="bash", how="tty"), mode="run", mk={"how": 1})),
+     terminal("vmctl machine run -it debian:trixie bash", f'root@machine-9f02c1aa:/# {M(2)}<span class="prompt"></span>')),
+   N(1, "Interactive needs a real TTY, so Run hands off to Terminal.app.", "machine_run"),
+   N(2, "Exit the shell and the machine is removed.", "machine_run")))
+
+# ------------------------------------------------------------------ S06
+def execsheet(body, status, btns, running=False, mk=True):
+    m = (lambda n: M(n)) if mk else (lambda n: "")
+    form = grid(("Command:", m(1) + tf("docker run --rm hello-world", "")), ("User:", m(2) + tf("machine default", "", True)), ("Working directory:", tf("machine default", "", True)),
+                ("Environment:", '<span class="NSTokenField" style="width:260px"><span class="token">DOCKER_CLI_HINTS=false</span></span>'))
+    seg = '<span class="NSSegmentedControl"><span class="is-selected">All</span><span>stdout</span><span>stderr</span></span>'
+    return sheet(f'<h3>Run Command in “dind”</h3>{form}<div style="margin:10px 0 4px">{m(3)}{seg}</div><div class="NSTextView" style="height:200px">{body}</div><p class="help" style="margin-top:8px">{status}</p>{btns}', w=640, top=52)
+dindrun = {"dind": {0: "run"}}
+story("S06", "Run a command in a running machine", "Run docker run --rm hello-world inside dind.",
+ S("dind cannot take commands yet", main(sel=("dind",), insp="dind", workload="exited (1)", actions=("stop",)),
+   N(None, "In the sample state dind’s workload has exited: exec would fail. Run Command in Machine… and Open Shell are disabled, and the inspector says why. Stop, then Start, for a fresh workload.", "machine_inspect", "machine_stop", "machine_start")),
+ S("Exec sheet", main(sel=("dind",), insp="dind", over_t=dindrun, state="run", over=execsheet("", "Runs as a separate session. The machine’s user and working directory apply when left empty.", buttons(btn("Close"), M(4) + btn("Run", "default")))),
+   N(1, "Machine ▸ Run Command in Machine… (⌘E). Split into arguments like a shell; no shell is invoked.", "machine_exec"),
+   N(2, "User, working directory and environment map to exec options.", "machine_exec"),
+   N(3, "stdout and stderr are kept apart and can be viewed alone."),
+   N(4, "No stdin or tty here; use Open Shell for that.")),
+ S("Running, can be stopped", main(sel=("dind",), insp="dind", over_t=dindrun, state="run", over=execsheet("Unable to find image 'hello-world:latest' locally\nlatest: Pulling from library/hello-world\n", f'{SPIN}Running', buttons(M(1) + btn("Stop")), mk=False)),
+   N(1, "Stop cancels the job, matching machine_exec_result with cancel: the job ends “cancelled”. Job IDs exist only over MCP and stay hidden.", "machine_exec", "machine_exec_result")),
+ S("Exit code", main(sel=("dind",), insp="dind", over_t=dindrun, state="run", over=execsheet("Hello from Docker!\nThis message shows that your installation appears to be working correctly.\n…", f'{M(1)}Exited with code <b>0</b>.', buttons(btn("Close"), btn("Run Again", "default")), mk=False)),
+   N(1, "Final state is one of exited, cancelled, timed_out, failed. The GUI streams live and sets no timeout; MCP limits (64 KiB per stream, 3600 s, 32 jobs) do not apply.", "machine_exec_result")),
+ S("Error: not running", main(sel=("dind",), insp="dind", over_t={"dind": {0: "stop", 5: "—"}}, state="stop", over=alert("The command could not run.", f"{M(1)}“dind” is not running. Start it, then try again.", [btn("Cancel"), btn("Start Machine", "default")])),
+   N(1, "Kind <b>conflict</b>, for instance when an agent stopped dind while the sheet was open.", "machine_exec", "machine_start")))
+
+# ------------------------------------------------------------------ S07
+def logsheet(name, text, note):
+    return sheet(f'<h3>Logs — {name}</h3><div class="NSTextView" style="height:340px">{text}</div><p class="help" style="margin-top:8px">{M(1)}{note}</p>'
+        + buttons(btn("Done", "default"), left=M(2) + btn("Reload") + " " + btn("Save…")), w=680)
+conerr = {"builder": {}}
+story("S07", "Why did it stop?", "Tell apart an exited workload, a dead machine and a failed start, and act.",
+ S("Table tells them apart", main(sel=("dind",), insp="dind", workload=f"{M(2)}exited (1)", actions=("stop",)),
+   N(None, "Status column: <b>Running — workload exited</b>, <b>Dead</b>, <b>Stopped (exited 0)</b>. ls includes all machines.", "machine_ls"),
+   N(2, "Only inspect knows the workload state, so the app inspects each running machine. The VM still runs; exec fails.", "machine_inspect")),
+ S("Read the console", main(sel=("dind",), insp="dind", over=logsheet("dind", "[    0.000000] Booting Linux on physical CPU 0x0\n[    0.412] guestd: ready\ndockerd-entrypoint: starting\nfailed to start daemon: Error initializing network controller\n[    3.104] guestd: workload exited with status 1\n",
+     "Snapshot of the console: kernel, guestd and workload since creation. No follow. The app reads the whole log like the CLI (MCP returns only the first 64 KiB).")),
+   N(1, "Machine ▸ Show Logs (⌘L).", "machine_logs"),
+   N(2, "Reload re-reads; Save… writes the bytes to a file.", "machine_logs")),
+ S("A dead machine with a saved error", main(sel=("builder",), insp="builder", error=f"{M(1)}virtual network helper unavailable", actions=("start",), extra={}),
+   N(1, "Dead means the VM ended without a request (crash, host reboot; exit −1). builder also carries the text saved by its failed start in state.error.", "machine_inspect")),
+ S("Try again: start fails", main(sel=("builder",), insp="builder", error="virtual network helper unavailable", over=alert("“builder” did not start.", f"{M(1)}The virtual network helper is unavailable.", [btn("Show Logs"), btn("Helper Settings…"), M(2) + btn("OK", "default")])),
+   N(1, "Kind <b>unavailable</b>. A start that is not ready within 30 s, a vanished folder, a busy volume or an inactive bridge interface fail here too, each with its own text.", "machine_start"),
+   N(2, "Next action: fix the cause, then Start. The log is empty if the machine never booted.", "machine_logs")),
+ S("Next action for an exited workload", main(sel=("dind",), insp="dind", workload="exited (1)", actions=("stop",), over=floating(machine_menu("Stop", ("Start", "Open Shell", "Run Command in Machine…", "Reimage…"), marks={"Stop": 1}), 300, 140)),
+   N(1, "There is no restart operation or policy: Stop, then Start.", "machine_stop", "machine_start")))
+
+# ------------------------------------------------------------------ S08
+E = dict(name="sandbox", image="debian:trixie", cmd="bash")
+def edit(tab, f, mk=None, banner=None, footer=None, over=""):
+    return main(sel=("sandbox",), insp="sandbox", over=machine_sheet(tab, f, mode="edit", title="Edit “sandbox”", mk=mk, banner=banner or "Grey fields were fixed when the machine was created.", footer=footer) + over)
+emounts = [("Folder", HOME + "/clankerd", "/workspace", False), ("Volume", "data", "/data", False)]
+story("S08", "Change a stopped machine", "Give sandbox more memory and CPUs, change its mounts, sockets, pull policy and network.",
+ S("Running machines are read-only", main(over=machine_sheet("General", dict(name="clankerd", image="ghcr.io/monai/sandbox:full", memory="8"), mode="edit", title="Edit “clankerd”", banner=f'<span>{M(1)}<b>clankerd is running.</b> Stop it to edit.</span>{btn("Stop")}', footer=buttons(btn("Close", "default"))).replace("NSStepper", "NSStepper is-disabled").replace('class="NSTextField s"', 'class="NSTextField s is-disabled"')),
+   N(1, "Machine ▸ Edit… (⌘I) on a running machine: all fields disabled, no Apply. update would return conflict.", "machine_inspect", "machine_stop")),
+ S("CPUs and memory", edit("General", dict(E, cpus="4", memory="4"), mk={"name": 1, "cpus": 2, "memory": 3}),
+   N(1, "Fixed: name, image, command, entrypoint, environment, user, working directory, tty, interactive, stop signal. Image has its own Reimage… button.", "machine_inspect"),
+   N(2, "CPUs above 255 are capped by clankerd.", "machine_update"),
+   N(3, "Memory is a whole number; below 128 MB it is raised to 128 MB.", "machine_update")),
+ S("Mounts: add and remove", edit("Storage", dict(E, mounts=emounts, sel=1, editor=grid(("Type:", pop("Volume")), ("Volume:", '<span class="NSComboBox">data</span>'), ("Guest path:", tf("/data")))), mk={"mounts": 1}),
+   N(1, "+ adds /data, − removes the old /old-cache row. Changing a row is sent as remove plus add; removes apply first.", "machine_update")),
+ S("Network: move or none", edit("Network", dict(net="team (shared)"), mk={"net": 1}),
+   N(1, "Another network or None. At most one.", "machine_update", "network_ls")),
+ S("Advanced: pull policy and socket binding", edit("Advanced", dict(E, pull="Never", sockets=[["/Users/juozas/.ssh/agent.sock", "/run/host/ssh-agent.sock"]], socksel=True, signal="Image default (SIGTERM)"), mk={"pull": 1, "sock": 2, "ok": 3}),
+   N(1, "Pull policy stays editable and applies at the next reimage.", "machine_update"),
+   N(2, "Add or remove bindings; removal is by guest path.", "machine_update"),
+   N(3, "Apply sends one update with only the changed fields. It is disabled until something changes.", "machine_update")),
+ S("Error: duplicate target", edit("Storage", dict(E, mounts=emounts + [("Folder", HOME + "/pi", "/data", False)], sel=2), over=alert("The changes could not be applied.", f"{M(1)}Two mounts use the guest path /data. Each path can be mounted once.", [btn("OK", "default")])),
+   N(1, "Kind <b>invalid_parameter</b>; nothing changes. The same alert shape reports <b>conflict</b> if the machine was started elsewhere meanwhile.", "machine_update")),
+ S("Applied", main(sel=("sandbox",), over_t={"sandbox": {2: "4", 3: "4 GB", 4: "team"}}, insp="sandbox", cpus="4", mem="4 GB", network="team", mounts=[("/workspace", "~/projects/agent/clankerd"), ("/data", "volume data")]),
+   N(None, "Sheet closes; table and inspector reload. The result of update is success or one error per target.", "machine_update", "machine_inspect")))
+
+# ------------------------------------------------------------------ S09
+def reimage(extra="", pull=True):
+    box = lambda t, items: f'<div style="flex:1"><div class="NSBox-title">{t}</div><div class="NSBox-content" style="min-height:96px">{items}</div></div>'
+    return sheet('<h3>Reimage “sandbox”</h3>' + grid(("New image:", M(1) + '<span class="NSComboBox" style="width:260px">debian:trixie</span>'), ("", M(2) + check("Pull the newest version first", pull)))
+        + f'<div style="display:flex;gap:10px;margin-top:14px">{box(M(3) + "Kept", "Volumes and their contents<br>Folder mounts, socket bindings<br>Your command, environment, user and other overrides<br>CPUs, memory, network, name, ID")}{box("Replaced", "The root disk: everything installed or written outside a volume or folder is lost.<br>Image defaults are merged again.")}</div>{extra}'
+        + buttons(btn("Cancel"), M(4) + btn("Reimage", "destructive")), w=560, top=70)
+sb = dict(sel=("sandbox",), insp="sandbox")
+story("S09", "Upgrade the image, keep my data", "Move sandbox to a newer debian:trixie.",
+ S("Stop first", main(over=alert("Reimage needs a stopped machine.", f"{M(1)}“clankerd” is running. Stop it, then reimage.", [btn("Cancel"), btn("Stop Machine", "default")])),
+   N(1, "Shown if Machine ▸ Reimage… targets a running machine. sandbox itself is already stopped, so the story continues with it.", "machine_stop", "machine_reimage")),
+ S("Reimage sheet", main(over=reimage(), **sb),
+   N(1, "Same or another image.", "machine_reimage"),
+   N(2, "Needed because the saved pull policy Missing would reuse the cached image.", "image_pull"),
+   N(3, "Kept and replaced are stated before the action."),
+   N(4, "Destructive, so not the default button. Return does nothing destructive.", "machine_reimage")),
+ S("Pull, then reimage", main(over=sheet(M(1) + progress("Pulling debian:trixie…", "No progress or cancel. Then the root disk of “sandbox” is replaced."), w=420, top=100), **sb),
+   N(1, "Two blocking calls in one sheet. If the pull fails (unavailable), the machine is untouched.", "image_pull", "machine_reimage")),
+ S("Start", main(over_t={"sandbox": {0: "starting"}}, state="starting", actions=(), **sb),
+   N(None, "Success closes the sheet. The user starts the machine; folders and volumes mount as before.", "machine_start")))
+
+# ------------------------------------------------------------------ S10
+net_rows = [["default", "Shared", "192.168.64.0/24", "automatic", "4"], ["lab", "Host-only", "192.168.120.0/24", "fd42:1::/64", "0"], ["lan", "Bridged (en0)", "—", "—", "0"], ["team", "Shared", "automatic", "automatic", "1"]]
+def nets(sel=None, over="", insp=None, rows=net_rows):
+    t = table(["Name", "Mode", "IPv4", "IPv6", "Machines"], rows, sel={sel} if sel is not None else ()) + '<div class="spacer"></div>' + bar(sel is not None)
+    return window(t, "Networks", sub=f"{len(rows)} network{'s' if len(rows) != 1 else ''}", insp=insp, over=over)
+def netinsp(name, members, ipv4="automatic"):
+    return f'<section><b>{name}</b><br><span class="secondary mono">c81f02d7a9e4</span></section>' + section("Virtual Network", [("Mode", "Shared"), ("IPv4", ipv4), ("IPv6", "automatic"), ("Created", "Today 10:12")]) + section("Machines", [(m, s) for m, s in members])
+story("S10", "Connect machines on a network", "Create team, lab and lan, see who is on them, copy an address.",
+ S("Create a shared network", nets(over=sheet(network_form("team", mk={"name": 1, "mode": 2, "v4": 3}), w=500, top=70), rows=net_rows[:1]),
+   N(1, "File ▸ New Network…. Up to 128 characters; “none” is reserved.", "network_create"),
+   N(2, "Shared is the default."),
+   N(3, "Empty subnets are chosen automatically. At most one per family.", "network_create")),
+ S("Create lab with chosen subnets", nets(over=sheet(network_form("lab", "Host-only", "192.168.120.0/24", "fd42:1::/64", warn="clankerd accepts this, but a host-only network with an IPv6 subnet always fails when a machine starts. Clear the IPv6 subnet or choose Shared.", mk={"v4": 1, "warn": 2}), w=500, top=60), rows=net_rows[:1] + net_rows[3:]),
+   N(1, "Format and private-range errors are reported at create; a subnet already in use only at start.", "network_create"),
+   N(2, "The app warns but does not block: the contract allows the create. The sample lab has this setting; the README example with these subnets is a shared network.", "network_create")),
+ S("Create lan, bridged", nets(over=sheet(network_form("lan", "Bridged", iface="en0", mk={"iface": 1}), w=500, top=80), rows=net_rows[:2] + net_rows[3:]),
+   N(1, "Interface field appears only for Bridged and subnet fields disappear. The helper knows the supported interfaces but CLI and MCP do not expose the list, so the combo box suggestions are GUI-only; any name can be typed.", "network_create", "*interface list")),
+ S("List and members", nets(3, insp=netinsp("team", [("worker", "Created")])),
+   N(None, "Subnet shows “automatic” until assigned. Members are derived from each machine’s host_config; the network record has none. View ▸ Show Inspector (⌥⌘I).", "network_ls", "network_inspect", "machine_inspect")),
+ S("A running member’s addresses", main(sel=("worker",), insp=None, over_t={"worker": {0: "run", 5: "192.168.65.2"}},
+     insp_html='<section><b>worker</b></section>' + section("Network", [("Network", "team"), ("IPv4", M(1) + "192.168.65.2 " + btn("Copy")), ("IPv6", "fd9a:2b::2/64"), ("Route", "0.0.0.0/0 via 192.168.65.1 eth0"), ("Route", "192.168.65.0/24 eth0"), ("DNS", "192.168.65.1"), ("Search", "—"), ("Default route", "IPv4 yes, IPv6 no")])),
+   N(1, "network_status exists only for running, networked machines. Copy puts the bare IPv4 on the pasteboard.", "machine_inspect", "machine_start")),
+ S("Delete a network in use", nets(3, rows=net_rows[:3] + [["team", "Shared", "192.168.65.0/24", "automatic", "1"]], insp=netinsp("team", [("worker", "Running")], "192.168.65.0/24"), over=alert("“team” cannot be deleted.", f"{M(1)}It is in use by the machine worker. Move or remove that machine first.", [btn("OK", "default")])),
+   N(1, "Edit ▸ Delete (⌘⌫). Kind <b>conflict</b>; members in any state count. default can be deleted when unused.", "network_rm")))
+
+# ------------------------------------------------------------------ S11
+vol_rows = [["clankerd-home", "16 GB", "clankerd", "Today 09:02"], ["clankerd-storage", "16 GB", "clankerd", "Today 09:02"], ["data", "32 GB", "—", "Today 11:40"], ["dind-data", "16 GB", "dind", "12 Dec"]]
+def vols(sel=None, over="", insp=None, rows=vol_rows):
+    t = table(["Name", "Size", "Used By", "Created"], rows, sel={sel} if sel is not None else ()) + '<div class="spacer"></div>' + bar(sel is not None)
+    return window(t, "Volumes", sub=f"{len(rows)} volumes", insp=insp, over=over)
+def volinsp(name, size, users, mark=""):
+    return f'<section>{mark}<b>{name}</b></section>' + section("Volume", [("Size", size), ("Disk", "…/clankerd/volumes/" + name), ("Created", "Today")]) + section("Used By", [(u, s) for u, s in users] or [("", "No machines")])
+story("S11", "Manage volumes", "Create data (32 GB), see who uses volumes, delete one.",
+ S("Create", vols(over=sheet(volume_form("data", "32", mk={"name": 1, "size": 2}), w=480, top=80), rows=[r for r in vol_rows if r[0] != "data"]),
+   N(1, "File ▸ New Volume…. Same name rules as machines.", "volume_create"),
+   N(2, "Size and unit. An existing name returns conflict “already exists”.", "volume_create")),
+ S("List and inspect", vols(0, insp=volinsp("clankerd-home", "16 GB", [("clankerd", "Running")], M(2))),
+   N(None, "Used By is derived from machines’ mounts. Used space is not reported.", "volume_ls", "machine_inspect"),
+   N(2, "Inspector shows path, size, created.", "volume_inspect")),
+ S("Delete data", vols(2, over=alert("Delete the volume “data”?", f"{M(1)}All data on it is permanently deleted. You can’t undo this.", [btn("Cancel", "default"), M(2) + btn("Delete", "destructive")], critical=True)),
+   N(1, "Critical NSAlert; Cancel is the default.", "volume_rm"),
+   N(2, "No force option exists.", "volume_rm")),
+ S("Delete a volume in use", vols(0, over=alert("“clankerd-home” cannot be deleted.", f"{M(1)}It is in use by machine clankerd. Remove that machine first (stopping is not enough).", [btn("OK", "default")])),
+   N(1, "Kind <b>conflict</b>, whatever the machine’s state. The app does not hide Delete, so the reason is visible.", "volume_rm")))
+
+# ------------------------------------------------------------------ S12
+img_rows = [["ghcr.io/monai/sandbox:full", "a81c4f09d2b7", "1.9 GB", "Today"], ["debian:trixie", "5d2e77b1c0aa", "49 MB", "Today"], ["alpine:3.20", "9b0f3c21e8d4", "4 MB", "2 Dec"], ["localhost:5001/clankerd-dind", "c4471de09f13", "412 MB", "12 Dec"]]
+two = img_rows + [["localhost:5001/clankerd-dind:2026-12", "c4471de09f13", "412 MB", "12 Dec"]]
+def imgs(sel=(), over="", insp=None, rows=img_rows, status=""):
+    t = table(["Reference", "Image ID", "Size", "Pulled"], [[r[0], f'<span class="mono">{r[1]}</span>', r[2], r[3]] for r in rows], sel=sel) + '<div class="spacer"></div>' + (f'<div class="statusline">{status}</div>' if status else "") + bar(bool(sel))
+    return window(t, "Images", sub=f"{len(rows)} references", insp=insp, over=over)
+story("S12", "Manage images", "Pull, list, remove a reference, force-remove an ID with several references.",
+ S("Pull Image…", imgs(over=sheet('<h3>Pull Image</h3>' + grid(("Reference:", M(1) + tf("debian:trixie"))) + '<p class="help" style="margin-top:8px">linux/arm64, anonymous registries. Always contacts the registry.</p>' + buttons(btn("Cancel"), btn("Pull", "default")), w=460, top=90)),
+   N(1, "File ▸ Pull Image….", "image_pull")),
+ S("Pulling", imgs(over=sheet(M(1) + progress("Pulling debian:trixie…", "No progress or cancel. The window stays modal until the registry answers and the base disk is built."), w=440, top=90)),
+   N(1, "Ends with the digest selected in the table; errors are unavailable (network, auth) or invalid_parameter (reference).", "image_pull")),
+ S("Someone else holds the cache lock", imgs(rows=[], status=f"{SPIN}{M(1)}Waiting for another image operation to finish (an agent or the CLI may be pulling)…"),
+   N(1, "image ls, rm, pull and creates wait on one lock. The table loads late instead of failing.", "image_ls", "image_pull")),
+ S("List", imgs({0}, insp='<section><b>sandbox:full</b></section>' + section("Image", [("ID", "sha256:a81c4f09d2b7…"), ("References", "ghcr.io/monai/sandbox:full"), ("Size", "1.9 GB compressed"), ("Layers", "14"), ("Pulled", "Today 08:55")])),
+   N(None, "One row per reference, newest first; untagged images read &lt;none&gt;. Size is the compressed sum.", "image_ls")),
+ S("Remove a reference", imgs({4}, rows=two, over=alert("Remove “localhost:5001/clankerd-dind:2026-12”?", f"{M(1)}Only this reference is removed; the image stays under its other reference. Existing machines are not affected.", [btn("Cancel", "default"), btn("Remove", "destructive")])),
+   N(1, "Edit ▸ Delete on a row removes that reference.", "image_rm")),
+ S("Remove by ID: refused", imgs({3, 4}, rows=two, over=alert("The image has several references.", f"{M(1)}c4471de09f13 is tagged twice. Force removes the image with both references.", [btn("Cancel", "default"), M(2) + btn("Force Remove", "destructive")], critical=True)),
+   N(1, "Selecting all rows of one ID and pressing Delete removes by ID; without force clankerd returns <b>conflict</b>.", "image_rm"),
+   N(2, "Repeats the call with force.", "image_rm")))
+
+# ------------------------------------------------------------------ S13
+vt_cols, vt_rows = ["Name", "Name Pattern", "Size"], [["Workspace 32 GB", "workspace-{n}", "32 GB"]]
+nt_cols, nt_rows = ["Name", "Name Pattern", "Mode", "Interface", "IPv4", "IPv6"], [["Isolated lab", "lab-{n}", "Host-only", "—", "192.168.121.0/24", "automatic"]]
+ttpl = dict(tname="Agent sandbox", name="sandbox-{n}", image="ghcr.io/monai/sandbox:full", memory="8", start=True)
+def tplsheet(tab, f, mk=None, over=""): return tpl_window(over=machine_sheet(tab, f, mode="template", mk=mk) + over)
+ctx_t = lambda mk: f'<div class="NSMenu" style="position:absolute;left:300px;top:110px;z-index:20"><div class="NSMenuItem">Create from Template…</div><hr><div class="NSMenuItem">Edit Template…</div><div class="NSMenuItem {"is-selected" if mk=="d" else ""}">Duplicate<kbd>⌘D</kbd></div><div class="NSMenuItem">Rename</div><hr><div class="NSMenuItem {"is-selected" if mk=="x" else ""}">Delete<kbd>⌘⌫</kbd></div></div>'
+story("S13", "Manage templates", "Create volume, network and machine templates; edit, duplicate, delete; save one from a network.",
+ S("Volume template", tpl_window(None, sheet(volume_form("workspace-{n}", "32", template=True, tname="Workspace 32 GB", primary="Save", title="Volume Template", mk={"name": 1}), w=480, top=80), "Volume Templates", vt_cols, [], "none"),
+   N(1, "+ under the table, or Edit ▸ New Template ▸ Volume. The editor is the New Volume form plus a template name; {n} is the only variable.", "*templates")),
+ S("Network template", tpl_window(None, sheet(network_form("lab-{n}", "Host-only", "192.168.121.0/24", template=True, tname="Isolated lab", primary="Save", title="Network Template"), w=500, top=60), "Network Templates", nt_cols, [], "none"),
+   N(None, "Same form as New Network.", "*templates")),
+ S("Machine template referencing both", tplsheet("Storage", dict(ttpl, mounts=[("Volume", "Template: Workspace 32 GB", "/home/agent", False)] + S02_MOUNTS[2:], sel=0, editor=grid(("Type:", pop("Volume")), ("Volume:", M(1) + pop("Template: Workspace 32 GB")))), mk={"ok": 2}),
+   N(1, "A volume mount names an existing volume or a volume template. The Network tab offers Template: Isolated lab the same way.", "*templates"),
+   N(2, "Same tabbed sheet as New Machine, plus Template name, Name pattern and Start after creating. Save calls nothing in clankerd.", "*templates")),
+ S("Edit, rename", tpl_window(0, ctx_t(""), sub="2 templates"),
+   N(None, "Double-click creates from the template; Edit Template… opens the editor; Return or Rename edits the name in the row.", "*templates")),
+ S("Duplicate", tpl_window(1, rows=tpl_rows[:1] + [[tf(M(1) + "Agent sandbox copy", "is-focused m2")] + tpl_rows[0][1:]] + tpl_rows[1:], sub="3 templates"),
+   N(1, "The copy appears below with its name editable.", "*templates")),
+ S("Delete", tpl_window(1, alert("Delete the template “Debian scratch”?", f"{M(1)}Machines created from it are not affected.", [btn("Cancel", "default"), btn("Delete", "destructive")])),
+   N(1, "Also − under the table.", "*templates")),
+ S("Save as Template from a network", nets(3, over=sheet('<h3>Save as Template</h3>' + grid(("Template name:", M(1) + tf("Team network")), ("Name pattern:", tf("team-{n}")), ("Mode:", "Shared"), ("Subnets:", "automatic")) + buttons(btn("Cancel"), btn("Save", "default")), w=460, top=90)),
+   N(1, "Context menu on a network row (volumes likewise): reads inspect, stores mode, interface and subnets.", "network_inspect", "volume_inspect", "*templates")))
+
+# ------------------------------------------------------------------ S14
+def batch(title, rows):
+    return sheet(f'<h3>{title}</h3><div class="NSScrollView">{table(["Target", "Result", "Error"], rows)}</div><p class="help" style="margin-top:8px">{M(1)}Every target is tried, in order. Nothing is rolled back.</p>' + buttons(btn("Copy"), btn("Done", "default")), w=600, top=90)
+three = ("clankerd", "dind", "worker")
+run3 = {"worker": {0: "run", 5: "192.168.65.2"}}
+story("S14", "Act on many at once", "Stop three machines, then remove several; see each result.",
+ S("Select three", main(sel=three, insp=None, over_t=run3, actions=("stop",), insp_html=f'<section>{M(1)}<b>3 machines selected</b><br><span class="secondary">Select one to inspect it.</span></section>'),
+   N(1, "Shift or Command click. Machine menu items that need one machine (Shell, Edit, Logs, Reimage) are disabled."),
+   N(None, "■ Stop sends one batch stop.", "machine_stop")),
+ S("One fails", main(sel=three, insp=None, drop=("worker",), over_t={"clankerd": {0: "stop", 5: "—"}, "dind": {0: "stop", 5: "—"}}, over=batch("Stopped 2 of 3 machines", [["clankerd", "Stopped", ""], ["dind", "Stopped", ""], ["worker", "Failed", "No machine named worker (removed elsewhere)."]])),
+   N(1, "The result sheet appears only when a target fails. Here an agent removed worker meanwhile: <b>not_found</b>. An already stopped machine counts as success.", "machine_stop")),
+ S("Remove several", main(sel=("builder", "clankerd", "sandbox"), insp=None, actions=("stop",), over=alert("Remove 3 machines?", f"{M(1)}Their root disks are deleted. Named volumes and host folders are kept. clankerd is running.", [btn("Cancel", "default"), btn("Remove", "destructive")], critical=True, extra=check("Force: stop running machines first"))),
+   N(1, "Machine ▸ Remove (⌘⌫). Force is unchecked by default.", "machine_rm")),
+ S("Partial result", main(sel=("clankerd",), insp=None, drop=("builder", "sandbox"), over=batch("Removed 2 of 3 machines", [["builder", "Removed", ""], ["clankerd", "Failed", "It is running. Stop it, or remove with Force."], ["sandbox", "Removed", ""]])),
+   N(1, "clankerd returns <b>conflict</b>; the other two are gone. Failed targets stay selected.", "machine_rm")))
+
+# ------------------------------------------------------------------ S15
+wk = dict(sel=("worker",), insp="worker", over_t={"worker": {0: "run", 5: "192.168.65.2"}}, state="run")
+story("S15", "Clean up", "Force-remove the running worker, then its volume, network and image.",
+ S("Remove the running machine", main(over=alert("“worker” is running. Force stop and remove it?", f"{M(1)}The root disk is deleted. The volume <b>data</b> is kept.", [btn("Cancel", "default"), M(2) + btn("Force Remove", "destructive")], critical=True), mounts=[("/data", "volume data")], **wk),
+   N(1, "Named volumes survive removal; the alert lists them."),
+   N(2, "Remove with Force, no separate stop.", "machine_rm")),
+ S("Then the volume", vols(2, over=alert("Delete the volume “data”?", f"{M(1)}All data on it is permanently deleted. You can’t undo this.", [btn("Cancel", "default"), btn("Delete", "destructive")], critical=True)),
+   N(1, "Sidebar ▸ Volumes. Used By now shows —.", "volume_rm")),
+ S("Then the network", nets(3, over=alert("Delete the network “team”?", f"{M(1)}No machine uses it.", [btn("Cancel", "default"), btn("Delete", "destructive")]), rows=net_rows[:3] + [["team", "Shared", "192.168.65.0/24", "automatic", "0"]]),
+   N(1, "Sidebar ▸ Networks.", "network_rm")),
+ S("Then the image", imgs({1}, over=alert("Remove “debian:trixie”?", f"{M(1)}The machine sandbox was created from it and keeps working.", [btn("Cancel", "default"), btn("Remove", "destructive")])),
+   N(1, "Removing an image never affects existing machines.", "image_rm")))
+
+# ------------------------------------------------------------------ S16
+def settings(pane, body):
+    tabs_ = "".join(f'<span class="NSToolbarItem {"is-selected" if p == pane else ""}" style="flex-direction:column;height:44px;font-size:11px;gap:2px"><span class="sym">{s}</span>{p}</span>' for p, s in [("General", "gear"), ("Registries", "reg"), ("Advanced", "adv"), ("Network Helper", "net")])
+    return (f'<div class="NSWindow" style="width:640px;min-height:380px"><div class="NSTitlebar"><span class="traffic-lights"><i></i><i></i><i></i></span><span class="title">{pane}</span></div>'
+            f'<div style="display:flex;justify-content:center;gap:8px;padding:4px;background:var(--chrome);border-bottom:1px solid var(--line)">{tabs_}</div><div class="content">{body}</div></div>')
+path = lambda ph, mk: M(mk) + tf(ph, "", True) + " " + btn("Choose…")
+story("S16", "Settings", "Point the app at the right directories, registries and helpers.",
+ S("General", settings("General", grid(("State directory:", path("~/Library/Application Support/clankerd", 1)), ("Cache directory:", path("~/Library/Caches/clankerd", 2)), ("Runtime directory:", path("$TMPDIR/clankerd-UID", 3)),
+       ("help", "Empty fields use the default. Setting only the state directory moves runtime and cache inside it. Keep the runtime path short (Unix socket limit)."), ("Refresh every:", M(4) + pop("2 seconds")), ("help", "Also View ▸ Reload (⌘R).")) + buttons(btn("Restore Defaults"))),
+   N(1, "clankerd ▸ Settings… (⌘,). --state-dir. Changing a directory reopens the engine; the list then shows that directory’s resources.", "--state-dir"),
+   N(2, "--cache-dir.", "--cache-dir"),
+   N(3, "--runtime-dir.", "--runtime-dir"),
+   N(4, "An app setting.", "*refresh interval", "machine_ls")),
+ S("Registries", settings("Registries", f'{M(1)}<p style="margin-bottom:6px">Use plain HTTP for these registries:</p><div class="NSScrollView">{table(["Host:Port"], [["localhost:5001"]], sel={0})}</div>{bar()}'),
+   N(1, "--insecure-registry, repeatable. Needed to pull the dind image.", "--insecure-registry")),
+ S("Advanced", settings("Advanced", grid(("vmspawn:", path("Built in (clankerd.app)", 1)), ("Guest environment:", path("Built in (clankerd.app)", 2)))
+       + f'<p class="help" style="margin-top:16px">{M(3)}The CLI and MCP server have their own settings. To see the same machines, use the same state directory.</p>'),
+   N(1, "--vmspawn. The app ships clankerd-vmspawn with the hypervisor entitlement.", "--vmspawn"),
+   N(2, "--guest-management-environment-source.", "--guest-management-environment-source"),
+   N(3, "The hidden test backend --dev-guestd is Linux only and has no setting.", "--dev-guestd")),
+ S("Network helper", settings("Network Helper", grid(("Status:", M(1) + '<span class="dot running"></span>Installed, running'), ("Service:", '<span class="mono">io.clankerd.network</span>'), ("Log:", '<span class="mono">/var/log/clankerd-network.log</span> ' + btn("Open")))
+       + buttons(M(2) + btn("Install or Update…"), btn("Restart…"), btn("Uninstall…", "destructive"))),
+   N(1, "Entire pane is beyond the contract. Status only says loaded or not: there is no version or health query.", "*helper status"),
+   N(2, "Each needs an administrator password.", "*helper install")),
+ S("Restart confirmation", settings("Network Helper", f'<div class="NSAlert critical" style="margin:0 auto"><span class="NSImageView app-icon">clankerd</span><div class="body"><h3>Restart the network helper?</h3><p>{M(1)}Running machines lose networking until each is stopped and started.</p>{buttons(btn("Cancel", "default"), btn("Restart", "destructive"))}</div></div>'),
+   N(1, "Same warning for Update and Uninstall.", "*helper restart")))
+
+# ------------------------------------------------------------------ S17
+gone = {"clankerd": {0: "stop", 5: "—"}}
+story("S17", "Stay in sync", "The CLI and agents change machines behind the app’s back.",
+ S("Before", main(),
+   N(None, "The app polls on the Settings interval and when it becomes active.", "machine_ls")),
+ S("An agent stopped clankerd and created a machine", main(over_t=gone, state="stop", note=" · updated just now", extra={"agent-7f3a": ["run", "debian:trixie", "2", "1 GB", "default", "192.168.64.9"]}),
+   N(None, "Rows update in place; the selection is kept. No notification or animation. Events are only visible to the process that made the change, so polling is the only way.", "machine_ls", "machine_inspect")),
+ S("Reload, and a slow refresh", window(machines_table(("clankerd",)) + f'<div class="spacer"></div><div class="statusline">{SPIN}{M(1)}Updating… another clankerd process holds a lock. Showing data from 40 s ago.</div>', sub="2 running", insp=insp_machine("clankerd"), actions=("stop", "shell")),
+   N(1, "View ▸ Reload (⌘R). Calls can block while another process works, so the old list stays, marked with its age. A crashed VM can read Running until the engine is reopened; the app reopens it on each refresh (needs verification on macOS).", "machine_ls")),
+ S("Acting on stale state", main(over_t=gone, state="stop", over=alert("“clankerd” is already stopped.", f"{M(1)}It was stopped outside the app. The list has been updated.", [btn("OK", "default")])),
+   N(1, "An action that lands on changed state shows the plain error (here from kill: conflict) and reloads. Stop on a stopped machine just succeeds.", "machine_kill", "machine_ls")),
+ S("Removed elsewhere", main(sel=(), insp=None, drop=("sandbox",), insp_html=f'<section>{M(1)}<b>No Selection</b></section>'),
+   N(1, "A selected machine removed elsewhere leaves the table; the inspector empties and an open sheet for it closes with a not_found alert.", "machine_ls")))
