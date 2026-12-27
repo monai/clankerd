@@ -453,10 +453,11 @@ impl MachineHandle {
         let config = defaults.merge(&requested)?;
         let dir = self.inner.store.machine_dir(&self.id);
         let part = dir.join(format!("{}.new", crate::engine::ROOT_DISK));
-        let _ = fs::remove_file(&part);
+        crate::rootdisk::remove_tree(&part);
         crate::rootdisk::clone_file(&base, &part)?;
+        crate::rootdisk::remove_tree(&dir.join(crate::engine::ROOT_DISK));
         if let Err(e) = fs::rename(&part, dir.join(crate::engine::ROOT_DISK)) {
-            let _ = fs::remove_file(&part);
+            crate::rootdisk::remove_tree(&part);
             return Err(e.into());
         }
         match fs::remove_file(dir.join(crate::rootdisk::ROOT_DISK_CAPACITY)) {

@@ -4,9 +4,11 @@
 //! production implementation; [`InternalLocalProcessVmm`] runs guestd as a local process and is the stand-in used
 //! by seam A tests and development.
 
+mod fake;
 mod process;
 mod vmspawn;
 
+pub use fake::InternalFakeVmm;
 pub use process::InternalLocalProcessVmm;
 pub use vmspawn::VmspawnVmm;
 pub(crate) use vmspawn::{explain_exit, spawn_helper};

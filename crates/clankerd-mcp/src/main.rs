@@ -141,6 +141,11 @@ fn error_record(error: &Error) -> Value {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let argv: Vec<String> = std::env::args().collect();
+    if argv.get(1).map(String::as_str) == Some("--internal-fake-guest") {
+        libclankerd::run_internal_fake_guest(&argv[2..])?;
+        return Ok(());
+    }
     let options = Options::parse();
     #[cfg(target_os = "linux")]
     let internal_local_guestd = options.internal_local_guestd;

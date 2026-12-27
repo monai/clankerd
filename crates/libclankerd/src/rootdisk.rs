@@ -178,11 +178,12 @@ pub(crate) fn ensure_base_disk(
         let tar_len = fs::metadata(&tar_path)?.len();
         File::create(&part)?;
         populator.populate(&part, base_disk_size(tar_len), &mut File::open(&tar_path)?)?;
+        remove_tree(&base);
         fs::rename(&part, &base)?;
         Ok(())
     })();
     let _ = fs::remove_file(&tar_path);
-    let _ = fs::remove_file(&part);
+    remove_tree(&part);
     built?;
     Ok((base, true))
 }
@@ -229,9 +230,26 @@ pub(crate) fn ext4_capacity(disk: &Path) -> Result<u64> {
         .ok_or_else(|| Error::system("invalid ext4 disk capacity"))
 }
 
+pub(crate) fn remove_tree(path: &Path) {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => {
+            let _ = fs::remove_dir_all(path);
+        }
+        Ok(_) => {
+            let _ = fs::remove_file(path);
+        }
+        Err(_) => {}
+    }
+}
+
 /// Copy-on-write clone where the filesystem has one (APFS `clonefile`, reflink
-/// on btrfs/xfs), otherwise a sparse-preserving copy.
+/// on btrfs/xfs), otherwise a sparse-preserving copy. A directory source
+/// (the internal fake's root disk) is copied recursively, preserving
+/// symlinks and modes.
 pub(crate) fn clone_file(src: &Path, dst: &Path) -> Result<()> {
+    if fs::symlink_metadata(src)?.is_dir() {
+        return clone_dir(src, dst);
+    }
     #[cfg(target_os = "macos")]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -253,6 +271,30 @@ pub(crate) fn clone_file(src: &Path, dst: &Path) -> Result<()> {
         }
     }
     sparse_copy(&input, &output)?;
+    Ok(())
+}
+
+fn clone_dir(src: &Path, dst: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if dst.exists() {
+        remove_tree(dst);
+    }
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let meta = fs::symlink_metadata(&from)?;
+        if meta.is_dir() {
+            clone_dir(&from, &to)?;
+        } else if meta.file_type().is_symlink() {
+            std::os::unix::fs::symlink(fs::read_link(&from)?, &to)?;
+        } else {
+            fs::copy(&from, &to)?;
+        }
+    }
+    let mode = fs::symlink_metadata(src)?.permissions().mode() & 0o7777;
+    fs::set_permissions(dst, fs::Permissions::from_mode(mode))?;
     Ok(())
 }
 

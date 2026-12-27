@@ -281,9 +281,11 @@ impl ImageStore {
 }
 
 fn remove_if_present(path: &Path) -> Result<()> {
-    match fs::remove_file(path) {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => Ok(fs::remove_dir_all(path)?),
+        Ok(_) => Ok(fs::remove_file(path)?),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        result => Ok(result?),
+        Err(error) => Err(error.into()),
     }
 }
 

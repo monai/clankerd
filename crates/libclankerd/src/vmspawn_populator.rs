@@ -69,6 +69,10 @@ impl BaseDiskPopulator for VmspawnPopulator {
         if self.internal_local {
             return Ok(true);
         }
+        // A plain directory (the internal fake's root disk) is not an ext4 disk.
+        if !fs::metadata(base_disk)?.is_file() {
+            return Ok(false);
+        }
         Ok(fs::metadata(base_disk)?.len() >= crate::rootdisk::ext4_capacity(base_disk)?)
     }
 

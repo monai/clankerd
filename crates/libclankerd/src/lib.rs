@@ -33,6 +33,8 @@ mod clockwatch;
 mod config;
 mod digest;
 mod engine;
+mod fake_guest;
+mod fake_populator;
 mod generated_id;
 pub use generated_id::short_generated_id;
 mod error;
@@ -69,6 +71,8 @@ pub use exec::{
     Exec, ExecCapture, ExecConfig, ExecOutput, ExecState, ExecStatus, ExecStdin, ExecStreams,
     INHERIT_WORKING_DIR,
 };
+pub use fake_guest::run_internal_fake_guest;
+pub use fake_populator::InternalFakePopulator;
 pub use image_config::ImageConfig;
 pub use images::{ImageInfo, LayerInfo, short_image_id};
 pub use machine::{MachineHandle, MachineInfo, MachineSummary};
@@ -77,7 +81,7 @@ pub use rootdisk::{BaseDiskPopulator, InternalLocalGuestdPopulator};
 pub use signal::parse_signal;
 pub use state::{MachineState, MachineStatus, WaitResult};
 pub use tunnel::GuestBinding;
-pub use vmm::Vmm;
+pub use vmm::{InternalFakeVmm, Vmm};
 pub use vmspawn_populator::VmspawnPopulator;
 pub use volumes::{DEFAULT_SIZE as DEFAULT_VOLUME_SIZE, MIN_SIZE as MIN_VOLUME_SIZE, VolumeInfo};
 
