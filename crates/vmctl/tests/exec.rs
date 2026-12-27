@@ -325,3 +325,39 @@ fn run_dash_t_without_a_terminal_is_refused() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("not a TTY"));
 }
+
+#[test]
+fn exec_cancel_kills_the_exec_when_killed_with_int_after_background_ignore() {
+    let env = Env::new();
+    let mut cmd = env.command(&["exec", "m", "sleep", "603"]);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::signal(libc::SIGINT, libc::SIG_IGN);
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    unsafe { libc::kill(child.id() as i32, libc::SIGINT) };
+    wait_for_exit(&mut child);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let found = std::process::Command::new("pgrep")
+            .args(["-f", "sleep 603"])
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(
+            !found || Instant::now() >= deadline,
+            "sleep 603 still running"
+        );
+        if !found {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
