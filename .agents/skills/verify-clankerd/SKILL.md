@@ -49,6 +49,6 @@ Use exact revision identifiers and actual results in a real handoff. Read the ch
 mise exec -- cmake --build --preset default --target verify-host-networking
 ```
 
-Prerequisites: Apple Silicon macOS, the network helper installed from the same bundle (`install-network-helper`, which requires administrator authorization), and registry access for `IMAGE` (default `ghcr.io/monai/clankers:slim`). On Linux the target fails with "Native verification requires Apple Silicon macOS"; it does not prove the journey.
+Prerequisites: Apple Silicon macOS, the network helper installed from the same bundle (`sudo <vmctl> helper install`, which requires administrator authorization), and registry access for `IMAGE` (default `ghcr.io/monai/clankers:slim`). On Linux the target fails with "Native verification requires Apple Silicon macOS"; it does not prove the journey.
 
 The test prints `networking <check>:` lines, one per check or per round. [Execution and evidence](references/execution.md#networking) lists the checks, what each asserts, and what is only reported.

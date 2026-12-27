@@ -25,26 +25,34 @@ export PATH="<prefix>/bin:$PATH"
 
 ## Install the network helper
 
-Networked machines need the network helper as a LaunchDaemon. For now,
-install it with the CMake target from a checkout of clankerd:
+Networked machines need the network helper as a LaunchDaemon. Install
+it with this archive's `@CLANKERD_CLI_PROGRAM@`:
 
 ```sh
-mise exec -- cmake --build --preset @CLANKERD_CHANNEL@ --target install-network-helper
-mise exec -- cmake --build --preset @CLANKERD_CHANNEL@ --target verify-network-helper
+sudo @CLANKERD_CLI_PROGRAM@ helper install
+@CLANKERD_CLI_PROGRAM@ helper status
+@CLANKERD_CLI_PROGRAM@ helper status --output json
 ```
 
-A `@CLANKERD_CLI_PROGRAM@ helper install` command replaces this CMake
-step in a later release. The helper runs as root from
-`/Library/PrivilegedHelperTools/clankerd-network`, never from the
-extracted folder.
+`helper install` requires root, finds the helper in this archive,
+replaces any installed helper of this channel, and refuses while
+machines of this channel use networking (naming them). The helper
+runs as root from `/Library/PrivilegedHelperTools/`, never from the
+extracted folder. `helper status` reports whether it is installed and
+running, its installed version, this binary's version and whether they
+match. The command works the same from a build tree and from an app
+bundle's `Contents/Helpers/`.
 
 ## Remove
 
 Delete the extracted folder, and uninstall the helper:
 
 ```sh
-mise exec -- cmake --build --preset @CLANKERD_CHANNEL@ --target uninstall-network-helper
+sudo @CLANKERD_CLI_PROGRAM@ helper uninstall
 ```
+
+Uninstall removes only this channel's helper; the other channel keeps
+working if it is installed too.
 
 Your machine state, caches and runtime files are kept unless you delete
 them separately.

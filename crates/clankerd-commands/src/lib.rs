@@ -4,6 +4,7 @@ uniffi::setup_scaffolding!();
 mod contract;
 mod engine;
 mod execute;
+pub mod helper;
 mod input;
 mod layout;
 mod parse;

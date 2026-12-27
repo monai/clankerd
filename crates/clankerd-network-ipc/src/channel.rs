@@ -20,6 +20,7 @@ channel_const!(IS_STABLE: bool, stable => true, dev => false);
 channel_const!(CLI_PROGRAM: &str, stable => "vmctl", dev => concat!("vmctl", "-dev"));
 channel_const!(MCP_PROGRAM: &str, stable => "clankerd-mcp", dev => concat!("clankerd-mcp", "-dev"));
 channel_const!(HELPER_LABEL: &str, stable => "io.clankerd.network", dev => concat!("io.clankerd.network", ".dev"));
+channel_const!(HELPER_PROGRAM: &str, stable => "clankerd-network", dev => concat!("clankerd-network", "-dev"));
 channel_const!(HELPER_LOG: &str, stable => "clankerd-network.log", dev => concat!("clankerd-network", "-dev.log"));
 channel_const!(DIRECTORY_NAME: &str, stable => "clankerd", dev => concat!("clankerd", "-dev"));
 channel_const!(SIGNING_PREFIX: &str, stable => "io.clankerd.", dev => concat!("io.clankerd.", "dev."));
@@ -45,6 +46,7 @@ mod tests {
                 "vmctl",
                 "clankerd-mcp",
                 "io.clankerd.network",
+                "clankerd-network",
                 "clankerd-network.log",
                 "clankerd",
                 "io.clankerd.",
@@ -56,6 +58,7 @@ mod tests {
                 "vmctl-dev",
                 "clankerd-mcp-dev",
                 "io.clankerd.network.dev",
+                "clankerd-network-dev",
                 "clankerd-network-dev.log",
                 "clankerd-dev",
                 "io.clankerd.dev.",
@@ -65,10 +68,11 @@ mod tests {
             ),
             other => panic!("unexpected channel {other}"),
         };
-        let (cli, mcp, label, log, dir, prefix, bundle, first, last) = expected;
+        let (cli, mcp, label, helper_program, log, dir, prefix, bundle, first, last) = expected;
         assert_eq!(CLI_PROGRAM, cli);
         assert_eq!(MCP_PROGRAM, mcp);
         assert_eq!(HELPER_LABEL, label);
+        assert_eq!(HELPER_PROGRAM, helper_program);
         assert_eq!(MACH_SERVICE, label);
         assert_eq!(HELPER_LOG, log);
         assert_eq!(DIRECTORY_NAME, dir);

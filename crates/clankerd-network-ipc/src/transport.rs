@@ -1,5 +1,5 @@
 use crate::{
-    Handshake, PROTOCOL_VERSION, Reply, Request, Response, Server, codec, ffi,
+    Handshake, PROTOCOL_VERSION, Reply, Request, Response, Server, channel, codec, ffi,
     protocol_version_mismatch,
     xpc::{Object, Ref},
 };
@@ -85,7 +85,10 @@ fn read_message<T: DeserializeOwned>(message: Ref<'_>) -> io::Result<T> {
     if message.is(&raw const ffi::_xpc_type_error) {
         return Err(io::Error::new(
             io::ErrorKind::ConnectionAborted,
-            "network daemon unavailable; install-network-helper first; restart VMs after daemon failure",
+            format!(
+                "network daemon unavailable; run `sudo {} helper install` first; restart VMs after daemon failure",
+                channel::CLI_PROGRAM
+            ),
         ));
     }
     let body = message

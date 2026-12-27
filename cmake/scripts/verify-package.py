@@ -144,6 +144,97 @@ def input_version(source: Path, name: str) -> str:
     return match.group(1)
 
 
+def sudo_env(args, env):
+    # sudo drops custom variables, so forward the CLANKERD_* ones explicitly.
+    forward = [f"{k}={v}" for k, v in env.items() if k.startswith("CLANKERD_")]
+    password = os.environ.get("CLANKERD_INTERNAL_VM_PASSWORD")
+    if password:
+        return subprocess.run(
+            ["sudo", "-S", "env", *forward, *args], input=password + "\n",
+            capture_output=True, text=True, timeout=300, env=env,
+        )
+    return run(["sudo", "-n", "env", *forward, *args], env=env, timeout=300)
+
+
+def check_helper(prefix, info, base_env, fake_env, fail):
+    """Dev helper install/status/reinstall/in-use/uninstall, as root via sudo."""
+    import json as _json
+    cli = str(prefix / f"bin/{info['cli']}")
+    helper_file = Path("/Library/PrivilegedHelperTools/clankerd-network-dev")
+    plist = Path("/Library/LaunchDaemons/io.clankerd.network.dev.plist")
+    label = "system/io.clankerd.network.dev"
+
+    def status_json():
+        result = run([cli, "helper", "status", "--output", "json"], env=base_env, timeout=60)
+        if result.returncode != 0:
+            fail("helper-status", "status exits 0", f"exit {result.returncode}: {result.stdout} {result.stderr}")
+            return None
+        try:
+            return _json.loads(result.stdout)
+        except ValueError:
+            fail("helper-status-json", "status prints one JSON object", result.stdout[:400])
+            return None
+
+    as_user = run([cli, "helper", "install"], env=base_env, timeout=60)
+    if as_user.returncode == 0 or "sudo" not in as_user.stdout + as_user.stderr:
+        fail("helper-install-non-root", "non-root install fails mentioning sudo",
+             f"exit {as_user.returncode}: {as_user.stdout} {as_user.stderr}")
+    installed = sudo_env([cli, "helper", "install"], base_env)
+    if installed.returncode != 0:
+        fail("helper-install", "root install exits 0", f"exit {installed.returncode}: {installed.stdout} {installed.stderr}")
+    if not helper_file.is_file():
+        fail("helper-installed-file", "clankerd-network-dev in /Library/PrivilegedHelperTools", "missing")
+    elif (helper_file.stat().st_uid, helper_file.stat().st_gid) != (0, 0):
+        fail("helper-installed-owner", "helper owned by root:wheel",
+             f"uid={helper_file.stat().st_uid} gid={helper_file.stat().st_gid}")
+    if not plist.is_file():
+        fail("helper-installed-plist", "io.clankerd.network.dev.plist in /Library/LaunchDaemons", "missing")
+    else:
+        extracted = run(["plutil", "-extract", "AssociatedBundleIdentifiers", "json", "-o", "-", str(plist)], timeout=60)
+        if extracted.returncode != 0 or extracted.stdout.strip() != '["io.clankerd.rogerroger.dev"]':
+            fail("helper-plist-bundle", 'AssociatedBundleIdentifiers ["io.clankerd.rogerroger.dev"]',
+                 f"exit {extracted.returncode}: {extracted.stdout} {extracted.stderr}")
+    if run(["launchctl", "print", label], timeout=60).returncode != 0:
+        fail("helper-registered", f"launchctl print {label} exits 0", "non-zero")
+    status = status_json()
+    if status is not None and (
+        set(status) != {"installed", "running", "installed_version", "version", "matches"}
+        or status.get("installed") is not True or status.get("matches") is not True
+        or status.get("installed_version") != status.get("version")
+    ):
+        fail("helper-status", "installed and matches true, versions equal, exactly five fields", repr(status))
+    # Reinstall replaces the installed helper and still matches.
+    again = sudo_env([cli, "helper", "install"], base_env)
+    if again.returncode != 0:
+        fail("helper-reinstall", "second install exits 0", f"exit {again.returncode}: {again.stdout} {again.stderr}")
+    status = status_json()
+    if status is not None and (status.get("installed") is not True or status.get("matches") is not True):
+        fail("helper-reinstall-status", "status still installed and matches after reinstall", repr(status))
+    # In use: a running fake machine on the default network refuses install.
+    name = "ck-helper-in-use"
+    run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
+    try:
+        started = run([cli, "machine", "run", "--detach", "--name", name, "alpine:3.20", "sleep", "600"], env=fake_env, timeout=600)
+        if started.returncode != 0:
+            fail("helper-in-use-start", "fake detached run exits 0", f"exit {started.returncode}: {started.stdout} {started.stderr}")
+        else:
+            refused = sudo_env([cli, "helper", "install"], fake_env)
+            if refused.returncode == 0 or name not in refused.stdout + refused.stderr:
+                fail("helper-in-use", f"install refused naming {name}", f"exit {refused.returncode}: {refused.stdout} {refused.stderr}")
+    finally:
+        run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
+    removed = sudo_env([cli, "helper", "uninstall"], base_env)
+    if removed.returncode != 0:
+        fail("helper-uninstall", "root uninstall exits 0", f"exit {removed.returncode}: {removed.stdout} {removed.stderr}")
+    if run(["launchctl", "print", label], timeout=60).returncode == 0:
+        fail("helper-uninstalled", f"launchctl print {label} fails after uninstall", "exit 0")
+    if helper_file.exists() or plist.exists():
+        fail("helper-uninstalled-files", "helper file and plist removed", f"file={helper_file.exists()} plist={plist.exists()}")
+    status = status_json()
+    if status is not None and status.get("installed") is not False:
+        fail("helper-uninstalled-status", "status installed false after uninstall", repr(status))
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", type=Path, required=True)
@@ -351,6 +442,8 @@ def main(argv=None) -> int:
                         capture_output=True, text=True, timeout=60,
                     )
                 return run(["sudo", "-n", *args], timeout=60)
+            if channel == "dev":
+                check_helper(prefix, info, base_env, fake_env, fail)
             try:
                 link.parent.mkdir(parents=True, exist_ok=True)
                 link.unlink(missing_ok=True)

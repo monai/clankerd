@@ -75,6 +75,25 @@ pub enum Command {
     /// Manage named volumes.
     #[command(subcommand)]
     Volume(VolumeCommand),
+    /// Install, uninstall or check the channel's network helper. Outside the contract's resources; not exposed by MCP.
+    #[command(subcommand)]
+    Helper(HelperCommand),
+}
+
+#[derive(Subcommand, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HelperCommand {
+    /// Install this channel's network helper as a root LaunchDaemon, replacing any installed helper of the channel.
+    Install,
+    /// Remove only this channel's network helper.
+    Uninstall,
+    /// Report whether this channel's network helper is installed and running, and whether its version matches this binary.
+    Status {
+        /// Output format.
+        #[arg(long, value_parser = ["json"])]
+        #[serde(default)]
+        output: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Deserialize)]
@@ -571,6 +590,9 @@ pub fn parse_command(
         serde_json::json!({ (resource): { (action): arguments } })
     };
     let mut command = serde_json::from_value(request).map_err(|error| error.to_string())?;
+    if matches!(command, Command::Helper(_)) {
+        return Err("helper is outside the contract".into());
+    }
     if let Some(shorthand) = shorthand {
         create_args(&mut command)
             .expect("volume belongs to create or run")
@@ -920,6 +942,8 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
         let children: Vec<_> = command
             .get_subcommands()
             .filter(|child| child.get_name() != "help")
+            // helper is a vmctl command group outside the contract.
+            .filter(|child| !(parent.is_none() && child.get_name() == "helper"))
             .map(|child| node(root, child, Some(name)))
             .collect();
         json!({

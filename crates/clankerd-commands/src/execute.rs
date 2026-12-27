@@ -192,6 +192,9 @@ pub fn execute(engine: &Engine, command: Command) -> Result<CommandResult, Error
         }
         Command::Volume(command) => volume(engine, command),
         Command::Network(command) => virtual_network(engine, command),
+        Command::Helper(_) => Err(Error::invalid_parameter(
+            "helper is handled by the CLI, not the engine",
+        )),
     }
 }
 

@@ -15,6 +15,14 @@ mod registry;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod subnets;
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!(
+            "clankerd-network {} ({})",
+            env!("CARGO_PKG_VERSION"),
+            clankerd_network_ipc::channel::CHANNEL
+        );
+        return;
+    }
     #[cfg(target_os = "macos")]
     {
         if unsafe { libc::geteuid() } != 0 {

@@ -153,6 +153,40 @@ fn remove_foreground(machine: &MachineHandle, force: bool) {
 }
 
 fn run(options: EngineOptions, command: Command, output: Output) -> Result<u8, Error> {
+    if let Command::Helper(helper) = command {
+        return match helper {
+            clankerd_commands::HelperCommand::Install => {
+                clankerd_commands::helper::install(&options)?;
+                Ok(0)
+            }
+            clankerd_commands::HelperCommand::Uninstall => {
+                clankerd_commands::helper::uninstall()?;
+                Ok(0)
+            }
+            clankerd_commands::HelperCommand::Status { .. } => {
+                let status = clankerd_commands::helper::status();
+                if output == Output::Json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&status).expect("serialize helper status")
+                    );
+                } else {
+                    println!(
+                        "installed: {}\nrunning: {}\ninstalled_version: {}\nversion: {}\nmatches: {}",
+                        status.installed,
+                        status.running,
+                        status
+                            .installed_version
+                            .as_deref()
+                            .unwrap_or("(not installed)"),
+                        status.version,
+                        status.matches
+                    );
+                }
+                Ok(0)
+            }
+        };
+    }
     let engine = Engine::new(options.config(matches!(command, Command::Image(_))))?;
     match command {
         Command::Machine(machine) => match *machine {

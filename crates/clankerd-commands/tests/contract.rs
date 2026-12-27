@@ -222,3 +222,55 @@ fn network_create_accepts_bridged_mode_with_a_bridge_interface() {
         .is_err()
     );
 }
+
+#[test]
+fn helper_parses_but_is_outside_the_contract() {
+    use clankerd_commands::{HelperCommand, Invocation, parse_invocation, results::Output};
+    for (argv, expected) in [
+        (vec!["vmctl", "helper", "install"], ("install", None)),
+        (vec!["vmctl", "helper", "uninstall"], ("uninstall", None)),
+        (vec!["vmctl", "helper", "status"], ("status", None)),
+        (
+            vec!["vmctl", "helper", "status", "--output", "json"],
+            ("status", Some(Output::Json)),
+        ),
+    ] {
+        let Invocation::Execute {
+            command: Command::Helper(helper),
+            output,
+            ..
+        } = parse_invocation(argv.iter().map(Into::into).collect())
+            .unwrap_or_else(|e| panic!("expected helper command for {argv:?}, got error {e}"))
+        else {
+            panic!("expected helper command for {argv:?}")
+        };
+        let name = match &helper {
+            HelperCommand::Install => "install",
+            HelperCommand::Uninstall => "uninstall",
+            HelperCommand::Status { .. } => "status",
+        };
+        assert_eq!(name, expected.0, "{argv:?}");
+        assert!(
+            matches!(
+                (output, expected.1),
+                (Output::Json, Some(Output::Json)) | (Output::Default, None)
+            ),
+            "{argv:?}: wrong output"
+        );
+    }
+    let contract = describe_contract();
+    let names: Vec<&str> = contract["command"]["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert!(
+        !names.contains(&"helper"),
+        "helper leaked into contract: {names:?}"
+    );
+    assert!(
+        parse_command("helper", "status", &serde_json::Map::new()).is_err(),
+        "parse_command should reject helper"
+    );
+}

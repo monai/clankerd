@@ -34,7 +34,7 @@ Keep `darwin-arm64/` and `linux-arm64/guest-management-environment/` together. R
 ## Network helper
 
 After building with the selected preset, install the matching helper with
-`install-network-helper`; stop development VMs first. `verify-network-helper`
+`sudo <artifact>/vmctl[-dev] helper install`; stop development VMs first. `verify-network-helper`
 attaches two machines to one host-only network and checks the packet socket,
 gateway ARP, that a disconnect frees only its own interface, and that the
 machine can attach again, on 192.168.231.0/24. Ensure that subnet is unused by unrelated vmnet networks.

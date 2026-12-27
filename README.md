@@ -22,13 +22,15 @@ mise exec -- cmake --preset homebrew
 mise exec -- cmake --build --preset homebrew --target build
 ```
 
-Stop development VMs before installing the **network helper**, the system LaunchDaemon required for networking. Installation prompts for administrator access; repeat after helper changes.
+Stop development VMs before installing the **network helper**, the system LaunchDaemon required for networking. Install it from the built `vmctl` (or `vmctl-dev`); it finds its helper next to itself, in a build tree, an extracted archive or an app bundle. Installation requires root and replaces any installed helper of the same channel:
 
 ```sh
-mise exec -- cmake --build --preset homebrew --target install-network-helper
-mise exec -- cmake --build --preset homebrew --target verify-network-helper
-mise exec -- cmake --build --preset homebrew --target status-network-helper
+sudo build/artifact/darwin-arm64/vmctl helper install
+build/artifact/darwin-arm64/vmctl helper status
+build/artifact/darwin-arm64/vmctl helper status --output json
 ```
+
+`helper status` reports whether the helper is installed and running, its installed version, this binary's version and whether they match. `sudo … helper uninstall` removes only this channel's helper. `verify-network-helper` (a CMake target) exercises the installed helper with native tests.
 
 Keep `build/artifact/` together and Homebrew libraries installed. Host binaries
 retain runtime paths to those installed libraries. For a non-Homebrew setup, use
@@ -55,11 +57,7 @@ Artifact directories (VM-local, `/Users/agenttest/work/clankerd`):
 Apple Silicon macOS, Python 3.12+, Apple's command-line SDK, libkrun, libkrunfw
 and liblzma are required.
 
-Restart or uninstall the shared network helper with `restart-network-helper` or
-`uninstall-network-helper`, using the same CMake build preset. Both require
-administrator access. Restarting, replacing, or crashing the helper interrupts
-networking for every running machine using it; stop/start those machines to
-restore networking.
+Installing or uninstalling the network helper requires administrator access. Restarting, replacing, or crashing the helper interrupts networking for every running machine using it; stop/start those machines to restore networking.
 
 ## Run a machine
 
