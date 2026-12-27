@@ -76,14 +76,15 @@ impl EngineOptions {
                 cfg.populator = Some(Arc::new(InternalLocalGuestdPopulator::new(guestd, root)));
             }
         } else if use_vmspawn {
-            let internal_vmspawn = self
-                .internal_vmspawn
-                .clone()
-                .unwrap_or_else(|| artifact_path("clankerd-vmspawn"));
+            let layout = crate::locate_layout(
+                &std::fs::canonicalize(std::env::current_exe().expect("current executable path"))
+                    .expect("resolve current executable through symlinks"),
+            );
+            let internal_vmspawn = self.internal_vmspawn.clone().unwrap_or(layout.vmspawn);
             let internal_guest_management_environment_source = self
                 .internal_guest_management_environment_source
                 .clone()
-                .unwrap_or_else(|| artifact_path("../linux-arm64/guest-management-environment"));
+                .unwrap_or(layout.guest_management_environment);
             let mut populator = VmspawnPopulator::new(
                 &internal_vmspawn,
                 &internal_guest_management_environment_source,
@@ -105,12 +106,4 @@ impl EngineOptions {
         }
         cfg
     }
-}
-
-fn artifact_path(relative: &str) -> PathBuf {
-    std::env::current_exe()
-        .expect("current executable path")
-        .parent()
-        .expect("executable directory")
-        .join(relative)
 }
