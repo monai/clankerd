@@ -24,15 +24,37 @@
 .NSSheet .help.under,.NSSheet .error-message,.NSBox-content .help.under,.NSBox-content .error-message{display:block}
 .NSTableView .NSTextField{color:var(--ink);height:18px}
 .info-i{display:inline-block;width:11px;height:11px;line-height:11px;border:1px solid currentColor;border-radius:50%;text-align:center;font:italic 9px/11px serif}
-.NSToolbarItem[data-create]{padding:0;gap:0}
-.NSToolbarItem[data-create]>span{display:inline-flex;align-items:center;justify-content:center;height:100%;min-width:28px}
-.NSToolbarItem.has-menu{border:1px solid var(--line2);background:var(--bg)}
-.NSToolbarItem.has-menu>.indicator{min-width:15px;border-left:1px solid var(--line2);font-size:10px}
-.create-menu{position:absolute;left:855px;top:41px;z-index:20}
+.win .NSToolbar{gap:8px}
+.win .NSToolbar .spacer{flex:1}
+.tb-side,.tb-insp{display:flex;flex:none;align-items:center;justify-content:flex-end;align-self:stretch}
+.tb-side{width:152px;gap:10px;padding-right:8px;margin-right:4px;border-right:1px solid var(--line)}
+.tb-side .traffic-lights{margin-right:auto}
+.tb-insp{width:220px;border-left:1px solid var(--line)}
+.tbg,.win .NSToolbar .NSSearchField{display:inline-flex;flex:none;align-items:center;height:30px;border:1px solid var(--line2);border-radius:15px;background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.tbg{padding:0 3px}
+.win .NSToolbar .NSToolbarItem{min-width:32px;height:24px;padding:0;gap:0;border-radius:12px}
+.win .NSToolbar .NSToolbarItem.is-disabled{opacity:.3}
+.NSToolbarItem[data-create]>span{display:inline-flex;align-items:center;justify-content:center;height:100%}
+.NSToolbarItem[data-create]>span:first-child{min-width:30px}
+.NSToolbarItem[data-create]>.indicator{min-width:13px;margin-right:3px;font-size:10px}
+svg.sf{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.win .NSToolbar .NSSearchField{gap:6px;padding:0 10px}
+.win .NSToolbar .NSSearchField::before{content:none}
+.win .NSToolbar .NSSearchField svg.sf{width:13px;height:13px}
+.create-menu{position:absolute;right:214px;top:43px;z-index:20}
+.win[data-insp] .create-menu{right:398px}
+.customize .palette,.customize .default-set{display:flex;gap:18px;justify-content:center;align-items:flex-start;margin:10px 0 14px}
+.customize .default-set{align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--chrome)}
+.customize .pal{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;position:relative}
+.customize .pal>.tbg{width:40px;justify-content:center}
+.customize .default-set .tbg{gap:14px;padding:0 10px}
 .create-menu .NSMenu{min-width:0}
 .create-menu .NSMenu.submenu{position:absolute;right:calc(100% + 2px);top:0;min-width:150px}
 .create-menu .m>.wf-mark{left:-19px}
 .indicator .m>.wf-mark{top:-25px;left:-6px}
+.legend-table th.sorted::after{content:none}
+.legend-table{width:760px!important;border:1px solid var(--line)}
+.legend-table td{height:26px;vertical-align:middle;white-space:normal}
 .statusline{padding:4px 10px;border-top:1px solid var(--line);font-size:11px;color:var(--ink2)}
 </style>
 <nav class="wf-nav"><b>Version A — Library</b><a href="index.html" class="is-selected">Stories</a><a href="coverage.html" class="">Coverage</a><span class="spacer"></span><a href="s15.html">← S15</a><a href="s17.html">S17 →</a></nav>

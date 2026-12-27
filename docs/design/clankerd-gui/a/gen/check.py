@@ -28,7 +28,7 @@ for n, p in pages.items():
         frame, _, notes = sec.partition('<ol class="wf-notes">')
         f = set(re.findall(r'<b class="wf-mark">(\d+)</b>', frame)); t = set(re.findall(r'<b class="wf-mark">(\d+)</b>', notes))
         if f != t: bad.append(f"{n}: {re.search(r'id=.([\w-]+)', sec)[1]} marks in frame {sorted(f)} != notes {sorted(t)}")
-# One control per action: main windows have no +/- bars or in-content buttons (the toolbar owns create/delete),
+# One control per action: main windows have no +/- bars or in-content buttons (the toolbar owns create),
 # and no menu lists an action twice.
 FIELD_BUTTONS = {"Copy", "Install Helper…"}  # act on one value or condition; no toolbar twin
 class One(HTMLParser):
@@ -93,6 +93,38 @@ for n in pages:
     Plus(n).feed(text)
     wins, plus = len(re.findall(r'class="NSWindow win"', text)), text.count(" data-create ")
     if wins != plus: bad.append(f"{n}: {wins} main windows but {plus} toolbar + buttons")
+# Default toolbar of every main window: symbol-only items inside group capsules (title and search aside),
+# "+" alone in the trailing add group, nothing that removes or deletes.
+VOID = {"meta", "link", "br", "hr", "input", "img"}
+class Bar(HTMLParser):
+    def __init__(s, page): super().__init__(); s.page=page; s.stack=[]; s.spacers=0
+    def fail(s, msg): bad.append(f"{s.page}: {s.stack[0][2]} toolbar: {msg}")
+    def handle_starttag(s, t, a):
+        if t in VOID: return
+        a = dict(a); c = (a.get("class") or "").split()
+        if not s.stack:
+            if "win" in c: s.stack, s.spacers = [(t, c, a["data-page"], None)], 0
+            return
+        page, grp = s.stack[0][2], a.get("data-group")
+        s.stack.append((t, c, page, grp))
+        if not any("NSToolbar" in cls for _, cls, _, _ in s.stack): return
+        inside = next((g for *_, g in reversed(s.stack) if g), None)
+        search = any("NSSearchField" in cls for _, cls, _, _ in s.stack)
+        words = " ".join(a.get(k) or "" for k in ("title", "aria-label", "data-symbol"))
+        if re.search(r"remove|delete|trash", words, re.I): s.fail(f"default item {words!r} removes or deletes")
+        if {"NSToolbarItem", "NSButton", "NSPopUpButton", "NSSegmentedControl", "sf"} & set(c) and not (inside or search):
+            s.fail(f"item {words or ' '.join(c)!r} is outside a group capsule")
+        if "spacer" in c: s.spacers += 1
+        if "data-create" in a and (inside != "add" or s.spacers < 2): s.fail(f"+ is in group {inside!r}, expected the trailing 'add' group")
+        if inside == "add" and "NSToolbarItem" in c and "data-create" not in a: s.fail(f"{words!r} shares the + group")
+    def handle_data(s, d):
+        if not d.strip() or not any("NSToolbar" in cls for _, cls, _, _ in s.stack): return
+        if any({"title", "NSSearchField", "indicator", "wf-mark"} & set(cls) for _, cls, _, _ in s.stack): return
+        if re.search(r"remove|delete", d, re.I): s.fail(f"text {d.strip()!r} removes or deletes")
+        s.fail(f"text label {d.strip()!r}; items are symbol-only")
+    def handle_endtag(s, t):
+        if s.stack and s.stack[-1][0] == t: s.stack.pop()
+for n in pages: Bar(n).feed((A/n).read_text())
 want = ["index.html", "coverage.html"] + [f"s{i:02}.html" for i in range(1, 18)]
 bad += [f"missing page {w}" for w in want if w not in pages]
 if "<td></td>" in (A/"coverage.html").read_text(): bad.append("coverage.html: blank cell")

@@ -24,15 +24,37 @@ PAGE_CSS = """
 .NSSheet .help.under,.NSSheet .error-message,.NSBox-content .help.under,.NSBox-content .error-message{display:block}
 .NSTableView .NSTextField{color:var(--ink);height:18px}
 .info-i{display:inline-block;width:11px;height:11px;line-height:11px;border:1px solid currentColor;border-radius:50%;text-align:center;font:italic 9px/11px serif}
-.NSToolbarItem[data-create]{padding:0;gap:0}
-.NSToolbarItem[data-create]>span{display:inline-flex;align-items:center;justify-content:center;height:100%;min-width:28px}
-.NSToolbarItem.has-menu{border:1px solid var(--line2);background:var(--bg)}
-.NSToolbarItem.has-menu>.indicator{min-width:15px;border-left:1px solid var(--line2);font-size:10px}
-.create-menu{position:absolute;left:855px;top:41px;z-index:20}
+.win .NSToolbar{gap:8px}
+.win .NSToolbar .spacer{flex:1}
+.tb-side,.tb-insp{display:flex;flex:none;align-items:center;justify-content:flex-end;align-self:stretch}
+.tb-side{width:152px;gap:10px;padding-right:8px;margin-right:4px;border-right:1px solid var(--line)}
+.tb-side .traffic-lights{margin-right:auto}
+.tb-insp{width:220px;border-left:1px solid var(--line)}
+.tbg,.win .NSToolbar .NSSearchField{display:inline-flex;flex:none;align-items:center;height:30px;border:1px solid var(--line2);border-radius:15px;background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.tbg{padding:0 3px}
+.win .NSToolbar .NSToolbarItem{min-width:32px;height:24px;padding:0;gap:0;border-radius:12px}
+.win .NSToolbar .NSToolbarItem.is-disabled{opacity:.3}
+.NSToolbarItem[data-create]>span{display:inline-flex;align-items:center;justify-content:center;height:100%}
+.NSToolbarItem[data-create]>span:first-child{min-width:30px}
+.NSToolbarItem[data-create]>.indicator{min-width:13px;margin-right:3px;font-size:10px}
+svg.sf{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.win .NSToolbar .NSSearchField{gap:6px;padding:0 10px}
+.win .NSToolbar .NSSearchField::before{content:none}
+.win .NSToolbar .NSSearchField svg.sf{width:13px;height:13px}
+.create-menu{position:absolute;right:214px;top:43px;z-index:20}
+.win[data-insp] .create-menu{right:398px}
+.customize .palette,.customize .default-set{display:flex;gap:18px;justify-content:center;align-items:flex-start;margin:10px 0 14px}
+.customize .default-set{align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--chrome)}
+.customize .pal{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;position:relative}
+.customize .pal>.tbg{width:40px;justify-content:center}
+.customize .default-set .tbg{gap:14px;padding:0 10px}
 .create-menu .NSMenu{min-width:0}
 .create-menu .NSMenu.submenu{position:absolute;right:calc(100% + 2px);top:0;min-width:150px}
 .create-menu .m>.wf-mark{left:-19px}
 .indicator .m>.wf-mark{top:-25px;left:-6px}
+.legend-table th.sorted::after{content:none}
+.legend-table{width:760px!important;border:1px solid var(--line)}
+.legend-table td{height:26px;vertical-align:middle;white-space:normal}
 .statusline{padding:4px 10px;border-top:1px solid var(--line);font-size:11px;color:var(--ink2)}
 """
 
@@ -154,8 +176,30 @@ def sidebar(sel, badges=None):
             out += f'<div class="item {"is-selected" if name == sel else ""}"><span class="sym">{sym}</span>{name}{b}</div>'
     return f'<div class="sidebar"><div class="NSSourceList">{out}</div></div>'
 
-def tb(label, off=False, sel=False):
-    return f'<span class="NSToolbarItem {"is-selected" if sel else ""}" style="{"opacity:.35" if off else ""};font-size:12px">{label}</span>'
+# Symbol-like glyphs, keyed by the SF Symbol they stand for.
+SYMBOLS = {
+    "sidebar.left": '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11M3 5h1.5M3 7h1.5"/>',
+    "sidebar.right": '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11M11.5 5H13M11.5 7H13"/>',
+    "play.fill": '<path d="M4.5 3l8 5-8 5z" fill="currentColor"/>',
+    "stop.fill": '<rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor"/>',
+    "terminal": '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4 5.5L6.5 8 4 10.5M8 10.5h4"/>',
+    "plus": '<path d="M8 2.5v11M2.5 8h11"/>',
+    "magnifyingglass": '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>',
+    "trash": '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.5 6.5v4.5M9.5 6.5v4.5"/>',
+}
+
+def sym(name):
+    return f'<svg class="sf" viewBox="0 0 16 16" data-symbol="{name}">{SYMBOLS[name]}</svg>'
+
+def tool(symbol, tip, off=False):
+    """A symbol-only toolbar item. The tooltip carries the words."""
+    return f'<span class="NSToolbarItem{" is-disabled" if off else ""}" title="{tip}" aria-label="{tip}">{sym(symbol)}</span>'
+
+def group(name, *items):
+    """One capsule. name is its place: navigation, center, add or inspector."""
+    return f'<span class="tbg" data-group="{name}">{"".join(items)}</span>'
+
+LIFECYCLE = [("play.fill", "Start", "start"), ("stop.fill", "Stop", "stop"), ("terminal", "Open Shell", "shell")]
 
 # Toolbar "+" per sidebar page: (primary add action, run by a click; other ways to add the same kind,
 # each a submenu item in the attached menu). Only pages with the latter get the indicator.
@@ -169,7 +213,7 @@ CREATE = {
 def create_button(page, mark_menu=""):
     label, menu = CREATE[page]
     ind = f'<span class="indicator">{mark_menu}▾</span>' if menu else ""
-    return f'<span class="NSToolbarItem{" has-menu" if menu else ""}" data-create title="{label}" aria-label="{label}"><span>+</span>{ind}</span>'
+    return f'<span class="NSToolbarItem" data-create title="{label}" aria-label="{label}"><span>{sym("plus")}</span>{ind}</span>'
 
 def create_menu(targets, page="Machines", mark=""):
     """The "+" menu, opened from its indicator, with its submenu (on the left: the window edge is close)."""
@@ -178,20 +222,27 @@ def create_menu(targets, page="Machines", mark=""):
     return (f'<div class="create-menu" data-page="{page}"><div class="NSMenu submenu">{sub}</div>'
             f'<div class="NSMenu" data-add-menu>{items}</div></div>')
 
+def toolbar(sel, title, sub, actions, inspector, mark_new="", mark_menu=""):
+    """Leading: sidebar toggle, tracking separator, title. Center: the page's common actions.
+    Trailing: add, search, inspector toggle (past the inspector separator when the inspector is open)."""
+    center = ""
+    if sel in ("Machines", "Running"):
+        center = group("center", *[tool(s, tip, key not in actions) for s, tip, key in LIFECYCLE])
+    toggle = group("inspector", tool("sidebar.right", "Hide Inspector" if inspector else "Show Inspector"))
+    if inspector: toggle = f'<span class="tb-insp">{toggle}</span>'
+    return (f'<div class="NSToolbar"><span class="tb-side"><span class="traffic-lights"><i></i><i></i><i></i></span>{group("navigation", tool("sidebar.left", "Hide Sidebar"))}</span>'
+            f'<span class="title" style="min-width:130px">{title}<span class="subtitle">{sub}</span></span><span class="spacer"></span>'
+            f'{center}<span class="spacer"></span>{group("add", mark_new, create_button(sel, mark_menu))}'
+            f'<span class="NSSearchField" style="width:150px">{sym("magnifyingglass")}Search</span>{toggle}</div>')
+
 def window(content, sel="Machines", title=None, sub="", insp=None, over="", actions=None, badges=None, mark_new="", mark_menu=""):
     title = title or sel
     if actions is None:
         actions = ("start", "stop", "shell") if sel in ("Machines", "Running") else ()
-    items = ""
-    if sel in ("Machines", "Running"):
-        items = tb("▶ Start", "start" not in actions) + tb("■ Stop", "stop" not in actions) + tb("&gt;_ Shell", "shell" not in actions)
-    remove = "Remove" if sel in ("Machines", "Running", "Images") else "Delete"
-    items += tb("⌫ " + remove, "<tr class=is-selected" not in content)
     inspector = f'<div class="inspector NSInspector">{insp}</div>' if insp is not None else ""
     tall = ' style="height:860px"' if 'open"></span>Process' in inspector else ""
-    return (f'<div class="NSWindow win" data-page="{sel}"{tall}><div class="NSToolbar"><span class="traffic-lights"><i></i><i></i><i></i></span>{tb("side")}'
-            f'<span class="title" style="min-width:130px">{title}<span class="subtitle">{sub}</span></span><span class="spacer"></span>'
-            f'{items}{mark_new}{create_button(sel, mark_menu)}<span class="NSSearchField" style="width:150px">Search</span>{tb("insp", sel=insp is not None)}</div>'
+    shown = " data-insp" if insp is not None else ""
+    return (f'<div class="NSWindow win" data-page="{sel}"{shown}{tall}>{toolbar(sel, title, sub, actions, insp is not None, mark_new, mark_menu)}'
             f'<div class="NSSplitView">{sidebar(sel, badges)}<div class="content">{content}</div>{inspector}</div>{over}</div>')
 
 def section(title, pairs, open=True, extra=""):

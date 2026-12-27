@@ -44,8 +44,8 @@ def menu(items):
 MENUS = {
     "clankerd": ["About clankerd", "-", ("Settings…", "⌘,"), "-", ("Quit clankerd", "⌘Q")],
     "File": [("New Machine…", "⌘N"), ("New from Template", "", "has-submenu is-selected"), ("Run Command…", "⇧⌘R"), "-", "New Template…", "New Volume…", "New Network…", "Pull Image…", "-", ("Close", "⌘W")],
-    "Edit": [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), "-", ("Cut", "⌘X"), ("Copy", "⌘C"), ("Paste", "⌘V"), ("Select All", "⌘A"), "-", "Edit Template…", "Rename", ("Duplicate", "⌘D"), ("Delete", "⌘⌫")],
-    "View": ["Show Sidebar", ("Show Inspector", "⌥⌘I", "is-checked"), "-", ("Reload", "⌘R"), "-", ("Show All Machines", "", "is-checked"), "Show Running Only"],
+    "Edit": [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), "-", ("Cut", "⌘X"), ("Copy", "⌘C"), ("Paste", "⌘V"), ("Select All", "⌘A"), ("Find…", "⌘F"), "-", "Edit Template…", "Rename", ("Duplicate", "⌘D"), ("Delete", "⌘⌫")],
+    "View": ["Show Sidebar", ("Show Inspector", "⌥⌘I", "is-checked"), "Customize Toolbar…", "-", ("Reload", "⌘R"), "-", ("Show All Machines", "", "is-checked"), "Show Running Only"],
     "Machine": None,
     "Window": [("Minimize", "⌘M"), "Zoom", "-", "Bring All to Front"],
     "Help": ["clankerd Help"],
@@ -63,13 +63,32 @@ def sec(anchor, title, frame, notes):
 
 rest = main(mounts=[("Volumes", "clankerd-home → /home/agent<br>clankerd-storage → /storage"), ("Folders", "5 shared")])
 ctx = f'<div style="position:relative">{main(over=floating(machine_menu(), 250, 112))}</div>'
+LEGEND = [
+    ("sidebar.left", "sidebar.left", "Hide Sidebar / Show Sidebar", "View ▸ Show Sidebar", "Leading"),
+    ("play.fill", "play.fill", "Start", "Machine ▸ Start ⌘↩", "Center: Machines, Running"),
+    ("stop.fill", "stop.fill", "Stop", "Machine ▸ Stop ⌘.", "Center: Machines, Running"),
+    ("terminal", "terminal", "Open Shell", "Machine ▸ Open Shell ⌃⌘T", "Center: Machines, Running"),
+    ("plus", "plus", "New Machine, New Template, New Volume, New Network or Pull Image", "File ▸ the same name with …", "Trailing"),
+    ("magnifyingglass", "magnifyingglass", "Search", "Edit ▸ Find… ⌘F", "Trailing"),
+    ("sidebar.right", "sidebar.right", "Show Inspector / Hide Inspector", "View ▸ Show Inspector ⌥⌘I", "Trailing"),
+    ("trash", "trash", "Remove", "Machine ▸ Remove ⌘⌫, Edit ▸ Delete ⌘⌫", "Not in the default set; View ▸ Customize Toolbar…"),
+]
+legend = table(["Glyph", "SF Symbol", "Tooltip", "Menu command", "Place"], [[sym(g), f'<span class="mono">{n}</span>', t, m, p] for g, n, t, m, p in LEGEND], cls="legend-table")
+TOOLBAR_NOTES = [
+    (None, "Leading (navigational, not customizable): <span class=mono>.toggleSidebar</span>, <span class=mono>NSTrackingSeparatorToolbarItem</span> on the sidebar divider, then the window title and subtitle.", []),
+    (None, "Center (customizable, moves to the system overflow menu when narrow, listed in <span class=mono>centeredItemIdentifiers</span>): Start, Stop and Open Shell share one capsule.", []),
+    (None, "Trailing (always visible): + is an <span class=mono>NSMenuToolbarItem</span> in its own capsule, not tinted: adding is important but is not a Done-style primary action. A click performs the page’s add action; where there are other ways to add, the ▾ (showsIndicator) or press-and-hold opens them. Then <span class=mono>NSSearchToolbarItem</span>, then <span class=mono>.toggleInspector</span>, placed after <span class=mono>.inspectorTrackingSeparator</span> while the inspector is open.", []),
+    (None, "No Remove or Delete by default. Removing a machine, volume, network or image is rare and destructive. Mail keeps Delete in the toolbar because triage is frequent, in its own group far from Compose; Finder, Music and Reminders leave delete out of the default toolbar. Use Machine ▸ Remove or Edit ▸ Delete (⌘⌫), the context menu, or the Delete key on a selected row; each asks with an NSAlert.", []),
+    (None, "allowsUserCustomization: View ▸ Customize Toolbar… offers Remove (S15). The delegate’s <span class=mono>toolbar(_:itemIdentifier:canBeInsertedAt:)</span> accepts it only in the center area, so it can never sit next to +.", []),
+]
 stories_list = "<ul style='line-height:2'>" + "".join(f'<li><a href="{s.lower()}.html">{s} · {t}</a> <span class="secondary">{i}</span></li>' for s, t, i, _ in STORIES) + "</ul>"
 body = ('<header class="wf-header"><h1>Version A — Library</h1><p>clankerd as a library app, like Finder or Music: the sidebar picks a collection, a sortable multi-select table shows all of it, '
         'and a trailing inspector (⌥⌘I) explains the selection. Creating and editing happen in one sheet with four tabs (General, Storage, Network, Advanced), reused for run and templates. A template is a saved set of machine settings. '
         'Long output opens in a sheet; shells open in Terminal.app. No menu bar extra.</p></header>'
-        + sec("window", "Main window at rest", rest, [(None, "Sidebar: Machines, the Running smart item and Templates, then Resources. The table is the library; select to inspect.", ["machine_ls", "machine_inspect"]), (None, "Toolbar: sidebar toggle, Start, Stop, Shell, Remove, +, search, inspector toggle. A click on + performs the page’s primary add action (New Machine…, New Template…, New Volume…, New Network… or Pull Image…), which is also its tooltip and accessibility label. Where there are other ways to add the same kind, a separate ▾ indicator opens them: New from Template ▸ on Machines and Running, New Template from Machine ▸ on Templates. It is an NSMenuToolbarItem with a target and action set and showsIndicator = true, so a click performs the action and the menu opens from the indicator or on press-and-hold (SwiftUI: Menu(primaryAction:)). Volumes, Networks and Images have a plain button. The toolbar is the only on-screen place to create and delete; tables have no +/− bar.", [])])
-        + sec("menu", "Main menu", menus, [(None, "Items and key equivalents follow the shared catalogue. Items that do not apply to the selection are disabled.", []), (None, "File holds the New commands. They work from any page: the sheet opens over it, and after Create the app switches to the new item’s page and selects it (S11). Edit holds rename, duplicate and delete for volumes, networks, images and templates. Inspect is View ▸ Show Inspector.", [])])
-        + sec("context", "Context menu (machine row)", ctx, [(None, "Same items, order and enablement as the Machine menu. Resource and template rows offer the Edit-menu commands; template rows add Create from Template….", [])])
+        + sec("window", "Main window at rest", rest, [(None, "Sidebar: Machines, the Running smart item and Templates, then Resources. The table is the library; select to inspect.", ["machine_ls", "machine_inspect"]), (None, "Toolbar: symbols only, each in a glass capsule; the tooltip has the words (legend below). Leading: sidebar toggle and title. Center: Start, Stop and Open Shell on Machines and Running, nothing elsewhere. Trailing: +, search, inspector toggle. Nothing in the default toolbar deletes.", [])])
+        + sec("toolbar", "Toolbar legend and placement", legend, TOOLBAR_NOTES)
+        + sec("menu", "Main menu", menus, [(None, "Items and key equivalents follow the shared catalogue. Items that do not apply to the selection are disabled.", []), (None, "File holds the New commands. They work from any page: the sheet opens over it, and after Create the app switches to the new item’s page and selects it (S11). Edit holds Find (the search field), rename, duplicate and delete for volumes, networks, images and templates. Inspect is View ▸ Show Inspector.", [])])
+        + sec("context", "Context menu (machine row)", ctx, [(None, "Same items, order and enablement as the Machine menu. Resource and template rows offer the Edit-menu commands, including Delete; template rows add Create from Template….", [])])
         + f'<section class="wf-story" id="stories"><header><h2>Stories</h2></header>{stories_list}</section>')
 (OUT / "index.html").write_text(page("A · Library", body))
 

@@ -157,7 +157,7 @@ alt = {"Stop": ("Stop with Timeout…", "⌥⌘.")}
 ctx_stop = floating(machine_menu("Stop", rename=alt, marks={"Stop": 1}), 330, 120)
 story("S04", "Daily loop: start, shell, stop", "Start clankerd, work in a shell, stop it later.",
  S("Stopped, select and start", main(over_t=stopped, state="stop"),
-   N(None, "Select clankerd; ▶ Start, Machine ▸ Start (⌘↩) or the context menu.", "machine_start")),
+   N(None, "Select clankerd; ▶ (Start) in the toolbar, Machine ▸ Start (⌘↩) or the context menu.", "machine_start")),
  S("Starting…", main(over_t={"clankerd": {0: "starting", 5: "—"}}, state="starting", actions=()),
    N(None, "Start blocks until the guest is ready, at most 30 s, with no progress. The spinner sits in the row; the rest of the window stays usable. Starting… exists only in the app.", "machine_start")),
  S("Running, address follows", main(),
@@ -165,7 +165,7 @@ story("S04", "Daily loop: start, shell, stop", "Start clankerd, work in a shell,
  S("Open Shell in Terminal", side_by(terminal("juozas — vmctl machine exec -it clankerd /bin/bash — 80×24", f'    {M(1)}<span class="dim">$ {shell_cmd}</span>\nagent@clankerd:/workspace$ <span class="prompt"></span>')),
    N(1, "Machine ▸ Open Shell (⌃⌘T) opens Terminal.app with a generated command file, so no automation permission is needed. The app adds its global options. Closing the window ends this exec session only; the machine keeps running.", "machine_exec")),
  S("Stop", main(over=ctx_stop),
-   N(1, "■ Stop or ⌘. uses the 10 s default, then SIGKILL. Holding ⌥ in the menu swaps in the alternate item with a timeout.", "machine_stop")),
+   N(1, "■ (Stop) in the toolbar or ⌘. uses the 10 s default, then SIGKILL. Holding ⌥ in the menu swaps in the alternate item with a timeout.", "machine_stop")),
  S("Stop with a timeout", main(over=alert("Stop “clankerd”?", "The workload gets SIGTERM, then is killed after the timeout.", [btn("Cancel"), btn("Stop", "default")], extra=grid(("Timeout:", M(1) + tf("60", "s") + ' <span class="NSStepper"></span> seconds')))),
    N(1, "Maps to --time.", "machine_stop")),
  S("Stopping… takes too long", main(over_t={"clankerd": {0: "stopping"}}, state="stopping", actions=("stop",), over=floating(machine_menu("Kill", ("Start", "Open Shell", "Reimage…"), alt, {"Kill": 2}), 330, 120)),
@@ -311,7 +311,7 @@ story("S10", "Connect machines on a network", "Create team, lab and lan, see who
      insp_html='<section><b>worker</b></section>' + section("Network", [("Network", "team"), ("IPv4", M(1) + "192.168.65.2 " + btn("Copy")), ("IPv6", "fd9a:2b::2/64"), ("Route", "0.0.0.0/0 via 192.168.65.1 eth0"), ("Route", "192.168.65.0/24 eth0"), ("DNS", "192.168.65.1"), ("Search", "—"), ("Default route", "IPv4 yes, IPv6 no")])),
    N(1, "network_status exists only for running, networked machines. Copy puts the bare IPv4 on the pasteboard.", "machine_inspect", "machine_start")),
  S("Delete a network in use", nets(3, rows=net_rows[:3] + [["team", "Shared", "192.168.65.0/24", "automatic", "1"]], insp=netinsp("team", [("worker", "Running")], "192.168.65.0/24"), over=alert("“team” cannot be deleted.", f"{M(1)}It is in use by the machine worker. Move or remove that machine first.", [btn("OK", "default")])),
-   N(1, "⌫ Delete in the toolbar, or Edit ▸ Delete (⌘⌫). Kind <b>conflict</b>; members in any state count. default can be deleted when unused.", "network_rm")))
+   N(1, "Edit ▸ Delete (⌘⌫), the context menu or the Delete key on the selected row. Kind <b>conflict</b>; members in any state count. default can be deleted when unused.", "network_rm")))
 
 # ------------------------------------------------------------------ S11
 vol_rows = [["clankerd-home", "16 GiB", "clankerd", "Today 09:02"], ["clankerd-storage", "16 GiB", "clankerd", "Today 09:02"], ["data", "32 GiB", "—", "Today 11:40"], ["dind-data", "16 GiB", "dind", "12 Dec"]]
@@ -328,10 +328,10 @@ story("S11", "Manage volumes", "Create data (32 GiB), see who uses volumes, dele
    N(None, "After Create the new volume is selected on Volumes. Used By is derived from machines’ mounts; nothing uses data yet. Used space is not reported.", "volume_ls", "machine_inspect"),
    N(2, "Inspector shows path, size, created.", "volume_inspect")),
  S("Delete data", vols(2, over=alert("Delete the volume “data”?", f"{M(1)}All data on it is permanently deleted. You can’t undo this.", [btn("Cancel", "default"), M(2) + btn("Delete", "destructive")], critical=True)),
-   N(1, "Critical NSAlert; Cancel is the default.", "volume_rm"),
+   N(1, "Asked from Edit ▸ Delete (⌘⌫), the context menu or the Delete key on the row. Critical NSAlert; Cancel is the default.", "volume_rm"),
    N(2, "No force option exists.", "volume_rm")),
  S("Delete a volume in use", vols(0, over=alert("“clankerd-home” cannot be deleted.", f"{M(1)}It is in use by machine clankerd. Remove that machine first (stopping is not enough).", [btn("OK", "default")])),
-   N(1, "Kind <b>conflict</b>, whatever the machine’s state. The app does not hide Delete, so the reason is visible.", "volume_rm")),
+   N(1, "Kind <b>conflict</b>, whatever the machine’s state. The app does not disable Edit ▸ Delete for it, so the reason is visible.", "volume_rm")),
  S("⌘N while on Volumes", vols(None, over=machine_sheet("General", dict(name="web", image="ghcr.io/monai/sandbox:full", memory="8G"), mk={"name": 1}), rows=[r for r in vol_rows if r[0] != "data"]),
    N(1, "File ▸ New Machine… (⌘N) opens its sheet over the current page; the sidebar stays on Volumes while the sheet is open. A click on the toolbar + here would create a volume.", "machine_create"),
    N(None, "The same holds for every File ▸ New item (New Machine…, New from Template, New Template…, New Volume…, New Network…), for Run Command… and for Pull Image….")),
@@ -355,9 +355,9 @@ story("S12", "Manage images", "Pull, list, remove a reference, force-remove an I
  S("List", imgs({0}, insp='<section><b>sandbox:full</b></section>' + section("Image", [("ID", "sha256:a81c4f09d2b7…"), ("References", "ghcr.io/monai/sandbox:full"), ("Size", "1.9 GiB compressed"), ("Layers", "14"), ("Pulled", "Today 08:55")])),
    N(None, "One row per reference, newest first; untagged images read &lt;none&gt;. Size is the compressed sum.", "image_ls")),
  S("Remove a reference", imgs({4}, rows=two, over=alert("Remove “localhost:5001/clankerd-dind:2026-12”?", f"{M(1)}Only this reference is removed; the image stays under its other reference. Existing machines are not affected.", [btn("Cancel", "default"), btn("Remove", "destructive")])),
-   N(1, "Edit ▸ Delete on a row removes that reference.", "image_rm")),
+   N(1, "Edit ▸ Delete (⌘⌫), the context menu or the Delete key on a row removes that reference.", "image_rm")),
  S("Remove by ID: refused", imgs({3, 4}, rows=two, over=alert("The image has several references.", f"{M(1)}c4471de09f13 is tagged twice. Force removes the image with both references.", [btn("Cancel", "default"), M(2) + btn("Force Remove", "destructive")], critical=True)),
-   N(1, "Selecting all rows of one ID and pressing Delete removes by ID; without force clankerd returns <b>conflict</b>.", "image_rm"),
+   N(1, "Selecting all rows of one ID and pressing the Delete key (or Edit ▸ Delete) removes by ID; without force clankerd returns <b>conflict</b>.", "image_rm"),
    N(2, "Repeats the call with force.", "image_rm")))
 
 # ------------------------------------------------------------------ S13
@@ -386,7 +386,7 @@ story("S13", "Manage templates", "Create a machine template; edit, rename, dupli
  S("Duplicate", tpl_window(1, rows=tpl_rows[:1] + [[tf(M(1) + "Agent sandbox copy", "is-focused m2")] + tpl_rows[0][1:]] + tpl_rows[1:], sub="3 templates"),
    N(1, "⌘D on Agent sandbox: the copy appears below with its name editable.", "*templates")),
  S("Delete", tpl_window(1, alert("Delete the template “Debian scratch”?", f"{M(1)}Machines created from it are not affected.", [btn("Cancel", "default"), btn("Delete", "destructive")])),
-   N(1, "⌫ Delete in the toolbar, Edit ▸ Delete or the context menu.", "*templates")),
+   N(1, "Edit ▸ Delete (⌘⌫), the context menu or the Delete key on the selected row.", "*templates")),
  S("Save as Template from a machine", side_by(tpl_window(None, create_menu(sorted(MACHINES), "Templates", M(1))), main(sel=("dind",), insp="dind", workload="exited (1)", actions=("stop",), over=sheet(save_template_form("dind", "Docker host", "dind-{n}", "dind-data (16 GiB)<br>Network default: Shared, 192.168.64.0/24", mk={"tname": 2}, start=False), w=520, top=90))),
    N(1, "On Templates, the ▾ beside + offers New Template from Machine ▸. It is Save as Template for the machine picked: the same sheet opens over Templates, and after Save the new template is selected there. Disabled when there are no machines.", "machine_inspect", "*templates"),
    N(2, "From a machine: Machine ▸ Save as Template… or the context menu, in any state. Volume sizes and network settings are read and saved with the template.", "machine_inspect", "volume_inspect", "network_inspect", "*templates")))
@@ -399,26 +399,40 @@ run3 = {"worker": {0: "run", 5: "192.168.65.2"}}
 story("S14", "Act on many at once", "Stop three machines, then remove several; see each result.",
  S("Select three", main(sel=three, insp=None, over_t=run3, actions=("stop",), insp_html=f'<section>{M(1)}<b>3 machines selected</b><br><span class="secondary">Select one to inspect it.</span></section>'),
    N(1, "Shift or Command click. Machine menu items that need one machine (Shell, Edit, Logs, Reimage) are disabled."),
-   N(None, "■ Stop sends one batch stop.", "machine_stop")),
+   N(None, "■ (Stop) sends one batch stop.", "machine_stop")),
  S("One fails", main(sel=three, insp=None, drop=("worker",), over_t={"clankerd": {0: "stop", 5: "—"}, "dind": {0: "stop", 5: "—"}}, over=batch("Stopped 2 of 3 machines", [["clankerd", "Stopped", ""], ["dind", "Stopped", ""], ["worker", "Failed", "No machine named worker (removed elsewhere)."]])),
    N(1, "The result sheet appears only when a target fails. Here an agent removed worker meanwhile: <b>not_found</b>. An already stopped machine counts as success.", "machine_stop")),
  S("Remove several", main(sel=("builder", "clankerd", "sandbox"), insp=None, actions=("stop",), over=alert("Remove 3 machines?", f"{M(1)}Their root disks are deleted. Named volumes and host folders are kept. clankerd is running.", [btn("Cancel", "default"), btn("Remove", "destructive")], critical=True, extra=check("Force: stop running machines first"))),
-   N(1, "Machine ▸ Remove (⌘⌫). Force is unchecked by default.", "machine_rm")),
+   N(1, "Machine ▸ Remove (⌘⌫), the context menu or the Delete key on the selection. Force is unchecked by default.", "machine_rm")),
  S("Partial result", main(sel=("clankerd",), insp=None, drop=("builder", "sandbox"), over=batch("Removed 2 of 3 machines", [["builder", "Removed", ""], ["clankerd", "Failed", "It is running. Stop it, or remove with Force."], ["sandbox", "Removed", ""]])),
    N(1, "clankerd returns <b>conflict</b>; the other two are gone. Failed targets stay selected.", "machine_rm")))
 
 # ------------------------------------------------------------------ S15
+def customize_sheet(M):
+    def pal(label, body): return f'<span class="pal">{body}<span>{label}</span></span>'
+    glyph = lambda g: f'<span class="tbg">{sym(g)}</span>'
+    items = (pal("Start", glyph("play.fill")) + pal("Stop", glyph("stop.fill")) + pal("Open Shell", glyph("terminal")) + pal(M(1) + "Remove", glyph("trash"))
+             + pal("Space", '<span class="tbg"></span>') + pal("Flexible Space", '<span class="tbg">↔</span>'))
+    cap = lambda *g: f'<span class="tbg">{"".join(map(sym, g))}</span>'
+    default = (cap("sidebar.left") + '<b>Title</b><span class="spacer"></span>' + cap("play.fill", "stop.fill", "terminal") + '<span class="spacer"></span>'
+               + cap("plus") + cap("magnifyingglass") + cap("sidebar.right"))
+    return sheet(f'<div class="customize"><p>Drag your favorite items into the toolbar…</p><div class="palette">{items}</div>'
+                 f'<p>{M(2)}… or drag the default set into the toolbar.</p><div class="default-set">{default}</div></div>' + buttons(btn("Done", "default")), w=520, top=52)
+
 wk = dict(sel=("worker",), insp="worker", over_t={"worker": {0: "run", 5: "192.168.65.2"}}, state="run")
 story("S15", "Clean up", "Force-remove the running worker, then its volume, network and image.",
  S("Remove the running machine", main(over=alert("“worker” is running. Force stop and remove it?", f"{M(1)}The root disk is deleted. The volume <b>data</b> is kept.", [btn("Cancel", "default"), M(2) + btn("Force Remove", "destructive")], critical=True), mounts=[("/data", "volume data")], **wk),
-   N(1, "Named volumes survive removal; the alert lists them."),
+   N(1, "Asked from Machine ▸ Remove (⌘⌫), the context menu or the Delete key on the row. Named volumes survive removal; the alert lists them."),
    N(2, "Remove with Force, no separate stop.", "machine_rm")),
  S("Then the volume", vols(2, over=alert("Delete the volume “data”?", f"{M(1)}All data on it is permanently deleted. You can’t undo this.", [btn("Cancel", "default"), btn("Delete", "destructive")], critical=True)),
-   N(1, "Sidebar ▸ Volumes. Used By now shows —.", "volume_rm")),
+   N(1, "Sidebar ▸ Volumes, select data, press Delete (or Edit ▸ Delete). Used By now shows —.", "volume_rm")),
  S("Then the network", nets(3, over=alert("Delete the network “team”?", f"{M(1)}No machine uses it.", [btn("Cancel", "default"), btn("Delete", "destructive")]), rows=net_rows[:3] + [["team", "Shared", "192.168.65.0/24", "automatic", "0"]]),
-   N(1, "Sidebar ▸ Networks.", "network_rm")),
+   N(1, "Sidebar ▸ Networks, then Delete on the team row or Edit ▸ Delete.", "network_rm")),
  S("Then the image", imgs({1}, over=alert("Remove “debian:trixie”?", f"{M(1)}The machine sandbox was created from it and keeps working.", [btn("Cancel", "default"), btn("Remove", "destructive")])),
-   N(1, "Removing an image never affects existing machines.", "image_rm")))
+   N(1, "Edit ▸ Delete or the Delete key on the row. Removing an image never affects existing machines.", "image_rm")),
+ S("Optional: put Remove in the toolbar", main(sel=("sandbox",), insp="sandbox", over=customize_sheet(M)),
+   N(1, "View ▸ Customize Toolbar… (also in the toolbar’s context menu) opens the standard AppKit sheet. Remove is in the palette only. Dragged in, it gets its own capsule in the center area, never next to +: the delegate refuses other positions. It does what Machine ▸ Remove or Edit ▸ Delete does, alert included.", "*toolbar"),
+   N(2, "The default set has no Remove. Items stay symbol-only: display mode customization is off.")))
 
 # ------------------------------------------------------------------ S16
 def settings(pane, body):
