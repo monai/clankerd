@@ -29,6 +29,15 @@ fn root_help_lists_resources_before_their_shortcuts() {
 
 #[test]
 fn every_shortcut_shares_help_and_invocation_errors_with_its_canonical_command() {
+    // Clap builds a shortcut's usage from the root bin_name plus the
+    // shortcut name (depth 1), so it differs from the canonical depth-2
+    // usage only by the resource token. Ticket 05 pins the root bin_name
+    // to the channel program, so derive it here instead of assuming
+    // the pre-channel binary file name `vmctl`.
+    let program = match std::env::var("CLANKERD_INTERNAL_CHANNEL").as_deref() {
+        Ok("stable") => "vmctl",
+        _ => "vmctl-dev",
+    };
     for (shortcut, resource, action) in [
         ("create", "machine", "create"),
         ("run", "machine", "run"),
@@ -58,8 +67,8 @@ fn every_shortcut_shares_help_and_invocation_errors_with_its_canonical_command()
         assert!(alias.status.success());
         let canonical_usage = |bytes: &[u8]| {
             text(bytes).replace(
-                &format!("Usage: vmctl {shortcut}"),
-                &format!("Usage: vmctl {resource} {action}"),
+                &format!("Usage: {program} {shortcut}"),
+                &format!("Usage: {program} {resource} {action}"),
             )
         };
         assert_eq!(
