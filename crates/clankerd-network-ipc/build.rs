@@ -1,6 +1,18 @@
 use std::{env, path::PathBuf, process::Command};
 fn main() {
     println!("cargo:rerun-if-changed=src/xpc.c");
+    println!("cargo:rerun-if-env-changed=CLANKERD_INTERNAL_CHANNEL");
+    println!("cargo:rustc-check-cfg=cfg(clankerd_stable)");
+    // Channel (dev default) selects the compiled branch in src/channel.rs
+    // and the Mach service compiled into xpc.c.
+    let stable = match env::var("CLANKERD_INTERNAL_CHANNEL").as_deref() {
+        Ok("stable") => true,
+        Ok("dev") | Err(_) => false,
+        Ok(other) => panic!("CLANKERD_INTERNAL_CHANNEL must be stable or dev, got {other:?}"),
+    };
+    if stable {
+        println!("cargo:rustc-cfg=clankerd_stable");
+    }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
     }
@@ -15,11 +27,13 @@ fn main() {
         command.args(["cc", "-target", "aarch64-macos", "-DCLANKERD_CROSS=1"]);
         command
     };
+    let service = format!("io.clankerd.network{}", if stable { "" } else { ".dev" });
     assert!(
         cc.args([
             "-fblocks",
             "-O2",
             "-mmacosx-version-min=15.0",
+            &format!(r#"-DCLANKERD_NETWORK_SERVICE=\"{service}\"#),
             "-c",
             "src/xpc.c",
             "-o"

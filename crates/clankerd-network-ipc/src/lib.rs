@@ -1,3 +1,5 @@
+pub mod channel;
+
 #[cfg(not(target_os = "macos"))]
 use std::io;
 use std::os::fd::OwnedFd;

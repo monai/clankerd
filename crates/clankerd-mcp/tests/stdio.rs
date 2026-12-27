@@ -5,6 +5,13 @@ use std::process::{Command, Stdio};
 fn send(input: &mut impl Write, msg: Value) {
     writeln!(input, "{msg}").unwrap();
 }
+fn channel_names() -> (&'static str, &'static str) {
+    match std::env::var("CLANKERD_INTERNAL_CHANNEL").as_deref() {
+        Ok("stable") => ("clankerd-mcp", "clankerd"),
+        _ => ("clankerd-mcp-dev", "clankerd-dev"),
+    }
+}
+
 fn receive(output: &mut impl BufRead) -> Value {
     let mut line = String::new();
     assert_ne!(output.read_line(&mut line).unwrap(), 0);
@@ -50,24 +57,28 @@ fn state_directory_uses_per_user_defaults_then_environment_then_flag() {
         );
         assert_eq!(
             receive(&mut output)["result"]["serverInfo"]["name"],
-            "clankerd-mcp"
+            channel_names().0
         );
         drop(input);
         assert!(child.wait().unwrap().success());
     };
 
     start(None, None);
+    let directory = channel_names().1;
     let (default_state, default_cache) = if cfg!(target_os = "macos") {
         (
-            home.join("Library/Application Support/clankerd"),
-            home.join("Library/Caches/clankerd"),
+            home.join("Library/Application Support").join(directory),
+            home.join("Library/Caches").join(directory),
         )
     } else {
-        (data.join("clankerd"), cache.join("clankerd"))
+        (data.join(directory), cache.join(directory))
     };
     assert!(default_state.is_dir());
     assert!(default_cache.is_dir());
-    assert!(runtime.join("clankerd").is_dir());
+    if cfg!(not(target_os = "macos")) {
+        // macOS derives the runtime dir from confstr, not XDG_RUNTIME_DIR.
+        assert!(runtime.join(directory).is_dir());
+    }
 
     start(Some(&env_state), Some(&flag_state));
     assert!(flag_state.join("runtime").is_dir());
@@ -103,7 +114,7 @@ fn lists_canonical_tools_and_returns_structured_results() {
     );
     assert_eq!(
         receive(&mut output)["result"]["serverInfo"]["name"],
-        "clankerd-mcp"
+        channel_names().0
     );
     send(
         &mut input,

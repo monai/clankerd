@@ -3,7 +3,10 @@
 #include <stdlib.h>
 #include <xpc/xpc.h>
 
-#define SERVICE "io.clankerd.network"
+#ifndef CLANKERD_NETWORK_SERVICE
+#define CLANKERD_NETWORK_SERVICE "io.clankerd.network"
+#endif
+#define SERVICE CLANKERD_NETWORK_SERVICE
 typedef bool (*handler_t)(xpc_object_t, xpc_object_t, unsigned long long, void*);
 typedef void (*disconnect_t)(unsigned long long, void*);
 

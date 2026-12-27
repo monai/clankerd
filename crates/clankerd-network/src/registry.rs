@@ -263,7 +263,10 @@ mod tests {
         });
         assert_eq!(
             step(&mut registry, &third).unwrap_err(),
-            "subnet 192.168.65.0/24 is already in use by clankerd network first"
+            format!(
+                "subnet 192.168.{}.0/24 is already in use by clankerd network first",
+                clankerd_network_ipc::channel::AUTOMATIC_IPV4_FIRST
+            )
         );
         registry.removed(first_id);
         assert_eq!(start(&mut registry, &third).1.ipv4, first.ipv4);

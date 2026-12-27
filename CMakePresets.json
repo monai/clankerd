@@ -7,7 +7,8 @@
       "binaryDir": "${sourceDir}/build/cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "CLANKERD_HOMEBREW": "OFF"
+        "CLANKERD_HOMEBREW": "OFF",
+        "CLANKERD_INTERNAL_CHANNEL": "dev"
       }
     },
     {
@@ -22,7 +23,9 @@
       "inherits": "default",
       "binaryDir": "${sourceDir}/build/cmake-dev",
       "cacheVariables": {
-        "CLANKERD_HOMEBREW": "OFF"
+        "CLANKERD_HOMEBREW": "OFF",
+        "CLANKERD_INTERNAL_CHANNEL": "dev",
+        "CLANKERD_ARTIFACT_DIR": "${sourceDir}/build/artifact-dev"
       }
     },
     {
@@ -30,7 +33,9 @@
       "inherits": "default",
       "binaryDir": "${sourceDir}/build/cmake-stable",
       "cacheVariables": {
-        "CLANKERD_HOMEBREW": "OFF"
+        "CLANKERD_HOMEBREW": "OFF",
+        "CLANKERD_INTERNAL_CHANNEL": "stable",
+        "CLANKERD_ARTIFACT_DIR": "${sourceDir}/build/artifact-stable"
       }
     }
   ],

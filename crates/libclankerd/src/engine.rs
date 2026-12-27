@@ -68,41 +68,83 @@ impl EngineConfig {
         config
     }
 
-    /// Per-user default image cache location (`~/Library/Caches/clankerd` on macOS).
+    /// Per-user default image cache location
+    /// (`~/Library/Caches/<channel directory>` on macOS).
     pub fn default_cache_dir() -> PathBuf {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_default();
         if cfg!(target_os = "macos") {
-            home.join("Library/Caches/clankerd")
+            home.join("Library/Caches")
+                .join(crate::channel::DIRECTORY_NAME)
         } else {
             std::env::var_os("XDG_CACHE_HOME")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home.join(".cache"))
-                .join("clankerd")
+                .join(crate::channel::DIRECTORY_NAME)
         }
     }
 
-    /// Per-user default locations, all named `clankerd`.
+    /// Per-user default locations, all named after the channel.
     pub fn for_user() -> Self {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_default();
         let state = if cfg!(target_os = "macos") {
-            home.join("Library/Application Support/clankerd")
+            home.join("Library/Application Support")
+                .join(crate::channel::DIRECTORY_NAME)
         } else {
             std::env::var_os("XDG_DATA_HOME")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home.join(".local/share"))
-                .join("clankerd")
+                .join(crate::channel::DIRECTORY_NAME)
         };
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(|d| PathBuf::from(d).join("clankerd"))
-            .unwrap_or_else(|| {
-                std::env::temp_dir().join(format!("clankerd-{}", unsafe { libc::getuid() }))
-            });
+        let runtime = if cfg!(target_os = "macos") {
+            // Fixed per channel under the user's own temporary area, not
+            // TMPDIR or XDG_RUNTIME_DIR, so every process agrees.
+            darwin_user_temp_dir().join(crate::channel::DIRECTORY_NAME)
+        } else {
+            std::env::var_os("XDG_RUNTIME_DIR")
+                .map(|d| PathBuf::from(d).join(crate::channel::DIRECTORY_NAME))
+                .unwrap_or_else(|| {
+                    std::env::temp_dir().join(format!(
+                        "{}-{}",
+                        crate::channel::DIRECTORY_NAME,
+                        unsafe { libc::getuid() }
+                    ))
+                })
+        };
         Self::new(state, runtime)
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn darwin_user_temp_dir() -> PathBuf {
+    std::env::temp_dir()
+}
+
+#[cfg(target_os = "macos")]
+fn darwin_user_temp_dir() -> PathBuf {
+    let needed = unsafe { libc::confstr(libc::_CS_DARWIN_USER_TEMP_DIR, std::ptr::null_mut(), 0) };
+    if needed == 0 {
+        return std::env::temp_dir();
+    }
+    let mut buffer = vec![0u8; needed];
+    let written = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_TEMP_DIR,
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+        )
+    };
+    if written == 0 || written > needed {
+        return std::env::temp_dir();
+    }
+    // confstr NUL-terminates when the buffer is large enough.
+    while matches!(buffer.last(), Some(0)) {
+        buffer.pop();
+    }
+    PathBuf::from(String::from_utf8_lossy(&buffer))
 }
 
 /// State shared by `Engine` and every `MachineHandle` (and monitor threads).

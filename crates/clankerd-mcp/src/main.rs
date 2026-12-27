@@ -19,7 +19,6 @@ use std::sync::{Arc, Mutex};
 
 /// Run the clankerd MCP server over stdio.
 #[derive(Parser)]
-#[command(version)]
 struct Options {
     #[command(flatten)]
     common: CommonEngineOptions,
@@ -97,7 +96,7 @@ impl Server {
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(
-            Implementation::new("clankerd-mcp", env!("CARGO_PKG_VERSION")),
+            Implementation::new(libclankerd::channel::MCP_PROGRAM, env!("CARGO_PKG_VERSION")),
         )
     }
 
@@ -146,7 +145,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         libclankerd::run_internal_fake_guest(&argv[2..])?;
         return Ok(());
     }
-    let options = Options::parse();
+    let mut command = <Options as clap::CommandFactory>::command()
+        .name(libclankerd::channel::MCP_PROGRAM)
+        .bin_name(libclankerd::channel::MCP_PROGRAM)
+        .version(format!(
+            "{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            libclankerd::channel::CHANNEL
+        ));
+    let matches = command.get_matches_mut();
+    let options = <Options as clap::FromArgMatches>::from_arg_matches(&matches)
+        .expect("clap arguments already validated");
     #[cfg(target_os = "linux")]
     let internal_local_guestd = options.internal_local_guestd;
     #[cfg(not(target_os = "linux"))]

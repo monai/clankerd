@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 /// Run Linux machines from OCI images.
-#[command(name = "vmctl", version)]
+#[command(version)]
 struct Cli {
     #[command(flatten)]
     pub engine: EngineOptions,
@@ -599,64 +599,77 @@ enum Definition {
     Structured,
 }
 
+fn channel_version() -> String {
+    format!(
+        "{} ({})",
+        env!("CARGO_PKG_VERSION"),
+        libclankerd::channel::CHANNEL
+    )
+}
+
 fn request_definition(definition: Definition) -> clap::Command {
     use clap::CommandFactory;
-    Cli::command().mut_subcommands(|resource| {
-        if resource.get_name() != "machine" {
-            return resource;
-        }
-        resource.mut_subcommands(|mut action| {
-            let (id, operand, requires_command, operand_help, tail_help) = match action.get_name() {
-                "create" | "run" => (
-                    "image",
-                    "IMAGE",
-                    false,
-                    "Specify an OCI image reference".to_owned(),
-                    "optionally followed by the guest command and arguments",
-                ),
-                "exec" => (
-                    "machine",
-                    "MACHINE",
-                    true,
-                    machine_operand_help(),
-                    "followed by the guest command and arguments",
-                ),
-                _ => return action,
-            };
-            action = match definition {
-                Definition::Structured => action
-                    .arg(
-                        clap::Arg::new(id)
-                            .value_name(operand)
-                            .index(1)
-                            .required(true)
-                            .help(operand_help),
-                    )
-                    .mut_arg("cmd", |arg| {
-                        arg.index(2)
-                            .required(requires_command)
-                            .num_args(1..)
-                            .trailing_var_arg(false)
-                    }),
-                Definition::Cli => action.mut_arg("cmd", |arg| {
-                    arg.value_names([operand, "CMD"])
-                        .help(format!("{operand_help}, {tail_help}."))
-                }),
-            };
-            if requires_command {
-                return action;
+    Cli::command()
+        .name(libclankerd::channel::CLI_PROGRAM)
+        .bin_name(libclankerd::channel::CLI_PROGRAM)
+        .version(channel_version())
+        .mut_subcommands(|resource| {
+            if resource.get_name() != "machine" {
+                return resource;
             }
-            action.arg(
-                clap::Arg::new("volume")
-                    .value_name("VOLUME")
-                    .short('v')
-                    .long("volume")
-                    .action(clap::ArgAction::Append)
-                    .value_parser(parse::parse_mount)
-                    .help("Bind a directory or attach a volume using shorthand."),
-            )
+            resource.mut_subcommands(|mut action| {
+                let (id, operand, requires_command, operand_help, tail_help) =
+                    match action.get_name() {
+                        "create" | "run" => (
+                            "image",
+                            "IMAGE",
+                            false,
+                            "Specify an OCI image reference".to_owned(),
+                            "optionally followed by the guest command and arguments",
+                        ),
+                        "exec" => (
+                            "machine",
+                            "MACHINE",
+                            true,
+                            machine_operand_help(),
+                            "followed by the guest command and arguments",
+                        ),
+                        _ => return action,
+                    };
+                action = match definition {
+                    Definition::Structured => action
+                        .arg(
+                            clap::Arg::new(id)
+                                .value_name(operand)
+                                .index(1)
+                                .required(true)
+                                .help(operand_help),
+                        )
+                        .mut_arg("cmd", |arg| {
+                            arg.index(2)
+                                .required(requires_command)
+                                .num_args(1..)
+                                .trailing_var_arg(false)
+                        }),
+                    Definition::Cli => action.mut_arg("cmd", |arg| {
+                        arg.value_names([operand, "CMD"])
+                            .help(format!("{operand_help}, {tail_help}."))
+                    }),
+                };
+                if requires_command {
+                    return action;
+                }
+                action.arg(
+                    clap::Arg::new("volume")
+                        .value_name("VOLUME")
+                        .short('v')
+                        .long("volume")
+                        .action(clap::ArgAction::Append)
+                        .value_parser(parse::parse_mount)
+                        .help("Bind a directory or attach a volume using shorthand."),
+                )
+            })
         })
-    })
 }
 
 fn definition(definition: Definition) -> clap::Command {

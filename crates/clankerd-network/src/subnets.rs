@@ -58,7 +58,19 @@ fn is_free(candidate: Subnet, in_use: &[(Subnet, String)]) -> bool {
 }
 
 fn pick_automatic_ipv4(in_use: &[(Subnet, String)]) -> Result<Subnet, String> {
-    (65..=254)
+    pick_automatic_ipv4_in_range(
+        clankerd_network_ipc::channel::AUTOMATIC_IPV4_FIRST,
+        clankerd_network_ipc::channel::AUTOMATIC_IPV4_LAST,
+        in_use,
+    )
+}
+
+fn pick_automatic_ipv4_in_range(
+    first: u8,
+    last: u8,
+    in_use: &[(Subnet, String)],
+) -> Result<Subnet, String> {
+    (first..=last)
         .map(|third| Subnet {
             address: IpAddr::V4(Ipv4Addr::new(192, 168, third, 0)),
             prefix_len: 24,
@@ -239,7 +251,10 @@ mod tests {
                 Some(spec(v4("192.168.105.0/24"), false)),
             )
             .unwrap(),
-            Some(v4("192.168.65.0/24"))
+            Some(v4(&format!(
+                "192.168.{}.0/24",
+                clankerd_network_ipc::channel::AUTOMATIC_IPV4_FIRST
+            )))
         );
         let picked = choose(
             &in_use,
@@ -330,10 +345,53 @@ mod tests {
     }
 
     #[test]
+    fn automatic_ipv4_pools_are_disjoint_per_channel() {
+        for (first, last, expected_first) in [
+            (65u8, 127u8, "192.168.65.0/24"),
+            (160u8, 223u8, "192.168.160.0/24"),
+        ] {
+            // First free subnet is the pool's first, and the other channel's
+            // pool never blocks it.
+            let other_first = if first == 65 { 160 } else { 65 };
+            let used = in_use(vec![(v4(&format!("192.168.{other_first}.0/24")), "owner")]);
+            assert_eq!(
+                pick_automatic_ipv4_in_range(first, last, &used).unwrap(),
+                v4(expected_first)
+            );
+            // Taking the first advances by one, still inside the pool.
+            let used = in_use(vec![(v4(expected_first), "owner")]);
+            assert_eq!(
+                pick_automatic_ipv4_in_range(first, last, &used).unwrap(),
+                v4(&format!("192.168.{}.0/24", first + 1))
+            );
+            // A full pool has no pick outside it.
+            let used: Vec<(Subnet, String)> = (first..=last)
+                .map(|third| (v4(&format!("192.168.{third}.0/24")), "owner".to_owned()))
+                .collect();
+            assert!(pick_automatic_ipv4_in_range(first, last, &used).is_err());
+        }
+        // The compiled channel's pool matches its channel.
+        let (first, last) = (
+            clankerd_network_ipc::channel::AUTOMATIC_IPV4_FIRST,
+            clankerd_network_ipc::channel::AUTOMATIC_IPV4_LAST,
+        );
+        assert_eq!(
+            pick_automatic_ipv4(&[]).unwrap(),
+            v4(&format!("192.168.{first}.0/24"))
+        );
+        assert!((65..=127).contains(&first) == clankerd_network_ipc::channel::IS_STABLE);
+        assert!((160..=223).contains(&first) == !clankerd_network_ipc::channel::IS_STABLE);
+        assert_eq!(last - first, if first == 65 { 62 } else { 63 });
+    }
+
+    #[test]
     fn unknown_families_are_picked_and_host_only_ipv6_stays_link_local() {
         assert_eq!(
             choose(&[], Family::Ipv4, NetworkAttachmentMode::Shared, None,).unwrap(),
-            Some(v4("192.168.65.0/24"))
+            Some(v4(&format!(
+                "192.168.{}.0/24",
+                clankerd_network_ipc::channel::AUTOMATIC_IPV4_FIRST
+            )))
         );
         assert!(
             choose(&[], Family::Ipv6, NetworkAttachmentMode::Shared, None,)

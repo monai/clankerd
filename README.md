@@ -33,6 +33,25 @@ mise exec -- cmake --build --preset homebrew --target status-network-helper
 Keep `build/artifact/` together and Homebrew libraries installed. Host binaries
 retain runtime paths to those installed libraries. For a non-Homebrew setup, use
 the `default` preset and supply native linker and runtime library paths yourself.
+
+### Channels
+
+`CLANKERD_INTERNAL_CHANNEL=stable|dev` (dev by default) decides program names,
+helper label/Mach service/log, state/cache/runtime directory names, the
+automatic IPv4 pool, signing prefix and Roger Roger bundle ID — all from the
+compile-time channel module (`crates/clankerd-network-ipc/src/channel.rs`).
+The `dev` and `stable` presets build both channels side by side:
+
+```sh
+mise exec -- cmake --preset dev && mise exec -- cmake --build --preset dev --target build
+mise exec -- cmake --preset stable && mise exec -- cmake --build --preset stable --target build
+```
+
+Artifact directories (VM-local, `/Users/agenttest/work/clankerd`):
+
+- dev: `build/artifact-dev/darwin-arm64/` — `vmctl-dev`, `clankerd-mcp-dev`
+- stable: `build/artifact-stable/darwin-arm64/` — `vmctl`, `clankerd-mcp`
+- `default` (dev): `build/artifact/darwin-arm64/`
 Apple Silicon macOS, Python 3.12+, Apple's command-line SDK, libkrun, libkrunfw
 and liblzma are required.
 
