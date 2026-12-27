@@ -1,6 +1,7 @@
 .scratch/
 __pycache__/
 /build/
+.build/
 memory/
 target/
 /__cmake_systeminformation/

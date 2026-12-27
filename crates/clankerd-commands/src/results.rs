@@ -145,15 +145,18 @@ impl From<clankerd_proto::guest::FamilyConnectivity> for FamilyRecord {
     }
 }
 #[derive(Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SubnetRecord {
     pub address: String,
     pub prefix_len: u8,
 }
 #[derive(Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct FamilyPartRecord {
     pub subnets: Vec<SubnetRecord>,
 }
 #[derive(Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct VirtualNetworkRecord {
     pub id: String,
     pub name: String,

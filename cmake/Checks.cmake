@@ -55,8 +55,13 @@ add_custom_target(format-c
 add_custom_target(lint-c-format
     COMMAND "${CLANKERD_CLANG_FORMAT_EXECUTABLE}" --style=file --dry-run --Werror ${c_sources}
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+add_custom_target(check-generated
+    COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" run --locked -q -p clankerd-ffi-gen -- --output-dir "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
+    COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-generated.py "${CLANKERD_SOURCE_DIR}/crates/clankerd-ffi/src" "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
+    WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 add_custom_target(lint
-    DEPENDS lint-c-format
+    DEPENDS lint-c-format check-generated
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" fmt --all -- --check
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" clippy --locked --workspace ${clippy_excludes} --all-targets -- -D warnings
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
@@ -87,9 +92,28 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
         COMMAND "${Python3_EXECUTABLE}" cmake/scripts/smoke-mcp.py "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${CLANKERD_MCP_PROGRAM}"
             --host-only-subnet "${CLANKERD_MCP_HOST_ONLY_SUBNET}"
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+    # Typed bridge tracer: static lib + UniFFI Swift generation + swift build
+    # only (no XCFramework, no xcodebuild). The checked-in Swift package is
+    # copied to a staging tree, regenerated from the freshly built library,
+    # and built there so the source tree is never written by the target.
+    add_custom_target(bridge-smoke
+        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --release -p clankerd-ffi -p clankerd-uniffi-bindgen
+        COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/swift/ClankerdFFI"
+        COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/swift/generated"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CLANKERD_SOURCE_DIR}/swift/ClankerdFFI" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI"
+        COMMAND "${CLANKERD_CARGO_TARGET_DIR}/release/uniffi-bindgen" generate --language swift --no-format --out-dir "${CMAKE_BINARY_DIR}/swift/generated" "${CLANKERD_CARGO_TARGET_DIR}/release/libclankerd_ffi.a"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_ffi.swift" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFI/"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_commands.swift" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFI/"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_ffiFFI.h" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFIFFI/"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_ffiFFI.modulemap" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFIFFI/module.modulemap"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_commandsFFI.h" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdCommandsFFI/"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_commandsFFI.modulemap" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdCommandsFFI/module.modulemap"
+        COMMAND swift build --package-path "${CMAKE_BINARY_DIR}/swift/ClankerdFFI" -Xlinker "-L${CLANKERD_CARGO_TARGET_DIR}/release"
+        WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 else()
     add_custom_target(verify-host-lifecycle COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     add_custom_target(verify-host-networking COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     add_custom_target(verify-host-mcp COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     add_custom_target(verify-host-mcp-host-only COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
+    add_custom_target(bridge-smoke COMMAND "${CMAKE_COMMAND}" -E echo "bridge-smoke requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 endif()

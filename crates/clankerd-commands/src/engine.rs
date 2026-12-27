@@ -7,6 +7,35 @@ use libclankerd::{
 use std::{path::PathBuf, sync::Arc};
 
 impl EngineOptions {
+    /// Default engine options honouring the same `CLANKERD_*` environment
+    /// variables the CLI reads through clap. Used by non-CLI callers such
+    /// as the typed bridge, which take no command-line arguments.
+    pub fn from_env() -> Self {
+        let path = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        Self {
+            common: crate::CommonEngineOptions {
+                state_dir: path("CLANKERD_STATE_DIR"),
+                insecure_registries: std::env::var_os("CLANKERD_INSECURE_REGISTRIES")
+                    .map(|value| {
+                        value
+                            .to_string_lossy()
+                            .split(',')
+                            .filter(|part| !part.is_empty())
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            },
+            runtime_dir: path("CLANKERD_RUNTIME_DIR"),
+            internal_local_guestd: path("CLANKERD_INTERNAL_LOCAL_GUESTD"),
+            cache_dir: path("CLANKERD_CACHE_DIR"),
+            internal_vmspawn: path("CLANKERD_INTERNAL_VMSPAWN"),
+            internal_guest_management_environment_source: path(
+                "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+            ),
+        }
+    }
+
     pub fn config(&self, wants_cache: bool) -> EngineConfig {
         let mut cfg = self
             .common
