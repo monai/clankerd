@@ -22,10 +22,13 @@ fn a_competing_start_conflicts_before_readiness_and_after_the_winning_cli_exits(
 
     let command = |args: &[&str]| {
         let mut cmd = common::command(dir.path(), &guestd, args);
-        cmd.env_remove("CLANKERD_DEV_GUESTD")
-            .env("CLANKERD_VMSPAWN", &helper)
-            .env("CLANKERD_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE", &source)
-            .env("CLANKERD_VMSPAWN_DEV_LOCAL", "1");
+        cmd.env_remove("CLANKERD_INTERNAL_LOCAL_GUESTD")
+            .env("CLANKERD_INTERNAL_VMSPAWN", &helper)
+            .env(
+                "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+                &source,
+            )
+            .env("CLANKERD_INTERNAL_VMSPAWN_LOCAL", "1");
         cmd
     };
     for name in ["winner", "contender"] {
@@ -51,7 +54,7 @@ fn a_competing_start_conflicts_before_readiness_and_after_the_winning_cli_exits(
         .join(info[0]["id"].as_str().unwrap());
 
     let mut winning_cli = command(&["start", "winner"])
-        .env("CLANKERD_VMSPAWN", &wrapper)
+        .env("CLANKERD_INTERNAL_VMSPAWN", &wrapper)
         .env("REAL_HELPER", &helper)
         .env("GATED_SPEC", machine.join("vmspawn.json"))
         .env("WAITING", &waiting)

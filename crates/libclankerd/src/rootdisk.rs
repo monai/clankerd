@@ -6,7 +6,7 @@
 //! merged tar over the protocol and lets guestd format the disk with the
 //! packaged mke2fs and unpack the tar with real Linux semantics.
 //!
-//! * [`LocalGuestdPopulator`]: the Linux stand-in; guestd runs as a local
+//! * [`InternalLocalGuestdPopulator`]: the Linux stand-in; guestd runs as a local
 //!   process (as root, since it mounts) with a unix socket for vsock.
 //! * The libkrun-backed populator arrives with the VMM ticket.
 
@@ -38,24 +38,24 @@ pub trait BaseDiskPopulator: Send + Sync {
     fn populate(&self, base_disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()>;
 }
 
-/// Runs guestd as a local process in `--populate` mode. Needs root (mount).
+/// Internal: for clankerd's own tests. Not supported. Runs guestd as a local process in `--populate` mode. Needs root (mount).
 #[derive(Debug, Clone)]
-pub struct LocalGuestdPopulator {
+pub struct InternalLocalGuestdPopulator {
     guestd: PathBuf,
     boot_dir: PathBuf,
 }
 
-impl LocalGuestdPopulator {
+impl InternalLocalGuestdPopulator {
     /// `boot_dir` holds the packaged e2fsprogs binaries (mke2fs).
     pub fn new(guestd: impl Into<PathBuf>, boot_dir: impl Into<PathBuf>) -> Self {
-        LocalGuestdPopulator {
+        InternalLocalGuestdPopulator {
             guestd: guestd.into(),
             boot_dir: boot_dir.into(),
         }
     }
 }
 
-impl BaseDiskPopulator for LocalGuestdPopulator {
+impl BaseDiskPopulator for InternalLocalGuestdPopulator {
     fn populate(&self, base_disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()> {
         if unsafe { libc::geteuid() } != 0 {
             return Err(Error::unavailable(

@@ -21,22 +21,28 @@ pub struct EngineOptions {
     /// Runtime socket directory.
     #[arg(long, env = "CLANKERD_RUNTIME_DIR", value_name = "DIR")]
     pub runtime_dir: Option<PathBuf>,
-    /// Run clankerd-guestd as a local process.
-    #[arg(long, env = "CLANKERD_DEV_GUESTD", hide = true)]
-    pub dev_guestd: Option<PathBuf>,
+    /// Internal: for clankerd's own tests. Not supported. Run clankerd-guestd as a local process.
+    #[arg(long, env = "CLANKERD_INTERNAL_LOCAL_GUESTD", hide = true)]
+    pub internal_local_guestd: Option<PathBuf>,
     /// Image cache directory.
     #[arg(long, env = "CLANKERD_CACHE_DIR", value_name = "DIR")]
     pub cache_dir: Option<PathBuf>,
-    /// Path to the clankerd-vmspawn launcher.
-    #[arg(long, env = "CLANKERD_VMSPAWN", value_name = "PATH")]
-    pub vmspawn: Option<PathBuf>,
-    /// Directory containing the packaged guest management environment.
+    /// Internal: for clankerd's own tests. Not supported. Path to the clankerd-vmspawn launcher.
     #[arg(
         long,
-        env = "CLANKERD_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
-        value_name = "DIR"
+        env = "CLANKERD_INTERNAL_VMSPAWN",
+        value_name = "PATH",
+        hide = true
     )]
-    pub guest_management_environment_source: Option<PathBuf>,
+    pub internal_vmspawn: Option<PathBuf>,
+    /// Internal: for clankerd's own tests. Not supported. Directory containing the packaged guest management environment.
+    #[arg(
+        long,
+        env = "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+        value_name = "DIR",
+        hide = true
+    )]
+    pub internal_guest_management_environment_source: Option<PathBuf>,
 }
 
 #[derive(Args, Default)]
@@ -690,7 +696,6 @@ fn definition(definition: Definition) -> clap::Command {
         "Create and run take IMAGE [COMMAND [ARG...]]. Exec takes MACHINE COMMAND [ARG...].\n",
         "Everything after IMAGE or exec MACHINE is passed literally to the guest.\n",
         "Use -- before operands to end option parsing. A -- among guest arguments is passed literally.\n",
-        "On macOS, vmctl automatically locates clankerd-vmspawn and the packaged guest management environment unless you override their paths.\n",
         "CLI values override environment values, which override defaults.",
     ))
 }
@@ -785,7 +790,7 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
             };
             let group = if depth == 0 {
                 match arg.get_id().as_str() {
-                    "vmspawn" | "guest_management_environment_source" => {
+                    "internal_vmspawn" | "internal_guest_management_environment_source" => {
                         "Runtime overrides (global)"
                     }
                     _ => "Global options",
@@ -872,6 +877,10 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
         let action = action.unwrap_or(name);
         let arguments: Vec<_> = command.get_arguments()
             .filter(|arg| arg.get_id() != "help")
+            .filter(|arg| {
+                !arg.get_id().as_str().starts_with("internal")
+                    && !arg.get_long().is_some_and(|long| long.starts_with("internal"))
+            })
             .map(|arg| {
                 let field = arg.get_id().as_str();
                 let defaults: Vec<_> = arg.get_default_values().iter().map(|v| v.to_string_lossy()).collect();

@@ -1,13 +1,13 @@
 //! clankerd-vmspawn: one helper process per machine; runs libkrun.
 //!
-//! Usage: `clankerd-vmspawn --spec SPEC.json [--dev-local]`
+//! Usage: `clankerd-vmspawn --spec SPEC.json [--internal-local]`
 //!
 //! The listening socket for the machine's guestd endpoint arrives on fd 3
 //! (`LISTEN_FDS=1`). libkrun takes over this process and exits it when the
 //! guest powers off, so the helper outlives whoever started it. Failures are
 //! printed to stderr, which the starter collects in `vmspawn.log`.
 //!
-//! `--dev-local` (hidden) runs the boot directory's guestd as a local process
+//! `--internal-local` (hidden) runs the boot directory's guestd as a local process
 //! instead of booting a VM, for development and tests on Linux.
 
 use std::os::fd::FromRawFd;
@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use clankerd_proto::listen_fds::FIRST_FD as LISTEN_FD;
 use clankerd_proto::spawn::SpawnSpec;
-use clankerd_vmspawn::{DevLocal, Hypervisor, Libkrun, run};
+use clankerd_vmspawn::{Hypervisor, InternalLocalGuestd, Libkrun, run};
 
 fn main() -> ExitCode {
     match real_main() {
@@ -31,12 +31,12 @@ fn main() -> ExitCode {
 
 fn real_main() -> Result<(), String> {
     let mut spec_path = None;
-    let mut dev_local = false;
+    let mut internal_local = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--spec" => spec_path = args.next().map(PathBuf::from),
-            "--dev-local" => dev_local = true,
+            "--internal-local" => internal_local = true,
             "--volume-lock-fd" => {
                 let fd = args
                     .next()
@@ -64,8 +64,8 @@ fn real_main() -> Result<(), String> {
     }
     let listener = unsafe { UnixListener::from_raw_fd(LISTEN_FD) };
 
-    let hypervisor: Box<dyn Hypervisor> = if dev_local {
-        Box::new(DevLocal)
+    let hypervisor: Box<dyn Hypervisor> = if internal_local {
+        Box::new(InternalLocalGuestd)
     } else {
         Box::new(Libkrun)
     };

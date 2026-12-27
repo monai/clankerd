@@ -8,23 +8,23 @@ use std::process::{Command, Stdio};
 use super::{BootHandle, BootSpec, Vmm};
 use crate::error::{Error, Result};
 
-/// Runs clankerd-guestd as a local process. The listening socket is created
+/// Internal: for clankerd's own tests. Not supported. Runs clankerd-guestd as a local process. The listening socket is created
 /// here and handed over with the `LISTEN_FDS` convention; the process gets its
 /// own session so it outlives the library, like a real VMM helper.
 #[derive(Debug, Clone)]
-pub struct LocalProcessVmm {
+pub struct InternalLocalProcessVmm {
     guestd: PathBuf,
 }
 
-impl LocalProcessVmm {
+impl InternalLocalProcessVmm {
     pub fn new(guestd: impl Into<PathBuf>) -> Self {
-        LocalProcessVmm {
+        InternalLocalProcessVmm {
             guestd: guestd.into(),
         }
     }
 }
 
-impl Vmm for LocalProcessVmm {
+impl Vmm for InternalLocalProcessVmm {
     fn boot(&self, spec: &BootSpec, locks: &super::VolumeLocks) -> Result<BootHandle> {
         let config = spec.machine_dir.join("workload.json");
         fs::write(&config, serde_json::to_vec(&spec.workload)?)?;

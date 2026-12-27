@@ -1,8 +1,56 @@
-use clankerd_commands::{Command, MachineCommand, parse_command};
+use clankerd_commands::{Command, MachineCommand, describe_contract, parse_command};
 use serde_json::{Value, json};
 
 fn parse_machine(action: &str, arguments: &Value) -> Result<Command, String> {
     parse_command("machine", action, arguments.as_object().unwrap())
+}
+
+#[test]
+fn describe_contract_omits_internal_options_but_keeps_public_ones() {
+    let contract = describe_contract();
+    let mut internal: Vec<String> = Vec::new();
+    fn walk(value: &Value, internal: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                for key in ["name", "long", "environment"] {
+                    if let Some(Value::String(text)) = map.get(key)
+                        && text.starts_with("internal")
+                    {
+                        internal.push(format!("{key}={text}"));
+                    }
+                }
+                for child in map.values() {
+                    walk(child, internal);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    walk(item, internal);
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(&contract, &mut internal);
+    assert!(internal.is_empty(), "internal options leaked: {internal:?}");
+    let mut root_names: Vec<&str> = contract["command"]["arguments"]
+        .as_array()
+        .expect("root arguments")
+        .iter()
+        .map(|arg| arg["name"].as_str().expect("argument name"))
+        .collect();
+    root_names.sort_unstable();
+    assert_eq!(
+        root_names,
+        [
+            "cache_dir",
+            "describe-contract",
+            "insecure_registries",
+            "runtime_dir",
+            "state_dir",
+            "version"
+        ]
+    );
 }
 
 #[test]

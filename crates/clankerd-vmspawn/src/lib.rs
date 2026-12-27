@@ -118,11 +118,11 @@ impl Hypervisor for Libkrun {
     }
 }
 
-/// Development stand-in: guestd from the boot directory as a local process,
-/// serving on `vsock_socket` like libkrun would.
-pub struct DevLocal;
+/// Internal: for clankerd's own tests. Not supported. Guestd from the boot
+/// directory as a local process, serving on `vsock_socket` like libkrun would.
+pub struct InternalLocalGuestd;
 
-impl Hypervisor for DevLocal {
+impl Hypervisor for InternalLocalGuestd {
     fn boot(&self, spec: &SpawnSpec) -> Result<(), String> {
         let _ = fs::remove_file(&spec.vsock_socket);
         let listener = UnixListener::bind(&spec.vsock_socket)

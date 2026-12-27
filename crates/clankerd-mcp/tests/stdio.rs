@@ -86,7 +86,7 @@ fn lists_canonical_tools_and_returns_structured_results() {
     command.arg("--state-dir").arg(dir.path());
     #[cfg(target_os = "linux")]
     command
-        .arg("--dev-guestd")
+        .arg("--internal-local-guestd")
         .arg(test_support::build_binary("clankerd-guestd"));
     let mut child = command
         .stdin(Stdio::piped())
@@ -151,6 +151,17 @@ fn lists_canonical_tools_and_returns_structured_results() {
         .collect()
     );
     for tool in tools {
+        for property in tool["inputSchema"]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+        {
+            assert!(
+                !property.contains("internal"),
+                "internal property {property} in tool {}",
+                tool["name"]
+            );
+        }
         assert!(!tool["description"].as_str().unwrap().is_empty());
         let schema = &tool["inputSchema"];
         let boolean = match tool["name"].as_str().unwrap() {
@@ -362,7 +373,7 @@ fn foreground_run_retains_a_prefix_of_each_output_stream() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"))
         .arg("--state-dir")
         .arg(dir.path())
-        .arg("--dev-guestd")
+        .arg("--internal-local-guestd")
         .arg(test_support::build_binary("clankerd-guestd"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

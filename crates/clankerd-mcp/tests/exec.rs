@@ -5,7 +5,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use libclankerd::vmm::LocalProcessVmm;
+use libclankerd::vmm::InternalLocalProcessVmm;
 use libclankerd::{Engine, EngineConfig, HostConfig, MachineConfig, MachineHandle};
 use serde_json::{Value, json};
 
@@ -79,7 +79,7 @@ impl Fixture {
         let state = dir.path().join("state");
         let mut config = EngineConfig::scoped(&state);
         config.cache_dir = None;
-        config.vmm = Arc::new(LocalProcessVmm::new(guestd));
+        config.vmm = Arc::new(InternalLocalProcessVmm::new(guestd));
         let engine = Engine::new(config).unwrap();
         let machine = engine
             .create(
@@ -98,7 +98,7 @@ impl Fixture {
         let mut child = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"))
             .arg("--state-dir")
             .arg(state)
-            .arg("--dev-guestd")
+            .arg("--internal-local-guestd")
             .arg(guestd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use common::registry::{Registry, layer};
 use common::{Env, TarCapture, guestd_path};
-use libclankerd::vmm::LocalProcessVmm;
+use libclankerd::vmm::InternalLocalProcessVmm;
 use libclankerd::{
     Engine, ErrorKind, EventAction, HostConfig, MachineConfig, Mount, PullPolicy, ROOT_DISK,
 };
@@ -17,7 +17,7 @@ use serde_json::json;
 fn setup() -> (Env, Registry, Engine) {
     let env = Env::new();
     let registry = Registry::start();
-    let mut cfg = env.config(Arc::new(LocalProcessVmm::new(guestd_path())));
+    let mut cfg = env.config(Arc::new(InternalLocalProcessVmm::new(guestd_path())));
     cfg.cache_dir = Some(env.root().join("cache"));
     cfg.populator = Some(Arc::new(TarCapture::default()));
     cfg.insecure_registries = vec![registry.addr.clone()];

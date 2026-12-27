@@ -12,7 +12,9 @@ fn reimage_rebuilds_the_root_and_retains_volume_and_explicit_configuration() {
     let registry = domain::registry::Registry::start();
     let guestd = domain::guestd_path();
     let cache = env.root().join("cache");
-    let mut config = env.config(Arc::new(libclankerd::vmm::LocalProcessVmm::new(&guestd)));
+    let mut config = env.config(Arc::new(libclankerd::vmm::InternalLocalProcessVmm::new(
+        &guestd,
+    )));
     config.cache_dir = Some(cache.clone());
     config.insecure_registries = vec![registry.addr.clone()];
     config.populator = Some(Arc::new(domain::TarCapture::default()));
@@ -46,9 +48,9 @@ fn reimage_rebuilds_the_root_and_retains_volume_and_explicit_configuration() {
             .args(args)
             .env("CLANKERD_STATE_DIR", env.root().join("state"))
             .env("CLANKERD_RUNTIME_DIR", env.root().join("run"))
-            .env("CLANKERD_DEV_GUESTD", &guestd)
+            .env("CLANKERD_INTERNAL_LOCAL_GUESTD", &guestd)
             .env(
-                "CLANKERD_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+                "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
                 domain::guest_management_environment_source(),
             )
             .env("CLANKERD_CACHE_DIR", &cache)

@@ -8,7 +8,7 @@
 //! formats the disk, unpacks the tar on it and powers the VM off. Nothing
 //! filesystem-level runs on the host.
 //!
-//! On Linux the same path runs with the helper's `--dev-local`: guestd is a
+//! On Linux the same path runs with the helper's `--internal-local`: guestd is a
 //! local process and a directory stands in for the block device.
 
 use std::fs::{self, File};
@@ -36,7 +36,7 @@ const POWER_OFF_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct VmspawnPopulator {
     vmspawn: PathBuf,
     guest_management_environment_source: PathBuf,
-    dev_local: bool,
+    internal_local: bool,
 }
 
 impl VmspawnPopulator {
@@ -48,14 +48,14 @@ impl VmspawnPopulator {
         VmspawnPopulator {
             vmspawn: vmspawn.into(),
             guest_management_environment_source: guest_management_environment_source.into(),
-            dev_local: false,
+            internal_local: false,
         }
     }
 
-    /// Development: the helper runs guestd as a local process instead of
+    /// Internal: for clankerd's own tests. Not supported. The helper runs guestd as a local process instead of
     /// booting a VM, and `base_disk` may be a directory.
-    pub fn dev_local(mut self) -> Self {
-        self.dev_local = true;
+    pub fn internal_local(mut self) -> Self {
+        self.internal_local = true;
         self
     }
 
@@ -66,7 +66,7 @@ impl VmspawnPopulator {
 
 impl BaseDiskPopulator for VmspawnPopulator {
     fn cached_disk_valid(&self, base_disk: &Path) -> Result<bool> {
-        if self.dev_local {
+        if self.internal_local {
             return Ok(true);
         }
         Ok(fs::metadata(base_disk)?.len() >= crate::rootdisk::ext4_capacity(base_disk)?)
@@ -115,14 +115,14 @@ impl BaseDiskPopulator for VmspawnPopulator {
             &spec_file,
             &log,
             &listener,
-            self.dev_local,
+            self.internal_local,
             &crate::vmm::VolumeLocks::default(),
         )?;
         drop(listener);
 
         let result: Result<()> = (|| {
             wait_ready(&socket, &mut child, &log)?;
-            let device = if self.dev_local {
+            let device = if self.internal_local {
                 base_disk.to_path_buf()
             } else {
                 PathBuf::from(ROOT_DEVICE)

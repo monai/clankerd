@@ -82,8 +82,8 @@ impl NativeVerification {
                 .args(args)
                 .env("CLANKERD_STATE_DIR", self.evidence.join("state"))
                 .env("CLANKERD_RUNTIME_DIR", self.evidence.join("run"))
-                .env_remove("CLANKERD_DEV_GUESTD")
-                .env_remove("CLANKERD_VMSPAWN_DEV_LOCAL"),
+                .env_remove("CLANKERD_INTERNAL_LOCAL_GUESTD")
+                .env_remove("CLANKERD_INTERNAL_VMSPAWN_LOCAL"),
             &prefix,
             Duration::from_secs(180),
         );
@@ -318,8 +318,8 @@ fn vmctl_command(native: &NativeVerification, args: &[&str]) -> Command {
         .args(args)
         .env("CLANKERD_STATE_DIR", native.evidence.join("state"))
         .env("CLANKERD_RUNTIME_DIR", native.evidence.join("run"))
-        .env_remove("CLANKERD_DEV_GUESTD")
-        .env_remove("CLANKERD_VMSPAWN_DEV_LOCAL");
+        .env_remove("CLANKERD_INTERNAL_LOCAL_GUESTD")
+        .env_remove("CLANKERD_INTERNAL_VMSPAWN_LOCAL");
     command
 }
 

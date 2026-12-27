@@ -1,7 +1,7 @@
 use crate::EngineOptions;
 use libclankerd::network::NetworkAttachmentManager;
-use libclankerd::vmm::{LocalProcessVmm, VmspawnVmm};
-use libclankerd::{EngineConfig, LocalGuestdPopulator, VmspawnPopulator};
+use libclankerd::vmm::{InternalLocalProcessVmm, VmspawnVmm};
+use libclankerd::{EngineConfig, InternalLocalGuestdPopulator, VmspawnPopulator};
 use std::{path::PathBuf, sync::Arc};
 
 impl EngineOptions {
@@ -15,10 +15,11 @@ impl EngineOptions {
             cfg.runtime_dir = runtime.clone();
         }
         cfg.insecure_registries = self.common.insecure_registries.clone();
-        let dev_local = std::env::var_os("CLANKERD_VMSPAWN_DEV_LOCAL").is_some_and(|v| v == "1");
-        let use_vmspawn =
-            self.dev_guestd.is_none() && (cfg!(target_os = "macos") || self.vmspawn.is_some());
-        let vmspawn_uses_native_defaults = use_vmspawn && !dev_local;
+        let internal_local =
+            std::env::var_os("CLANKERD_INTERNAL_VMSPAWN_LOCAL").is_some_and(|v| v == "1");
+        let use_vmspawn = self.internal_local_guestd.is_none()
+            && (cfg!(target_os = "macos") || self.internal_vmspawn.is_some());
+        let vmspawn_uses_native_defaults = use_vmspawn && !internal_local;
         cfg.cache_dir = if let Some(cache) = &self.cache_dir {
             Some(cache.clone())
         } else if wants_cache
@@ -30,26 +31,31 @@ impl EngineOptions {
         } else {
             None
         };
-        if let Some(guestd) = &self.dev_guestd {
-            cfg.vmm = Arc::new(LocalProcessVmm::new(guestd));
-            if let Some(root) = &self.guest_management_environment_source {
-                cfg.populator = Some(Arc::new(LocalGuestdPopulator::new(guestd, root)));
+        if let Some(guestd) = &self.internal_local_guestd {
+            cfg.vmm = Arc::new(InternalLocalProcessVmm::new(guestd));
+            if let Some(root) = &self.internal_guest_management_environment_source {
+                cfg.populator = Some(Arc::new(InternalLocalGuestdPopulator::new(guestd, root)));
             }
         } else if use_vmspawn {
-            let vmspawn = self
-                .vmspawn
+            let internal_vmspawn = self
+                .internal_vmspawn
                 .clone()
                 .unwrap_or_else(|| artifact_path("clankerd-vmspawn"));
-            let guest_management_environment_source = self
-                .guest_management_environment_source
+            let internal_guest_management_environment_source = self
+                .internal_guest_management_environment_source
                 .clone()
                 .unwrap_or_else(|| artifact_path("../linux-arm64/guest-management-environment"));
-            let mut populator =
-                VmspawnPopulator::new(&vmspawn, &guest_management_environment_source);
-            let mut vmm = VmspawnVmm::new(vmspawn, guest_management_environment_source);
-            if dev_local {
-                vmm = vmm.dev_local();
-                populator = populator.dev_local();
+            let mut populator = VmspawnPopulator::new(
+                &internal_vmspawn,
+                &internal_guest_management_environment_source,
+            );
+            let mut vmm = VmspawnVmm::new(
+                internal_vmspawn,
+                internal_guest_management_environment_source,
+            );
+            if internal_local {
+                vmm = vmm.internal_local();
+                populator = populator.internal_local();
             }
             cfg.vmm = Arc::new(vmm);
             cfg.populator = Some(Arc::new(populator));

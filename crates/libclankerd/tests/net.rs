@@ -4,13 +4,13 @@ mod common;
 mod network;
 use common::*;
 use libclankerd::network::NetworkAttachmentManager;
-use libclankerd::vmm::{BootHandle, BootSpec, LocalProcessVmm};
+use libclankerd::vmm::{BootHandle, BootSpec, InternalLocalProcessVmm};
 use libclankerd::{Engine, ErrorKind, HostConfig, MachineStatus, Vmm};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 struct Recording {
-    inner: LocalProcessVmm,
+    inner: InternalLocalProcessVmm,
     specs: Mutex<Vec<BootSpec>>,
     service: Arc<network::Service>,
 }
@@ -63,7 +63,7 @@ fn rig() -> Rig {
 fn rig_with_service(service: Arc<network::Service>) -> Rig {
     let env = Env::new();
     let vmm = Arc::new(Recording {
-        inner: LocalProcessVmm::new(guestd_path()),
+        inner: InternalLocalProcessVmm::new(guestd_path()),
         specs: Mutex::default(),
         service: service.clone(),
     });
@@ -402,7 +402,7 @@ fn membership_changes_are_sent_to_daemon_only_after_stopping() {
 fn without_networking_machines_boot_without_a_nic() {
     let env = Env::new();
     let vmm = Arc::new(Recording {
-        inner: LocalProcessVmm::new(guestd_path()),
+        inner: InternalLocalProcessVmm::new(guestd_path()),
         specs: Mutex::default(),
         service: Arc::default(),
     });

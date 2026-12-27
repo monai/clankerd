@@ -10,14 +10,14 @@ use std::sync::{Arc, Mutex};
 
 use clankerd_proto::guest::GuestMount;
 use common::*;
-use libclankerd::vmm::{BootHandle, BootSpec, LocalProcessVmm};
+use libclankerd::vmm::{BootHandle, BootSpec, InternalLocalProcessVmm};
 use libclankerd::{BindSemantics, Engine, ErrorKind, HostConfig, Mount, Vmm};
 
 const MIB: u64 = 1 << 20;
 
 /// Wraps the local-process VMM and remembers every `BootSpec` it was given.
 struct Recording {
-    inner: LocalProcessVmm,
+    inner: InternalLocalProcessVmm,
     specs: Mutex<Vec<BootSpec>>,
 }
 
@@ -34,7 +34,7 @@ impl Vmm for Recording {
 
 fn recording(env: &Env) -> (Engine, Arc<Recording>) {
     let vmm = Arc::new(Recording {
-        inner: LocalProcessVmm::new(guestd_path()),
+        inner: InternalLocalProcessVmm::new(guestd_path()),
         specs: Mutex::default(),
     });
     let engine = Engine::new(env.config(vmm.clone())).unwrap();
@@ -165,7 +165,7 @@ fn volume_boot_mappings_preserve_order_targets_and_sizes_with_or_without_a_root(
         for count in [0, 1, 2, 27] {
             let env = Env::new();
             let vmm = Arc::new(Recording {
-                inner: LocalProcessVmm::new(guestd_path()),
+                inner: InternalLocalProcessVmm::new(guestd_path()),
                 specs: Mutex::default(),
             });
             let mut cfg = env.config(vmm.clone());

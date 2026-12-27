@@ -15,8 +15,8 @@ use common::registry::{Registry, layer};
 use common::{
     Env, TarCapture, boot_dir_with_mke2fs, debugfs, e2fsck_clean, guestd_path, is_root, sh,
 };
-use libclankerd::vmm::LocalProcessVmm;
-use libclankerd::{Engine, ErrorKind, HostConfig, LocalGuestdPopulator, ROOT_DISK};
+use libclankerd::vmm::InternalLocalProcessVmm;
+use libclankerd::{Engine, ErrorKind, HostConfig, InternalLocalGuestdPopulator, ROOT_DISK};
 
 struct Fixture {
     env: Env,
@@ -29,7 +29,7 @@ fn fixture() -> Fixture {
     let env = Env::new();
     let registry = Registry::start();
     let populator = Arc::new(TarCapture::default());
-    let mut cfg = env.config(Arc::new(LocalProcessVmm::new(guestd_path())));
+    let mut cfg = env.config(Arc::new(InternalLocalProcessVmm::new(guestd_path())));
     cfg.cache_dir = Some(env.root().join("cache"));
     cfg.populator = Some(populator.clone());
     cfg.insecure_registries = vec![registry.addr.clone()];
@@ -275,9 +275,9 @@ fn root_disk_of_a_machine_is_a_clean_ext4_holding_the_image() {
         ])],
     );
     let boot = boot_dir_with_mke2fs();
-    let mut cfg = env.config(Arc::new(LocalProcessVmm::new(guestd_path())));
+    let mut cfg = env.config(Arc::new(InternalLocalProcessVmm::new(guestd_path())));
     cfg.cache_dir = Some(env.root().join("cache"));
-    cfg.populator = Some(Arc::new(LocalGuestdPopulator::new(
+    cfg.populator = Some(Arc::new(InternalLocalGuestdPopulator::new(
         guestd_path(),
         boot.path(),
     )));

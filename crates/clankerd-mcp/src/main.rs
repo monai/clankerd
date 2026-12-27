@@ -23,10 +23,10 @@ use std::sync::{Arc, Mutex};
 struct Options {
     #[command(flatten)]
     common: CommonEngineOptions,
-    /// Run guestd locally without an image cache for Linux tests.
+    /// Internal: for clankerd's own tests. Not supported. Run guestd locally without an image cache for Linux tests.
     #[cfg(target_os = "linux")]
     #[arg(long, hide = true)]
-    dev_guestd: Option<std::path::PathBuf>,
+    internal_local_guestd: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone)]
@@ -143,17 +143,17 @@ fn error_record(error: &Error) -> Value {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::parse();
     #[cfg(target_os = "linux")]
-    let dev_guestd = options.dev_guestd;
+    let internal_local_guestd = options.internal_local_guestd;
     #[cfg(not(target_os = "linux"))]
-    let dev_guestd = None;
-    let dev_local = dev_guestd.is_some();
+    let internal_local_guestd = None;
+    let internal_local = internal_local_guestd.is_some();
     let mut config = EngineOptions {
         common: options.common,
-        dev_guestd,
+        internal_local_guestd,
         ..EngineOptions::default()
     }
     .config(true);
-    if dev_local {
+    if internal_local {
         config.cache_dir = None;
     }
     let engine = Engine::new(config)?;

@@ -30,13 +30,13 @@ fn immediate_foreground_commands_preserve_output_and_exit_codes() {
             ],
         );
         if i >= 5 {
-            run.env_remove("CLANKERD_DEV_GUESTD")
-                .env("CLANKERD_VMSPAWN", &helper)
+            run.env_remove("CLANKERD_INTERNAL_LOCAL_GUESTD")
+                .env("CLANKERD_INTERNAL_VMSPAWN", &helper)
                 .env(
-                    "CLANKERD_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+                    "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
                     common::guest_management_environment_source(),
                 )
-                .env("CLANKERD_VMSPAWN_DEV_LOCAL", "1");
+                .env("CLANKERD_INTERNAL_VMSPAWN_LOCAL", "1");
         }
         let output = run.output().unwrap();
         assert_eq!(
@@ -149,12 +149,12 @@ fn foreground_run_streams_through_the_vmspawn_helper() {
             .args(args)
             .env("CLANKERD_STATE_DIR", dir.path().join("state"))
             .env("CLANKERD_RUNTIME_DIR", dir.path().join("run"))
-            .env("CLANKERD_VMSPAWN", &vmspawn)
+            .env("CLANKERD_INTERNAL_VMSPAWN", &vmspawn)
             .env(
-                "CLANKERD_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+                "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
                 common::guest_management_environment_source(),
             )
-            .env("CLANKERD_VMSPAWN_DEV_LOCAL", "1")
+            .env("CLANKERD_INTERNAL_VMSPAWN_LOCAL", "1")
             .output()
             .unwrap()
     };
@@ -180,10 +180,10 @@ fn a_missing_helper_binary_is_reported_by_path() {
         .args(["run", "img", "true"])
         .env("CLANKERD_STATE_DIR", dir.path().join("state"))
         .env("CLANKERD_RUNTIME_DIR", dir.path().join("run"))
-        .env("CLANKERD_VMSPAWN", "/no/such/clankerd-vmspawn")
-        .env("CLANKERD_VMSPAWN_DEV_LOCAL", "1")
+        .env("CLANKERD_INTERNAL_VMSPAWN", "/no/such/clankerd-vmspawn")
+        .env("CLANKERD_INTERNAL_VMSPAWN_LOCAL", "1")
         .env(
-            "CLANKERD_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+            "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
             common::guest_management_environment_source(),
         )
         .output()

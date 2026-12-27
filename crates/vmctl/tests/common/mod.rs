@@ -19,7 +19,7 @@ pub fn command(dir: &Path, guestd: &Path, args: &[&str]) -> Command {
     c.args(args)
         .env("CLANKERD_STATE_DIR", dir.join("state"))
         .env("CLANKERD_RUNTIME_DIR", dir.join("run"))
-        .env("CLANKERD_DEV_GUESTD", guestd);
+        .env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd);
     c
 }
 

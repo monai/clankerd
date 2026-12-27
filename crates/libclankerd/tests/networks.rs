@@ -20,7 +20,7 @@ fn network_id(host: &libclankerd::HostConfig) -> &str {
 fn virtual_network_lifecycle_allows_overlapping_chosen_subnets_and_persists() {
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
-        libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
+        libclankerd::vmm::InternalLocalProcessVmm::new(guestd_path()),
     )))
     .unwrap();
     let network = engine
@@ -69,7 +69,7 @@ fn virtual_network_lifecycle_allows_overlapping_chosen_subnets_and_persists() {
 fn membership_prevents_removal_and_can_change_only_while_stopped() {
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
-        libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
+        libclankerd::vmm::InternalLocalProcessVmm::new(guestd_path()),
     )))
     .unwrap();
     let network = engine
@@ -199,7 +199,7 @@ fn concurrent_creates_share_one_default_network() {
 fn explicit_default_creates_when_missing_and_keeps_a_precreated_default() {
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
-        libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
+        libclankerd::vmm::InternalLocalProcessVmm::new(guestd_path()),
     )))
     .unwrap();
     let machine = engine
@@ -223,7 +223,7 @@ fn explicit_default_creates_when_missing_and_keeps_a_precreated_default() {
 
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
-        libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
+        libclankerd::vmm::InternalLocalProcessVmm::new(guestd_path()),
     )))
     .unwrap();
     let precreated = engine
@@ -248,7 +248,7 @@ fn explicit_default_creates_when_missing_and_keeps_a_precreated_default() {
 fn missing_network_update_does_not_create_a_volume() {
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
-        libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
+        libclankerd::vmm::InternalLocalProcessVmm::new(guestd_path()),
     )))
     .unwrap();
     let machine = engine
@@ -274,7 +274,7 @@ fn missing_network_update_does_not_create_a_volume() {
 fn automatic_networks_have_no_subnets_until_start_but_follow_membership() {
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
-        libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
+        libclankerd::vmm::InternalLocalProcessVmm::new(guestd_path()),
     )))
     .unwrap();
     let one = engine
@@ -309,7 +309,7 @@ fn automatic_networks_have_no_subnets_until_start_but_follow_membership() {
 fn networks_own_family_parts_matching_their_mode() {
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
-        libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
+        libclankerd::vmm::InternalLocalProcessVmm::new(guestd_path()),
     )))
     .unwrap();
     for (name, mode, bridge) in [
@@ -354,7 +354,7 @@ fn persisted_networks_reject_invalid_family_subnets() {
     for address in ["2001:db8::", "fd00::1"] {
         let env = Env::new();
         let engine = Engine::new(env.config(std::sync::Arc::new(
-            libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
+            libclankerd::vmm::InternalLocalProcessVmm::new(guestd_path()),
         )))
         .unwrap();
         let network = engine
@@ -375,7 +375,7 @@ fn persisted_networks_reject_invalid_family_subnets() {
     }
     let env = Env::new();
     let engine = Engine::new(env.config(std::sync::Arc::new(
-        libclankerd::vmm::LocalProcessVmm::new(guestd_path()),
+        libclankerd::vmm::InternalLocalProcessVmm::new(guestd_path()),
     )))
     .unwrap();
     let network = engine

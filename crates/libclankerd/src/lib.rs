@@ -73,7 +73,7 @@ pub use image_config::ImageConfig;
 pub use images::{ImageInfo, LayerInfo, short_image_id};
 pub use machine::{MachineHandle, MachineInfo, MachineSummary};
 pub use mount::{BindSemantics, Mount, parse_size};
-pub use rootdisk::{BaseDiskPopulator, LocalGuestdPopulator};
+pub use rootdisk::{BaseDiskPopulator, InternalLocalGuestdPopulator};
 pub use signal::parse_signal;
 pub use state::{MachineState, MachineStatus, WaitResult};
 pub use tunnel::GuestBinding;

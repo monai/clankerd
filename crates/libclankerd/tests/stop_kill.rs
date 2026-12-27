@@ -213,7 +213,7 @@ fn an_unknown_stop_signal_is_refused_at_create() {
 
 #[test]
 fn stop_forces_termination_when_shutdown_transport_cannot_complete() {
-    let Some(case) = std::env::var_os("CLANKERD_STOP_TRANSPORT_CASE") else {
+    let Some(case) = std::env::var_os("CLANKERD_INTERNAL_STOP_TRANSPORT_CASE") else {
         for case in ["silent", "drip", "refused"] {
             let evidence = tempfile::tempdir().unwrap();
             let outcome = test_support::process::run_bounded(
@@ -223,7 +223,7 @@ fn stop_forces_termination_when_shutdown_transport_cannot_complete() {
                         "stop_forces_termination_when_shutdown_transport_cannot_complete",
                         "--nocapture",
                     ])
-                    .env("CLANKERD_STOP_TRANSPORT_CASE", case),
+                    .env("CLANKERD_INTERNAL_STOP_TRANSPORT_CASE", case),
                 &evidence.path().join("stop"),
                 Duration::from_secs(20),
             )

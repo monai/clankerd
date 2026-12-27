@@ -27,7 +27,7 @@ const STATUS_FILE: &str = "vmspawn-exit";
 pub struct VmspawnVmm {
     vmspawn: PathBuf,
     guest_management_environment_source: PathBuf,
-    dev_local: bool,
+    internal_local: bool,
 }
 
 impl VmspawnVmm {
@@ -39,14 +39,14 @@ impl VmspawnVmm {
         VmspawnVmm {
             vmspawn: vmspawn.into(),
             guest_management_environment_source: guest_management_environment_source.into(),
-            dev_local: false,
+            internal_local: false,
         }
     }
 
-    /// Development: the helper runs guestd as a local process instead of
+    /// Internal: for clankerd's own tests. Not supported. The helper runs guestd as a local process instead of
     /// booting a VM, so the full path works on Linux.
-    pub fn dev_local(mut self) -> Self {
-        self.dev_local = true;
+    pub fn internal_local(mut self) -> Self {
+        self.internal_local = true;
         self
     }
 
@@ -70,7 +70,7 @@ impl Vmm for VmspawnVmm {
         true
     }
     fn initializes_volume_attachments(&self) -> bool {
-        !self.dev_local
+        !self.internal_local
     }
 
     fn boot(&self, spec: &BootSpec, locks: &VolumeLocks) -> Result<BootHandle> {
@@ -122,7 +122,7 @@ impl Vmm for VmspawnVmm {
             &spec_file,
             &spec.machine_dir.join(LOG_FILE),
             &listener,
-            self.dev_local,
+            self.internal_local,
             locks,
         )?;
         let pid = child.id();
@@ -174,7 +174,7 @@ pub(crate) fn spawn_helper(
     spec_file: &Path,
     log_path: &Path,
     listener: &UnixListener,
-    dev_local: bool,
+    internal_local: bool,
     locks: &VolumeLocks,
 ) -> Result<Child> {
     let fd = listener.as_raw_fd();
@@ -196,8 +196,8 @@ pub(crate) fn spawn_helper(
         .open(log_path)?;
     let mut cmd = Command::new(vmspawn);
     cmd.arg("--spec").arg(spec_file);
-    if dev_local {
-        cmd.arg("--dev-local");
+    if internal_local {
+        cmd.arg("--internal-local");
     }
     for fd in &lock_fds {
         cmd.arg("--volume-lock-fd").arg(fd.as_raw_fd().to_string());
