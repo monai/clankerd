@@ -24,6 +24,15 @@ PAGE_CSS = """
 .NSSheet .help.under,.NSSheet .error-message,.NSBox-content .help.under,.NSBox-content .error-message{display:block}
 .NSTableView .NSTextField{color:var(--ink);height:18px}
 .info-i{display:inline-block;width:11px;height:11px;line-height:11px;border:1px solid currentColor;border-radius:50%;text-align:center;font:italic 9px/11px serif}
+.NSToolbarItem[data-create]{padding:0;gap:0}
+.NSToolbarItem[data-create]>span{display:inline-flex;align-items:center;justify-content:center;height:100%;min-width:28px}
+.NSToolbarItem.has-menu{border:1px solid var(--line2);background:var(--bg)}
+.NSToolbarItem.has-menu>.indicator{min-width:15px;border-left:1px solid var(--line2);font-size:10px}
+.create-menu{position:absolute;left:855px;top:41px;z-index:20}
+.create-menu .NSMenu{min-width:0}
+.create-menu .NSMenu.submenu{position:absolute;right:calc(100% + 2px);top:0;min-width:150px}
+.create-menu .m>.wf-mark{left:-19px}
+.indicator .m>.wf-mark{top:-25px;left:-6px}
 .statusline{padding:4px 10px;border-top:1px solid var(--line);font-size:11px;color:var(--ink2)}
 """
 
@@ -148,27 +157,28 @@ def sidebar(sel, badges=None):
 def tb(label, off=False, sel=False):
     return f'<span class="NSToolbarItem {"is-selected" if sel else ""}" style="{"opacity:.35" if off else ""};font-size:12px">{label}</span>'
 
-# Toolbar "+" per sidebar page: (what it creates, pull-down items or None for a plain button).
-MACHINE_CREATE = [("New Machine…", "⌘N"), ("New from Template", ""), ("Run Command…", "⇧⌘R")]
+# Toolbar "+" per sidebar page: (primary add action, run by a click; other ways to add the same kind,
+# each a submenu item in the attached menu). Only pages with the latter get the indicator.
+MACHINE_ADD = ("New Machine", ["New from Template"])
 CREATE = {
-    "Machines": ("New Machine", MACHINE_CREATE), "Running": ("New Machine", MACHINE_CREATE),
-    "Templates": ("New Template", None), "Volumes": ("New Volume", None),
-    "Networks": ("New Network", None), "Images": ("Pull Image", None),
+    "Machines": MACHINE_ADD, "Running": MACHINE_ADD,
+    "Templates": ("New Template", ["New Template from Machine"]), "Volumes": ("New Volume", []),
+    "Networks": ("New Network", []), "Images": ("Pull Image", []),
 }
 
-def create_button(page):
+def create_button(page, mark_menu=""):
     label, menu = CREATE[page]
-    cls = "NSPopUpButton pull-down" if menu else "NSToolbarItem"
-    return f'<span class="{cls}" data-create title="{label}" aria-label="{label}">+</span>'
+    ind = f'<span class="indicator">{mark_menu}▾</span>' if menu else ""
+    return f'<span class="NSToolbarItem{" has-menu" if menu else ""}" data-create title="{label}" aria-label="{label}"><span>+</span>{ind}</span>'
 
-def create_menu(selected, sub="", page="Machines"):
-    """The open "+" pull-down; only pages with a menu have one."""
-    out = "".join(f'<div class="NSMenuItem {"has-submenu " if label == "New from Template" else ""}{"is-selected" if label == selected else ""}">'
-                  f'{label}{f"<kbd>{key}</kbd>" if key else ""}</div>' for label, key in CREATE[page][1])
-    return (f'<div class="create-menu" data-page="{page}" style="position:absolute;left:690px;top:44px;z-index:20;display:flex;align-items:flex-start;gap:2px">'
-            f'<div class="NSMenu">{out}</div>{sub}</div>')
+def create_menu(targets, page="Machines", mark=""):
+    """The "+" menu, opened from its indicator, with its submenu (on the left: the window edge is close)."""
+    items = "".join(f'<div class="NSMenuItem has-submenu is-selected">{label}</div>' for label in CREATE[page][1])
+    sub = "".join(f'<div class="NSMenuItem {"" if i else "is-selected"}">{"" if i else mark}{t}</div>' for i, t in enumerate(targets))
+    return (f'<div class="create-menu" data-page="{page}"><div class="NSMenu submenu">{sub}</div>'
+            f'<div class="NSMenu" data-add-menu>{items}</div></div>')
 
-def window(content, sel="Machines", title=None, sub="", insp=None, over="", actions=None, badges=None, mark_new=""):
+def window(content, sel="Machines", title=None, sub="", insp=None, over="", actions=None, badges=None, mark_new="", mark_menu=""):
     title = title or sel
     if actions is None:
         actions = ("start", "stop", "shell") if sel in ("Machines", "Running") else ()
@@ -181,7 +191,7 @@ def window(content, sel="Machines", title=None, sub="", insp=None, over="", acti
     tall = ' style="height:860px"' if 'open"></span>Process' in inspector else ""
     return (f'<div class="NSWindow win" data-page="{sel}"{tall}><div class="NSToolbar"><span class="traffic-lights"><i></i><i></i><i></i></span>{tb("side")}'
             f'<span class="title" style="min-width:130px">{title}<span class="subtitle">{sub}</span></span><span class="spacer"></span>'
-            f'{items}{mark_new}{create_button(sel)}<span class="NSSearchField" style="width:150px">Search</span>{tb("insp", sel=insp is not None)}</div>'
+            f'{items}{mark_new}{create_button(sel, mark_menu)}<span class="NSSearchField" style="width:150px">Search</span>{tb("insp", sel=insp is not None)}</div>'
             f'<div class="NSSplitView">{sidebar(sel, badges)}<div class="content">{content}</div>{inspector}</div>{over}</div>')
 
 def section(title, pairs, open=True, extra=""):

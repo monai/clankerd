@@ -54,19 +54,40 @@ class One(HTMLParser):
             if s.button.strip() not in FIELD_BUTTONS: bad.append(f"{s.page}: button {s.button.strip()!r} in a main window duplicates the toolbar")
             s.button = None
 for n in pages: One(n).feed((A/n).read_text())
-# The toolbar "+" (and its open menu) matches the page, per kit.CREATE.
+# The toolbar "+" is a button (never a pull-down) that matches the page per kit.CREATE: indicator and menu
+# only where there are other ways to add, and the menu holds nothing but "New …" items.
+def adds_only(where, label):
+    if not label.startswith("New "): bad.append(f"{where}: + menu item {label!r} is not an add action")
+for page, (_, menu) in CREATE.items():
+    for label in menu: adds_only(f"kit.CREATE {page}", label)
 class Plus(HTMLParser):
-    def __init__(s, page): super().__init__(); s.page=page; s.win=None
+    def __init__(s, page): super().__init__(); s.page=page; s.win=None; s.plus=None; s.depth=0; s.menu=0; s.item=False
     def handle_starttag(s, t, a):
         a = dict(a); c = (a.get("class") or "").split()
         if "win" in c: s.win = a["data-page"]
         if "data-create" in a:
             label, menu = CREATE[s.win]
-            got = (a.get("title"), a.get("aria-label"), "pull-down" in c)
-            want = (label, label, bool(menu))
-            if got != want: bad.append(f"{s.page}: {s.win} toolbar + is (title, label, pull-down) {got}, expected {want}")
+            if "pull-down" in c or "NSPopUpButton" in c: bad.append(f"{s.page}: {s.win} toolbar + is a pull-down")
+            got = (a.get("title"), a.get("aria-label"))
+            if got != (label, label): bad.append(f"{s.page}: {s.win} toolbar + is labelled {got}, expected {label!r}")
+            s.plus, s.depth = False, 0
+        if s.plus is not None and t == "span":
+            s.depth += 1
+            if "indicator" in c: s.plus = True
         if "create-menu" in c and (a["data-page"] != s.win or not CREATE[s.win][1]):
             bad.append(f"{s.page}: {a['data-page']} + menu open on {s.win}")
+        if "data-add-menu" in a: s.menu = 1
+        elif s.menu and t == "div": s.menu += 1; s.item = "NSMenuItem" in c
+    def handle_data(s, d):
+        if s.item and d.strip(): adds_only(s.page, d.strip())
+    def handle_endtag(s, t):
+        if s.menu and t == "div": s.menu -= 1; s.item = False
+        if s.plus is not None and t == "span":
+            s.depth -= 1
+            if not s.depth:
+                if s.plus != bool(CREATE[s.win][1]):
+                    bad.append(f"{s.page}: {s.win} toolbar + {'shows' if s.plus else 'lacks'} a menu indicator")
+                s.plus = None
 for n in pages:
     text = (A/n).read_text()
     Plus(n).feed(text)
@@ -75,5 +96,5 @@ for n in pages:
 want = ["index.html", "coverage.html"] + [f"s{i:02}.html" for i in range(1, 18)]
 bad += [f"missing page {w}" for w in want if w not in pages]
 if "<td></td>" in (A/"coverage.html").read_text(): bad.append("coverage.html: blank cell")
-print("\n".join(bad) or f"ok: {len(pages)} pages, {count} links resolve, marks match notes, no blank coverage cells")
+print("\n".join(dict.fromkeys(bad)) or f"ok: {len(pages)} pages, {count} links resolve, marks match notes, no blank coverage cells")
 sys.exit(bool(bad))
