@@ -425,6 +425,19 @@ impl Engine {
         Ok(MachineHandle::new(self.inner.clone(), id))
     }
 
+    /// Re-reads the store and reconciles machines whose VMM process died,
+    /// as opening the engine does, without starting new threads. Call it
+    /// before listing or inspecting so a long-lived engine sees changes
+    /// made by other processes.
+    pub fn refresh(&self) -> Result<()> {
+        for id in self.inner.store.ids()? {
+            if let Ok(state) = self.inner.store.load_state(&id) {
+                crate::machine::reconcile_dead(&self.inner, &id, &state);
+            }
+        }
+        Ok(())
+    }
+
     /// Subscribes to machine events: created, started, exited and so on, in
     /// the order they happen. Sees events from this point on.
     pub fn events(&self) -> Events {
