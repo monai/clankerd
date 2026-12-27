@@ -144,7 +144,7 @@ fn darwin_user_temp_dir() -> PathBuf {
     while matches!(buffer.last(), Some(0)) {
         buffer.pop();
     }
-    PathBuf::from(String::from_utf8_lossy(&buffer))
+    PathBuf::from(String::from_utf8_lossy(&buffer).into_owned())
 }
 
 /// State shared by `Engine` and every `MachineHandle` (and monitor threads).
