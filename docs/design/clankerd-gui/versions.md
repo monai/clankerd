@@ -1,4 +1,4 @@
-# Three versions — what differs
+# Roger Roger — three AppKit versions for clankerd: what differs
 
 All versions share `stories.md` (stories, skeleton, menus, status words) and the `kit/` visual language. They differ only on the axes below. Each version applies its column **everywhere** (internal consistency): if a version edits machines in a sheet, it edits volumes, networks and templates in a sheet too.
 
@@ -15,7 +15,7 @@ All versions share `stories.md` (stories, skeleton, menus, status words) and the
 | Interactive shell (`exec -it`) | opens **Terminal.app** running `vmctl machine exec -it NAME $SHELL` | **embedded terminal** in Console tab (note: needs a terminal view such as SwiftTerm — call it out as the only non-standard control) | opens Terminal.app; Console tab-less: logs open in a separate Log window |
 | Non-interactive exec / run output | sheet with output text view | Console tab (exec bar at bottom of the console) | separate Output window per command |
 | Batch results | sheet listing per-target results | same | same |
-| Menu bar extra (`NSStatusItem`) | no | no | yes: machines with Start/Stop/Open Shell, Open clankerd |
+| Menu bar extra (`NSStatusItem`) | no | no | yes: machines with Start/Stop/Open Shell, Open Roger Roger |
 
 Things that must stay the same across versions: story IDs and order, main menu, context menu contents, status words, alert wording, sample data (below), template rules.
 

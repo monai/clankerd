@@ -37,8 +37,8 @@ story("S01", "First launch", "I just installed the app; is everything ready?",
    f"{M(1)}It runs as a root service (io.clankerd.network) and connects machines to virtual networks. macOS asks for an administrator password. Machine operations never do.",
    [btn("Not Now"), btn("Install…", "default")], extra=f'<p class="help">{M(2)}From a source checkout: <span class="mono">cmake --build --preset homebrew --target install-network-helper</span></p>')),
    N(1, "Standard NSAlert as a sheet, then the system authorization dialog.", "*helper install"),
-   N(2, "The only install route that exists today is the CMake target. An in-app installer is new work.", "*helper install")),
- S("Administrator prompt (system dialog)", window(empty_machines, sub="no machines", badges=nothing["badges"], over=alert("clankerd wants to make changes.",
+   N(2, "The only install route that exists today is the CMake target. An in-app installer is new work. Registered with SMAppService, the helper’s entry in System Settings ▸ Login Items is attributed to the app and reads <b>Roger Roger</b>.", "*helper install")),
+ S("Administrator prompt (system dialog)", window(empty_machines, sub="no machines", badges=nothing["badges"], over=alert("Roger Roger wants to make changes.",
    f"Enter an administrator password to allow this.",
    [btn("Cancel"), btn("OK", "default")], extra=grid(("User Name:", tf("juozas", "m2")), (f"{M(1)}Password:", '<span class="NSTextField secure m2">••••••••</span>')))),
    N(1, "Drawn by macOS, not the app. Cancel returns to the banner; creating stays possible, starting a networked machine then fails with “unavailable”.", "*helper install")),
@@ -150,7 +150,7 @@ story("S03", "Another sandbox from a template", "Give me a fresh sandbox like th
 
 # ------------------------------------------------------------------ S04
 stopped = {"clankerd": {0: "stop", 5: "—"}}
-shell_cmd = "/Applications/clankerd.app/…/vmctl machine exec -it clankerd /bin/bash"
+shell_cmd = '"/Applications/Roger Roger.app/…/vmctl" machine exec -it clankerd /bin/bash'
 alt = {"Stop": ("Stop with Timeout…", "⌥⌘.")}
 ctx_stop = floating(machine_menu("Stop", rename=alt, marks={"Stop": 1}), 330, 120)
 story("S04", "Daily loop: start, shell, stop", "Start clankerd, work in a shell, stop it later.",
@@ -441,13 +441,13 @@ path = lambda ph, mk: M(mk) + tf(ph, "", True) + " " + btn("Choose…")
 story("S16", "Settings", "Point the app at the right directories, registries and helpers.",
  S("General", settings("General", grid(("State directory:", path("~/Library/Application Support/clankerd", 1)), ("Cache directory:", path("~/Library/Caches/clankerd", 2)), ("Runtime directory:", path("$TMPDIR/clankerd-UID", 3)),
        ("help", "Empty fields use the default. Setting only the state directory moves runtime and cache inside it. Keep the runtime path short (Unix socket limit)."), ("Refresh every:", M(4) + pop("2 seconds")), ("help", "Also View ▸ Reload (⌘R).")) + buttons(btn("Restore Defaults"))),
-   N(1, "clankerd ▸ Settings… (⌘,). --state-dir. Changing a directory reopens the engine; the list then shows that directory’s resources.", "--state-dir"),
+   N(1, "Roger Roger ▸ Settings… (⌘,). --state-dir. Changing a directory reopens the engine; the list then shows that directory’s resources.", "--state-dir"),
    N(2, "--cache-dir.", "--cache-dir"),
    N(3, "--runtime-dir.", "--runtime-dir"),
    N(4, "An app setting.", "*refresh interval", "machine_ls")),
  S("Registries", settings("Registries", f'{M(1)}<p style="margin-bottom:6px">Use plain HTTP for these registries:</p><div class="NSScrollView">{table(["Host:Port"], [["localhost:5001"]], sel={0})}</div>{bar()}'),
    N(1, "--insecure-registry, repeatable. Needed to pull the dind image.", "--insecure-registry")),
- S("Advanced", settings("Advanced", grid(("vmspawn:", path("Built in (clankerd.app)", 1)), ("Guest environment:", path("Built in (clankerd.app)", 2)))
+ S("Advanced", settings("Advanced", grid(("vmspawn:", path("Built in (Roger Roger.app)", 1)), ("Guest environment:", path("Built in (Roger Roger.app)", 2)))
        + f'<p class="help" style="margin-top:16px">{M(3)}The CLI and MCP server have their own settings. To see the same machines, use the same state directory.</p>'),
    N(1, "--vmspawn. The app ships clankerd-vmspawn with the hypervisor entitlement.", "--vmspawn"),
    N(2, "--guest-management-environment-source.", "--guest-management-environment-source"),
@@ -456,7 +456,7 @@ story("S16", "Settings", "Point the app at the right directories, registries and
        + buttons(M(2) + btn("Install or Update…"), btn("Restart…"), btn("Uninstall…", "destructive"))),
    N(1, "Entire pane is beyond the contract. Status only says loaded or not: there is no version or health query.", "*helper status"),
    N(2, "Each needs an administrator password.", "*helper install")),
- S("Restart confirmation", settings("Network Helper", f'<div class="NSAlert critical" style="margin:0 auto"><span class="NSImageView app-icon">clankerd</span><div class="body"><h3>Restart the network helper?</h3><p>{M(1)}Running machines lose networking until each is stopped and started.</p>{buttons(btn("Cancel", "default"), btn("Restart", "destructive"))}</div></div>'),
+ S("Restart confirmation", settings("Network Helper", f'<div class="NSAlert critical" style="margin:0 auto">{APP_ICON}<div class="body"><h3>Restart the network helper?</h3><p>{M(1)}Running machines lose networking until each is stopped and started.</p>{buttons(btn("Cancel", "default"), btn("Restart", "destructive"))}</div></div>'),
    N(1, "Same warning for Update and Uninstall.", "*helper restart")))
 
 # ------------------------------------------------------------------ S17

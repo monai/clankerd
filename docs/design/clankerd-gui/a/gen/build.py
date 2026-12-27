@@ -42,16 +42,16 @@ def menu(items):
     return f'<div class="NSMenu">{out}</div>'
 
 MENUS = {
-    "clankerd": ["About clankerd", "-", ("Settings…", "⌘,"), "-", ("Quit clankerd", "⌘Q")],
+    "Roger Roger": ["About Roger Roger", "-", ("Settings…", "⌘,"), "-", ("Hide Roger Roger", "⌘H"), "-", ("Quit Roger Roger", "⌘Q")],
     "File": [("New Machine…", "⌘N"), ("New from Template", "", "has-submenu is-selected"), ("Run Command…", "⇧⌘R"), "-", "New Template…", "New Volume…", "New Network…", "Pull Image…", "-", ("Close", "⌘W")],
     "Edit": [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), "-", ("Cut", "⌘X"), ("Copy", "⌘C"), ("Paste", "⌘V"), ("Select All", "⌘A"), ("Find…", "⌘F"), "-", "Edit Template…", "Rename", ("Duplicate", "⌘D"), ("Delete", "⌘⌫")],
     "View": ["Show Sidebar", ("Show Inspector", "⌥⌘I", "is-checked"), "Customize Toolbar…", "-", ("Reload", "⌘R"), "-", ("Show All Machines", "", "is-checked"), "Show Running Only"],
     "Machine": None,
     "Window": [("Minimize", "⌘M"), "Zoom", "-", "Bring All to Front"],
-    "Help": ["clankerd Help"],
+    "Help": ["Roger Roger Help"],
 }
 def screen(sel):
-    bar_ = '<span><span class="sym">apl</span></span>' + "".join(f'<span class="{"app-name " if n=="clankerd" else ""}{"is-selected" if n==sel else ""}">{n}</span>' for n in MENUS)
+    bar_ = '<span><span class="sym">apl</span></span>' + "".join(f'<span class="{"app-name " if n=="Roger Roger" else ""}{"is-selected" if n==sel else ""}">{n}</span>' for n in MENUS)
     return f'<div class="NSMainMenu">{bar_}</div>'
 def panel(name):
     sub = menu(["Agent sandbox", "Debian scratch"]) if name == "File" else ""
@@ -83,7 +83,7 @@ TOOLBAR_NOTES = [
     (None, "allowsUserCustomization: View ▸ Customize Toolbar… offers Remove (S15). The delegate’s <span class=mono>toolbar(_:itemIdentifier:canBeInsertedAt:)</span> accepts it only in the center area, so it can never sit next to +.", []),
 ]
 stories_list = "<ul style='line-height:2'>" + "".join(f'<li><a href="{s.lower()}.html">{s} · {t}</a> <span class="secondary">{i}</span></li>' for s, t, i, _ in STORIES) + "</ul>"
-body = ('<header class="wf-header"><h1>Version A — Library</h1><p>clankerd as a library app, like Finder or Music: the sidebar picks a collection, a sortable multi-select table shows all of it, '
+body = ('<header class="wf-header"><h1>Version A — Library</h1><p>Roger Roger, the Mac app for clankerd, is a library app, like Finder or Music: the sidebar picks a collection, a sortable multi-select table shows all of it, '
         'and a trailing inspector (⌥⌘I) explains the selection. Creating and editing happen in one sheet with four tabs (General, Storage, Network, Advanced), reused for run and templates. A template is a saved set of machine settings. '
         'Long output opens in a sheet; shells open in Terminal.app. No menu bar extra.</p></header>'
         + sec("window", "Main window at rest", rest, [(None, "Sidebar: Machines, the Running smart item and Templates, then Resources. The table is the library; select to inspect.", ["machine_ls", "machine_inspect"]), (None, "Toolbar: symbols only, each in a glass capsule; the tooltip has the words (legend below). Leading: sidebar toggle and title. Center: Start, Stop and Open Shell on every page, enabled by the selection. Trailing: +, search, inspector toggle. Nothing in the default toolbar deletes.", [])])

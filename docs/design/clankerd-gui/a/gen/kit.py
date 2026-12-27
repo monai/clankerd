@@ -56,6 +56,8 @@ svg.sf{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;str
 .legend-table th.sorted::after{content:none}
 .legend-table{width:760px!important;border:1px solid var(--line)}
 .legend-table td{height:26px;vertical-align:middle;white-space:normal}
+.NSImageView.app-icon{flex-direction:column;justify-content:flex-start;padding-top:4px;gap:1px;font-size:9px;color:var(--ink);white-space:nowrap}
+.app-icon svg.sf{width:28px;height:28px}
 .statusline{padding:4px 10px;border-top:1px solid var(--line);font-size:11px;color:var(--ink2)}
 """
 
@@ -310,11 +312,15 @@ def floating(inner, left, top):
     return f'<div style="position:absolute;left:{left}px;top:{top}px;z-index:20">{inner}</div>'
 
 # ---- sheets, alerts, other windows ----
+# Placeholder app icon: a walkie-talkie and the app name.
+APP_ICON = ('<span class="NSImageView app-icon"><svg class="sf" viewBox="0 0 16 16"><path d="M5.5 5.5V1"/><rect x="4" y="5.5" width="8" height="9.5" rx="1.5"/>'
+            '<path d="M6 8h4M6 10h4M7 12.5h2"/></svg>Roger Roger</span>')
+
 def sheet(inner, w=620, top=52):
     return f'<div class="NSSheet-dim"></div><div class="NSSheet" style="width:{w}px;max-width:none;top:{top}px">{inner}</div>'
 
 def alert(title, text, btns, critical=False, extra=""):
-    return sheet(f'<div class="NSAlert {"critical" if critical else ""}"><span class="NSImageView app-icon">clankerd</span><div class="body"><h3>{title}</h3><p>{text}</p>{extra}</div></div>{buttons(*btns)}', w=460, top=90)
+    return sheet(f'<div class="NSAlert {"critical" if critical else ""}">{APP_ICON}<div class="body"><h3>{title}</h3><p>{text}</p>{extra}</div></div>{buttons(*btns)}', w=460, top=90)
 
 def progress(title, text, extra="", cancel=True):
     return (f'<h3>{title}</h3><div class="NSProgressIndicator indeterminate" style="width:100%;margin:10px 0"></div><p class="help">{text}</p>{extra}'
