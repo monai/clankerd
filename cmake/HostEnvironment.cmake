@@ -39,6 +39,13 @@ if(CLANKERD_HOMEBREW)
     endforeach()
     string(REGEX REPLACE "^${separator}" "" CLANKERD_HOST_RUSTFLAGS "${CLANKERD_HOST_RUSTFLAGS}")
 endif()
+if(CLANKERD_BUNDLED_LIBRARIES)
+    # Link the bundled libkrun through the relative build-tree rpath and
+    # compile liblzma from lzma-sys's bundled sources instead of -llzma.
+    list(APPEND CLANKERD_HOST_ENV "LZMA_API_STATIC=1")
+    set(CLANKERD_HOST_RUSTFLAGS "${CLANKERD_HOST_RUSTFLAGS}${separator}-Lnative=${CLANKERD_BUNDLED_LIB_DIR}${separator}-Clink-arg=-Wl,-rpath,@executable_path/lib")
+    string(REGEX REPLACE "^${separator}" "" CLANKERD_HOST_RUSTFLAGS "${CLANKERD_HOST_RUSTFLAGS}")
+endif()
 if(DEFINED CLANKERD_HOST_RUSTFLAGS)
     list(APPEND CLANKERD_HOST_ENV "CARGO_ENCODED_RUSTFLAGS=${CLANKERD_HOST_RUSTFLAGS}")
 endif()
