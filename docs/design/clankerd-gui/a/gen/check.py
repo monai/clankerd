@@ -2,6 +2,8 @@
 """Check every href in ../*.html (files and anchors), duplicate ids, numbered marks vs notes, coverage blanks."""
 import pathlib, re, sys
 from html.parser import HTMLParser
+sys.dont_write_bytecode = True
+from kit import CREATE
 A = pathlib.Path(__file__).resolve().parent.parent
 
 class P(HTMLParser):
@@ -52,6 +54,24 @@ class One(HTMLParser):
             if s.button.strip() not in FIELD_BUTTONS: bad.append(f"{s.page}: button {s.button.strip()!r} in a main window duplicates the toolbar")
             s.button = None
 for n in pages: One(n).feed((A/n).read_text())
+# The toolbar "+" (and its open menu) matches the page, per kit.CREATE.
+class Plus(HTMLParser):
+    def __init__(s, page): super().__init__(); s.page=page; s.win=None
+    def handle_starttag(s, t, a):
+        a = dict(a); c = (a.get("class") or "").split()
+        if "win" in c: s.win = a["data-page"]
+        if "data-create" in a:
+            label, menu = CREATE[s.win]
+            got = (a.get("title"), a.get("aria-label"), "pull-down" in c)
+            want = (label, label, bool(menu))
+            if got != want: bad.append(f"{s.page}: {s.win} toolbar + is (title, label, pull-down) {got}, expected {want}")
+        if "create-menu" in c and (a["data-page"] != s.win or not CREATE[s.win][1]):
+            bad.append(f"{s.page}: {a['data-page']} + menu open on {s.win}")
+for n in pages:
+    text = (A/n).read_text()
+    Plus(n).feed(text)
+    wins, plus = len(re.findall(r'class="NSWindow win"', text)), text.count(" data-create ")
+    if wins != plus: bad.append(f"{n}: {wins} main windows but {plus} toolbar + buttons")
 want = ["index.html", "coverage.html"] + [f"s{i:02}.html" for i in range(1, 18)]
 bad += [f"missing page {w}" for w in want if w not in pages]
 if "<td></td>" in (A/"coverage.html").read_text(): bad.append("coverage.html: blank cell")

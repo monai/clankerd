@@ -67,8 +67,8 @@ stories_list = "<ul style='line-height:2'>" + "".join(f'<li><a href="{s.lower()}
 body = ('<header class="wf-header"><h1>Version A — Library</h1><p>clankerd as a library app, like Finder or Music: the sidebar picks a collection, a sortable multi-select table shows all of it, '
         'and a trailing inspector (⌥⌘I) explains the selection. Creating and editing happen in one sheet with four tabs (General, Storage, Network, Advanced), reused for run and templates. A template is a saved set of machine settings. '
         'Long output opens in a sheet; shells open in Terminal.app. No menu bar extra.</p></header>'
-        + sec("window", "Main window at rest", rest, [(None, "Sidebar: Machines, the Running smart item and Templates, then Resources. The table is the library; select to inspect.", ["machine_ls", "machine_inspect"]), (None, "Toolbar: sidebar toggle, Start, Stop, Shell, Remove, New pull-down, search, inspector toggle. The toolbar is the only on-screen place to create and delete; tables have no +/− bar.", [])])
-        + sec("menu", "Main menu", menus, [(None, "Items and key equivalents follow the shared catalogue. Items that do not apply to the selection are disabled.", []), (None, "File holds the New commands; Edit holds rename, duplicate and delete for volumes, networks, images and templates. Inspect is View ▸ Show Inspector.", [])])
+        + sec("window", "Main window at rest", rest, [(None, "Sidebar: Machines, the Running smart item and Templates, then Resources. The table is the library; select to inspect.", ["machine_ls", "machine_inspect"]), (None, "Toolbar: sidebar toggle, Start, Stop, Shell, Remove, +, search, inspector toggle. + creates what the page shows: a pull-down (New Machine…, New from Template, Run Command…) on Machines and Running; a plain button for New Template…, New Volume…, New Network… or Pull Image… elsewhere, with that action as its tooltip and accessibility label. The toolbar is the only on-screen place to create and delete; tables have no +/− bar.", [])])
+        + sec("menu", "Main menu", menus, [(None, "Items and key equivalents follow the shared catalogue. Items that do not apply to the selection are disabled.", []), (None, "File holds the New commands. They work from any page: the sheet opens over it, and after Create the app switches to the new item’s page and selects it (S11). Edit holds rename, duplicate and delete for volumes, networks, images and templates. Inspect is View ▸ Show Inspector.", [])])
         + sec("context", "Context menu (machine row)", ctx, [(None, "Same items, order and enablement as the Machine menu. Resource and template rows offer the Edit-menu commands; template rows add Create from Template….", [])])
         + f'<section class="wf-story" id="stories"><header><h2>Stories</h2></header>{stories_list}</section>')
 (OUT / "index.html").write_text(page("A · Library", body))
@@ -93,7 +93,7 @@ DIFF = [("tty, interactive (create, run, exec)","s02",7,"CLI only. Checkboxes fo
  ("exec jobs, job_id, offsets, wait_seconds, cancel","s06",3,"MCP only. The exec sheet streams live; Stop is cancel; job IDs are not shown."),
  ("timeout_seconds (run, exec)","s06",4,"MCP only. The GUI sets none and offers Stop."),
  ("run output","s05",2,"GUI follows the CLI live stream, not MCP’s 64 KiB head."),
- ("run -d result","s05",5,"Neither shape is shown: the new row is selected."),
+ ("run -d result","s05",5,"Neither shape is shown: the new row is selected on Machines."),
  ("logs","s07",2,"GUI reads all bytes like the CLI; MCP stops at 64 KiB."),
  ("image ls --no-trunc","s12",4,"Table shows 12 hex; inspector shows the full ID."),
  ("--output table|json","s14",2,"No equivalent; result sheets have Copy."),

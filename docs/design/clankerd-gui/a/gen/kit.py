@@ -148,7 +148,27 @@ def sidebar(sel, badges=None):
 def tb(label, off=False, sel=False):
     return f'<span class="NSToolbarItem {"is-selected" if sel else ""}" style="{"opacity:.35" if off else ""};font-size:12px">{label}</span>'
 
-def window(content, sel="Machines", title=None, sub="", insp=None, over="", actions=None, badges=None, mark_tb=None):
+# Toolbar "+" per sidebar page: (what it creates, pull-down items or None for a plain button).
+MACHINE_CREATE = [("New Machine…", "⌘N"), ("New from Template", ""), ("Run Command…", "⇧⌘R")]
+CREATE = {
+    "Machines": ("New Machine", MACHINE_CREATE), "Running": ("New Machine", MACHINE_CREATE),
+    "Templates": ("New Template", None), "Volumes": ("New Volume", None),
+    "Networks": ("New Network", None), "Images": ("Pull Image", None),
+}
+
+def create_button(page):
+    label, menu = CREATE[page]
+    cls = "NSPopUpButton pull-down" if menu else "NSToolbarItem"
+    return f'<span class="{cls}" data-create title="{label}" aria-label="{label}">+</span>'
+
+def create_menu(selected, sub="", page="Machines"):
+    """The open "+" pull-down; only pages with a menu have one."""
+    out = "".join(f'<div class="NSMenuItem {"has-submenu " if label == "New from Template" else ""}{"is-selected" if label == selected else ""}">'
+                  f'{label}{f"<kbd>{key}</kbd>" if key else ""}</div>' for label, key in CREATE[page][1])
+    return (f'<div class="create-menu" data-page="{page}" style="position:absolute;left:690px;top:44px;z-index:20;display:flex;align-items:flex-start;gap:2px">'
+            f'<div class="NSMenu">{out}</div>{sub}</div>')
+
+def window(content, sel="Machines", title=None, sub="", insp=None, over="", actions=None, badges=None, mark_new=""):
     title = title or sel
     if actions is None:
         actions = ("start", "stop", "shell") if sel in ("Machines", "Running") else ()
@@ -157,12 +177,11 @@ def window(content, sel="Machines", title=None, sub="", insp=None, over="", acti
         items = tb("▶ Start", "start" not in actions) + tb("■ Stop", "stop" not in actions) + tb("&gt;_ Shell", "shell" not in actions)
     remove = "Remove" if sel in ("Machines", "Running", "Images") else "Delete"
     items += tb("⌫ " + remove, "<tr class=is-selected" not in content)
-    new = '<span class="NSPopUpButton pull-down">+ New</span>'
     inspector = f'<div class="inspector NSInspector">{insp}</div>' if insp is not None else ""
     tall = ' style="height:860px"' if 'open"></span>Process' in inspector else ""
-    return (f'<div class="NSWindow win"{tall}><div class="NSToolbar"><span class="traffic-lights"><i></i><i></i><i></i></span>{tb("side")}'
+    return (f'<div class="NSWindow win" data-page="{sel}"{tall}><div class="NSToolbar"><span class="traffic-lights"><i></i><i></i><i></i></span>{tb("side")}'
             f'<span class="title" style="min-width:130px">{title}<span class="subtitle">{sub}</span></span><span class="spacer"></span>'
-            f'{mark_tb or ""}{items}{new}<span class="NSSearchField" style="width:150px">Search</span>{tb("insp", sel=insp is not None)}</div>'
+            f'{items}{mark_new}{create_button(sel)}<span class="NSSearchField" style="width:150px">Search</span>{tb("insp", sel=insp is not None)}</div>'
             f'<div class="NSSplitView">{sidebar(sel, badges)}<div class="content">{content}</div>{inspector}</div>{over}</div>')
 
 def section(title, pairs, open=True, extra=""):
