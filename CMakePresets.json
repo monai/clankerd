@@ -16,6 +16,22 @@
       "cacheVariables": {
         "CLANKERD_HOMEBREW": "ON"
       }
+    },
+    {
+      "name": "dev",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build/cmake-dev",
+      "cacheVariables": {
+        "CLANKERD_HOMEBREW": "OFF"
+      }
+    },
+    {
+      "name": "stable",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build/cmake-stable",
+      "cacheVariables": {
+        "CLANKERD_HOMEBREW": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -26,6 +42,14 @@
     {
       "name": "homebrew",
       "configurePreset": "homebrew"
+    },
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
+    {
+      "name": "stable",
+      "configurePreset": "stable"
     }
   ]
 }
