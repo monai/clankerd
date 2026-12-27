@@ -125,6 +125,40 @@ class Bar(HTMLParser):
     def handle_endtag(s, t):
         if s.stack and s.stack[-1][0] == t: s.stack.pop()
 for n in pages: Bar(n).feed((A/n).read_text())
+# Start/Stop/Open Shell are in every main window; validation enables them from the selected table rows.
+def expected(statuses):
+    startable = [s for s in statuses if s in ("Created", "Dead") or re.fullmatch(r"Stopped \(exited \d+\)", s)]
+    running = [s for s in statuses if s in ("Running", "Running — workload exited")]
+    return {"Start": bool(startable), "Stop": bool(running), "Open Shell": statuses == ["Running"]}
+class Lifecycle(HTMLParser):
+    def __init__(s, page): super().__init__(); s.page=page; s.stack=[]; s.n=0
+    def handle_starttag(s, t, a):
+        if t in VOID: return
+        a = dict(a); c = (a.get("class") or "").split()
+        if not s.stack:
+            if "win" not in c: return
+            s.n += 1
+            s.win, s.items, s.rows, s.row = a["data-page"], [], [], None
+        up = [x for _, cls, _ in s.stack for x in cls]
+        if "NSToolbarItem" in c and any(g == "center" for *_, g in s.stack):
+            s.items.append((a.get("title"), "is-disabled" not in c))
+        if t == "tr" and "is-selected" in c and "content" in up and s.win in ("Machines", "Running"): s.row = []
+        if t == "td" and s.row is not None: s.row.append("")
+        s.stack.append((t, c, a.get("data-group")))
+    def handle_data(s, d):
+        if s.stack and s.row and any(t == "td" for t, *_ in s.stack): s.row[-1] += d
+    def handle_endtag(s, t):
+        if not s.stack or s.stack[-1][0] != t: return
+        s.stack.pop()
+        if t == "tr" and s.row is not None: s.rows.append(s.row[1].strip()); s.row = None
+        if not s.stack:
+            where = f"{s.page}: main window {s.n} ({s.win}, selected {s.rows})"
+            want = expected(s.rows)
+            if [name for name, _ in s.items] != list(want):
+                bad.append(f"{where}: center group is {[name for name, _ in s.items]}, expected {list(want)}")
+            elif dict(s.items) != want:
+                bad.append(f"{where}: enabled {[k for k, v in s.items if v]}, expected {[k for k, v in want.items() if v]}")
+for n in pages: Lifecycle(n).feed((A/n).read_text())
 want = ["index.html", "coverage.html"] + [f"s{i:02}.html" for i in range(1, 18)]
 bad += [f"missing page {w}" for w in want if w not in pages]
 if "<td></td>" in (A/"coverage.html").read_text(): bad.append("coverage.html: blank cell")

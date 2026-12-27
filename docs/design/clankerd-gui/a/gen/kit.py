@@ -24,7 +24,8 @@ PAGE_CSS = """
 .NSSheet .help.under,.NSSheet .error-message,.NSBox-content .help.under,.NSBox-content .error-message{display:block}
 .NSTableView .NSTextField{color:var(--ink);height:18px}
 .info-i{display:inline-block;width:11px;height:11px;line-height:11px;border:1px solid currentColor;border-radius:50%;text-align:center;font:italic 9px/11px serif}
-.win .NSToolbar{gap:8px}
+.win .NSToolbar{gap:8px;position:relative}
+.win .NSToolbar [data-group=center]{position:absolute;left:50%;transform:translateX(-50%)}
 .win .NSToolbar .spacer{flex:1}
 .tb-side,.tb-insp{display:flex;flex:none;align-items:center;justify-content:flex-end;align-self:stretch}
 .tb-side{width:152px;gap:10px;padding-right:8px;margin-right:4px;border-right:1px solid var(--line)}
@@ -201,6 +202,14 @@ def group(name, *items):
 
 LIFECYCLE = [("play.fill", "Start", "start"), ("stop.fill", "Stop", "stop"), ("terminal", "Open Shell", "shell")]
 
+def validate(selected):
+    """What validateToolbarItem(_:) enables, given the STATUS key of each selected machine."""
+    on = set()
+    if {"created", "stop", "k137", "dead"} & set(selected): on.add("start")
+    if {"run", "wx"} & set(selected): on.add("stop")
+    if list(selected) == ["run"]: on.add("shell")  # "wx" has no running workload
+    return on
+
 # Toolbar "+" per sidebar page: (primary add action, run by a click; other ways to add the same kind,
 # each a submenu item in the attached menu). Only pages with the latter get the indicator.
 MACHINE_ADD = ("New Machine", ["New from Template"])
@@ -222,12 +231,11 @@ def create_menu(targets, page="Machines", mark=""):
     return (f'<div class="create-menu" data-page="{page}"><div class="NSMenu submenu">{sub}</div>'
             f'<div class="NSMenu" data-add-menu>{items}</div></div>')
 
-def toolbar(sel, title, sub, actions, inspector, mark_new="", mark_menu=""):
-    """Leading: sidebar toggle, tracking separator, title. Center: the page's common actions.
+def toolbar(sel, title, sub, selected, inspector, mark_new="", mark_menu=""):
+    """Leading: sidebar toggle, tracking separator, title. Center: machine lifecycle, the same items on every page.
     Trailing: add, search, inspector toggle (past the inspector separator when the inspector is open)."""
-    center = ""
-    if sel in ("Machines", "Running"):
-        center = group("center", *[tool(s, tip, key not in actions) for s, tip, key in LIFECYCLE])
+    enabled = validate(selected)
+    center = group("center", *[tool(s, tip, key not in enabled) for s, tip, key in LIFECYCLE])
     toggle = group("inspector", tool("sidebar.right", "Hide Inspector" if inspector else "Show Inspector"))
     if inspector: toggle = f'<span class="tb-insp">{toggle}</span>'
     return (f'<div class="NSToolbar"><span class="tb-side"><span class="traffic-lights"><i></i><i></i><i></i></span>{group("navigation", tool("sidebar.left", "Hide Sidebar"))}</span>'
@@ -235,14 +243,12 @@ def toolbar(sel, title, sub, actions, inspector, mark_new="", mark_menu=""):
             f'{center}<span class="spacer"></span>{group("add", mark_new, create_button(sel, mark_menu))}'
             f'<span class="NSSearchField" style="width:150px">{sym("magnifyingglass")}Search</span>{toggle}</div>')
 
-def window(content, sel="Machines", title=None, sub="", insp=None, over="", actions=None, badges=None, mark_new="", mark_menu=""):
+def window(content, sel="Machines", title=None, sub="", insp=None, over="", selected=(), badges=None, mark_new="", mark_menu=""):
     title = title or sel
-    if actions is None:
-        actions = ("start", "stop", "shell") if sel in ("Machines", "Running") else ()
     inspector = f'<div class="inspector NSInspector">{insp}</div>' if insp is not None else ""
     tall = ' style="height:860px"' if 'open"></span>Process' in inspector else ""
     shown = " data-insp" if insp is not None else ""
-    return (f'<div class="NSWindow win" data-page="{sel}"{shown}{tall}>{toolbar(sel, title, sub, actions, insp is not None, mark_new, mark_menu)}'
+    return (f'<div class="NSWindow win" data-page="{sel}"{shown}{tall}>{toolbar(sel, title, sub, selected, insp is not None, mark_new, mark_menu)}'
             f'<div class="NSSplitView">{sidebar(sel, badges)}<div class="content">{content}</div>{inspector}</div>{over}</div>')
 
 def section(title, pairs, open=True, extra=""):

@@ -24,7 +24,8 @@
 .NSSheet .help.under,.NSSheet .error-message,.NSBox-content .help.under,.NSBox-content .error-message{display:block}
 .NSTableView .NSTextField{color:var(--ink);height:18px}
 .info-i{display:inline-block;width:11px;height:11px;line-height:11px;border:1px solid currentColor;border-radius:50%;text-align:center;font:italic 9px/11px serif}
-.win .NSToolbar{gap:8px}
+.win .NSToolbar{gap:8px;position:relative}
+.win .NSToolbar [data-group=center]{position:absolute;left:50%;transform:translateX(-50%)}
 .win .NSToolbar .spacer{flex:1}
 .tb-side,.tb-insp{display:flex;flex:none;align-items:center;justify-content:flex-end;align-self:stretch}
 .tb-side{width:152px;gap:10px;padding-right:8px;margin-right:4px;border-right:1px solid var(--line)}

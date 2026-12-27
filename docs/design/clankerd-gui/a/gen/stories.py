@@ -10,17 +10,15 @@ def N(mark, text, *ops): return (mark, text, list(ops))
 def empty(title, text):
     return f'<div class="NSTableView-empty"><h3>{title}</h3><p>{text}</p></div>'
 
-def main(sel=("clankerd",), insp="clankerd", over="", note="", title=None, side="Machines", over_t=None, drop=(), extra=None, actions=None, insp_html=None, mark_new="", mark_menu="", **kw):
+def main(sel=("clankerd",), insp="clankerd", over="", note="", title=None, side="Machines", over_t=None, drop=(), extra=None, insp_html=None, mark_new="", mark_menu="", **kw):
     data = machine_data(over_t, drop, extra)
     count = lambda *s: sum(v[0] in s for v in data.values())
     sub = f"{count('run', 'wx')} running" + "".join(f", {count(x)} {x}" for x in ("starting", "stopping") if count(x)) + note
     badges = {"Machines": str(len(data)), "Running": str(count("run", "wx"))}
     content = machines_table(sel, over_t, drop, extra, running_only=side == "Running")
     if insp_html is None and insp: insp_html = insp_machine(insp, **kw)
-    if actions is None:
-        st = data[sel[0]][0] if sel else None
-        actions = () if not sel else ("stop", "shell") if st == "run" else ("stop",) if st == "wx" else ("start",)
-    return window(content, side, title, sub, insp_html, over, actions, badges, mark_new, mark_menu)
+    selected = [data[n][0] for n in sel if n in data]
+    return window(content, side, title, sub, insp_html, over, selected, badges, mark_new, mark_menu)
 
 def side_by(*frames): return f'<div style="display:flex;flex-direction:column;gap:20px">{"".join(frames)}</div>'
 
@@ -146,7 +144,7 @@ story("S03", "Another sandbox from a template", "Give me a fresh sandbox like th
    N(1, "Debian scratch names scratch-net. No network has that name, so the app will create it from the template’s settings. If one existed, it would be used as is and no line would show.", "network_ls", "network_create", "*templates")),
  S("Variant: its volume does not exist either", main(over=machine_sheet("Storage", dict(D_new, editor=grid(("Type:", pop("Volume")), ("Volume:", '<span class="NSComboBox">scratch-data</span>'), ("Guest path:", tf("/data")))), banner=banner_d, mk={"info": 1})),
    N(1, "Create calls network create and volume create first, then machine create. An existing volume of that name would be used as is.", "volume_ls", "network_create", "volume_create", "machine_create")),
- S("Create, then start", main(sel=("sandbox-2",), insp=None, extra={"sandbox-2": ["starting", "ghcr.io/monai/sandbox:full", "2", "8 GiB", "default", "—"]}, insp_html=insp_machine("sandbox-2", state="starting"), actions=()) ,
+ S("Create, then start", main(sel=("sandbox-2",), insp=None, extra={"sandbox-2": ["starting", "ghcr.io/monai/sandbox:full", "2", "8 GiB", "default", "—"]}, insp_html=insp_machine("sandbox-2", state="starting")) ,
    N(None, "Back in the Agent sandbox sheet: the app creates sandbox-2-home, then the machine. The sheet closes; the new row is selected on Machines and shows Starting… for the blocking start (30 s limit).", "volume_create", "machine_create", "machine_start"),
    N(None, "If a later step fails, what was already created (network, volume, Created machine) stays. The alert names it; nothing is rolled back. If the machine was not created the sheet stays open; if it was, it is selected on Machines.")))
 
@@ -158,7 +156,7 @@ ctx_stop = floating(machine_menu("Stop", rename=alt, marks={"Stop": 1}), 330, 12
 story("S04", "Daily loop: start, shell, stop", "Start clankerd, work in a shell, stop it later.",
  S("Stopped, select and start", main(over_t=stopped, state="stop"),
    N(None, "Select clankerd; ▶ (Start) in the toolbar, Machine ▸ Start (⌘↩) or the context menu.", "machine_start")),
- S("Starting…", main(over_t={"clankerd": {0: "starting", 5: "—"}}, state="starting", actions=()),
+ S("Starting…", main(over_t={"clankerd": {0: "starting", 5: "—"}}, state="starting"),
    N(None, "Start blocks until the guest is ready, at most 30 s, with no progress. The spinner sits in the row; the rest of the window stays usable. Starting… exists only in the app.", "machine_start")),
  S("Running, address follows", main(),
    N(None, "Addresses may arrive after start returns, so the app re-inspects until they do.", "machine_inspect", "machine_ls")),
@@ -168,7 +166,7 @@ story("S04", "Daily loop: start, shell, stop", "Start clankerd, work in a shell,
    N(1, "■ (Stop) in the toolbar or ⌘. uses the 10 s default, then SIGKILL. Holding ⌥ in the menu swaps in the alternate item with a timeout.", "machine_stop")),
  S("Stop with a timeout", main(over=alert("Stop “clankerd”?", "The workload gets SIGTERM, then is killed after the timeout.", [btn("Cancel"), btn("Stop", "default")], extra=grid(("Timeout:", M(1) + tf("60", "s") + ' <span class="NSStepper"></span> seconds')))),
    N(1, "Maps to --time.", "machine_stop")),
- S("Stopping… takes too long", main(over_t={"clankerd": {0: "stopping"}}, state="stopping", actions=("stop",), over=floating(machine_menu("Kill", ("Start", "Open Shell", "Reimage…"), alt, {"Kill": 2}), 330, 120)),
+ S("Stopping… takes too long", main(over_t={"clankerd": {0: "stopping"}}, state="stopping", over=floating(machine_menu("Kill", ("Start", "Stop", "Open Shell", "Reimage…"), alt, {"Kill": 2}), 330, 120)),
    N(2, "Machine ▸ Kill sends SIGKILL now. Both calls take the machine’s lock, so Kill may wait for Stop (not verified on macOS). If Stop already won, Kill returns conflict “not running” and the app ignores it.", "machine_kill", "machine_stop")),
  S("Stopped", main(over_t={"clankerd": {0: "k137", 5: "—"}}, state="k137"),
    N(None, "A killed machine reads Stopped (exited 137). A clean stop shows the workload’s code. Stopping a stopped machine succeeds silently.", "machine_ls")))
@@ -208,7 +206,7 @@ def execsheet(body, status, btns, running=False, mk=True):
     return sheet(f'<h3>Run Command in “dind”</h3>{form}<div style="margin:10px 0 4px">{m(3)}{seg}</div><div class="NSTextView" style="height:200px">{body}</div><p class="help" style="margin-top:8px">{status}</p>{btns}', w=640, top=52)
 dindrun = {"dind": {0: "run"}}
 story("S06", "Run a command in a running machine", "Run docker run --rm hello-world inside dind.",
- S("dind cannot take commands yet", main(sel=("dind",), insp="dind", workload="exited (1)", actions=("stop",)),
+ S("dind cannot take commands yet", main(sel=("dind",), insp="dind", workload="exited (1)"),
    N(None, "In the sample state dind’s workload has exited: exec would fail. Run Command in Machine… and Open Shell are disabled, and the inspector says why. Stop, then Start, for a fresh workload.", "machine_inspect", "machine_stop", "machine_start")),
  S("Exec sheet", main(sel=("dind",), insp="dind", over_t=dindrun, state="run", over=execsheet("", "Runs as a separate session. The machine’s user and working directory apply when left empty.", buttons(btn("Close"), M(4) + btn("Run", "default")))),
    N(1, "Machine ▸ Run Command in Machine… (⌘E). Split into arguments like a shell; no shell is invoked.", "machine_exec"),
@@ -228,19 +226,19 @@ def logsheet(name, text, note):
         + buttons(btn("Done", "default"), left=M(2) + btn("Reload") + " " + btn("Save…")), w=680)
 conerr = {"builder": {}}
 story("S07", "Why did it stop?", "Tell apart an exited workload, a dead machine and a failed start, and act.",
- S("Table tells them apart", main(sel=("dind",), insp="dind", workload=f"{M(2)}exited (1)", actions=("stop",)),
+ S("Table tells them apart", main(sel=("dind",), insp="dind", workload=f"{M(2)}exited (1)"),
    N(None, "Status column: <b>Running — workload exited</b>, <b>Dead</b>, <b>Stopped (exited 0)</b>. ls includes all machines.", "machine_ls"),
    N(2, "Only inspect knows the workload state, so the app inspects each running machine. The VM still runs; exec fails.", "machine_inspect")),
  S("Read the console", main(sel=("dind",), insp="dind", over=logsheet("dind", "[    0.000000] Booting Linux on physical CPU 0x0\n[    0.412] guestd: ready\ndockerd-entrypoint: starting\nfailed to start daemon: Error initializing network controller\n[    3.104] guestd: workload exited with status 1\n",
      "Snapshot of the console: kernel, guestd and workload since creation. No follow. The app reads the whole log like the CLI (MCP returns only the first 64 KiB).")),
    N(1, "Machine ▸ Show Logs (⌘L).", "machine_logs"),
    N(2, "Reload re-reads; Save… writes the bytes to a file.", "machine_logs")),
- S("A dead machine with a saved error", main(sel=("builder",), insp="builder", error=f"{M(1)}virtual network helper unavailable", actions=("start",), extra={}),
+ S("A dead machine with a saved error", main(sel=("builder",), insp="builder", error=f"{M(1)}virtual network helper unavailable", extra={}),
    N(1, "Dead means the VM ended without a request (crash, host reboot; exit −1). builder also carries the text saved by its failed start in state.error.", "machine_inspect")),
  S("Try again: start fails", main(sel=("builder",), insp="builder", error="virtual network helper unavailable", over=alert("“builder” did not start.", f"{M(1)}The virtual network helper is unavailable.", [btn("Show Logs"), btn("Helper Settings…"), M(2) + btn("OK", "default")])),
    N(1, "Kind <b>unavailable</b>. A start that is not ready within 30 s, a vanished folder, a busy volume or an inactive bridge interface fail here too, each with its own text.", "machine_start"),
    N(2, "Next action: fix the cause, then Start. The log is empty if the machine never booted.", "machine_logs")),
- S("Next action for an exited workload", main(sel=("dind",), insp="dind", workload="exited (1)", actions=("stop",), over=floating(machine_menu("Stop", ("Start", "Open Shell", "Run Command in Machine…", "Reimage…"), marks={"Stop": 1}), 300, 140)),
+ S("Next action for an exited workload", main(sel=("dind",), insp="dind", workload="exited (1)", over=floating(machine_menu("Stop", ("Start", "Open Shell", "Run Command in Machine…", "Reimage…"), marks={"Stop": 1}), 300, 140)),
    N(1, "There is no restart operation or policy: Stop, then Start.", "machine_stop", "machine_start")))
 
 # ------------------------------------------------------------------ S08
@@ -285,7 +283,7 @@ story("S09", "Upgrade the image, keep my data", "Move sandbox to a newer debian:
    N(4, "Destructive, so not the default button. Return does nothing destructive.", "machine_reimage")),
  S("Pull, then reimage", main(over=sheet(M(1) + progress("Pulling debian:trixie…", "No progress or cancel. Then the root disk of “sandbox” is replaced."), w=420, top=100), **sb),
    N(1, "Two blocking calls in one sheet. If the pull fails (unavailable), the machine is untouched.", "image_pull", "machine_reimage")),
- S("Start", main(over_t={"sandbox": {0: "starting"}}, state="starting", actions=(), **sb),
+ S("Start", main(over_t={"sandbox": {0: "starting"}}, state="starting", **sb),
    N(None, "Success closes the sheet. The user starts the machine; folders and volumes mount as before.", "machine_start")))
 
 # ------------------------------------------------------------------ S10
@@ -387,7 +385,7 @@ story("S13", "Manage templates", "Create a machine template; edit, rename, dupli
    N(1, "⌘D on Agent sandbox: the copy appears below with its name editable.", "*templates")),
  S("Delete", tpl_window(1, alert("Delete the template “Debian scratch”?", f"{M(1)}Machines created from it are not affected.", [btn("Cancel", "default"), btn("Delete", "destructive")])),
    N(1, "Edit ▸ Delete (⌘⌫), the context menu or the Delete key on the selected row.", "*templates")),
- S("Save as Template from a machine", side_by(tpl_window(None, create_menu(sorted(MACHINES), "Templates", M(1))), main(sel=("dind",), insp="dind", workload="exited (1)", actions=("stop",), over=sheet(save_template_form("dind", "Docker host", "dind-{n}", "dind-data (16 GiB)<br>Network default: Shared, 192.168.64.0/24", mk={"tname": 2}, start=False), w=520, top=90))),
+ S("Save as Template from a machine", side_by(tpl_window(None, create_menu(sorted(MACHINES), "Templates", M(1))), main(sel=("dind",), insp="dind", workload="exited (1)", over=sheet(save_template_form("dind", "Docker host", "dind-{n}", "dind-data (16 GiB)<br>Network default: Shared, 192.168.64.0/24", mk={"tname": 2}, start=False), w=520, top=90))),
    N(1, "On Templates, the ▾ beside + offers New Template from Machine ▸. It is Save as Template for the machine picked: the same sheet opens over Templates, and after Save the new template is selected there. Disabled when there are no machines.", "machine_inspect", "*templates"),
    N(2, "From a machine: Machine ▸ Save as Template… or the context menu, in any state. Volume sizes and network settings are read and saved with the template.", "machine_inspect", "volume_inspect", "network_inspect", "*templates")))
 
@@ -397,12 +395,12 @@ def batch(title, rows):
 three = ("clankerd", "dind", "worker")
 run3 = {"worker": {0: "run", 5: "192.168.65.2"}}
 story("S14", "Act on many at once", "Stop three machines, then remove several; see each result.",
- S("Select three", main(sel=three, insp=None, over_t=run3, actions=("stop",), insp_html=f'<section>{M(1)}<b>3 machines selected</b><br><span class="secondary">Select one to inspect it.</span></section>'),
+ S("Select three", main(sel=three, insp=None, over_t=run3, insp_html=f'<section>{M(1)}<b>3 machines selected</b><br><span class="secondary">Select one to inspect it.</span></section>'),
    N(1, "Shift or Command click. Machine menu items that need one machine (Shell, Edit, Logs, Reimage) are disabled."),
    N(None, "■ (Stop) sends one batch stop.", "machine_stop")),
  S("One fails", main(sel=three, insp=None, drop=("worker",), over_t={"clankerd": {0: "stop", 5: "—"}, "dind": {0: "stop", 5: "—"}}, over=batch("Stopped 2 of 3 machines", [["clankerd", "Stopped", ""], ["dind", "Stopped", ""], ["worker", "Failed", "No machine named worker (removed elsewhere)."]])),
    N(1, "The result sheet appears only when a target fails. Here an agent removed worker meanwhile: <b>not_found</b>. An already stopped machine counts as success.", "machine_stop")),
- S("Remove several", main(sel=("builder", "clankerd", "sandbox"), insp=None, actions=("stop",), over=alert("Remove 3 machines?", f"{M(1)}Their root disks are deleted. Named volumes and host folders are kept. clankerd is running.", [btn("Cancel", "default"), btn("Remove", "destructive")], critical=True, extra=check("Force: stop running machines first"))),
+ S("Remove several", main(sel=("builder", "clankerd", "sandbox"), insp=None, over=alert("Remove 3 machines?", f"{M(1)}Their root disks are deleted. Named volumes and host folders are kept. clankerd is running.", [btn("Cancel", "default"), btn("Remove", "destructive")], critical=True, extra=check("Force: stop running machines first"))),
    N(1, "Machine ▸ Remove (⌘⌫), the context menu or the Delete key on the selection. Force is unchecked by default.", "machine_rm")),
  S("Partial result", main(sel=("clankerd",), insp=None, drop=("builder", "sandbox"), over=batch("Removed 2 of 3 machines", [["builder", "Removed", ""], ["clankerd", "Failed", "It is running. Stop it, or remove with Force."], ["sandbox", "Removed", ""]])),
    N(1, "clankerd returns <b>conflict</b>; the other two are gone. Failed targets stay selected.", "machine_rm")))
@@ -468,7 +466,7 @@ story("S17", "Stay in sync", "The CLI and agents change machines behind the app�
    N(None, "The app polls on the Settings interval and when it becomes active.", "machine_ls")),
  S("An agent stopped clankerd and created a machine", main(over_t=gone, state="stop", note=" · updated just now", extra={"agent-7f3a": ["run", "debian:trixie", "2", "1 GiB", "default", "192.168.64.9"]}),
    N(None, "Rows update in place; the selection is kept. No notification or animation. Events are only visible to the process that made the change, so polling is the only way.", "machine_ls", "machine_inspect")),
- S("Reload, and a slow refresh", window(machines_table(("clankerd",)) + f'<div class="spacer"></div><div class="statusline">{SPIN}{M(1)}Updating… another clankerd process holds a lock. Showing data from 40 s ago.</div>', sub="2 running", insp=insp_machine("clankerd"), actions=("stop", "shell")),
+ S("Reload, and a slow refresh", window(machines_table(("clankerd",)) + f'<div class="spacer"></div><div class="statusline">{SPIN}{M(1)}Updating… another clankerd process holds a lock. Showing data from 40 s ago.</div>', sub="2 running", insp=insp_machine("clankerd"), selected=("run",)),
    N(1, "View ▸ Reload (⌘R). Calls can block while another process works, so the old list stays, marked with its age. A crashed VM can read Running until the engine is reopened; the app reopens it on each refresh (needs verification on macOS).", "machine_ls")),
  S("Acting on stale state", main(over_t=gone, state="stop", over=alert("“clankerd” is already stopped.", f"{M(1)}It was stopped outside the app. The list has been updated.", [btn("OK", "default")])),
    N(1, "An action that lands on changed state shows the plain error (here from kill: conflict) and reloads. Stop on a stopped machine just succeeds.", "machine_kill", "machine_ls")),

@@ -65,9 +65,9 @@ rest = main(mounts=[("Volumes", "clankerd-home → /home/agent<br>clankerd-stora
 ctx = f'<div style="position:relative">{main(over=floating(machine_menu(), 250, 112))}</div>'
 LEGEND = [
     ("sidebar.left", "sidebar.left", "Hide Sidebar / Show Sidebar", "View ▸ Show Sidebar", "Leading"),
-    ("play.fill", "play.fill", "Start", "Machine ▸ Start ⌘↩", "Center: Machines, Running"),
-    ("stop.fill", "stop.fill", "Stop", "Machine ▸ Stop ⌘.", "Center: Machines, Running"),
-    ("terminal", "terminal", "Open Shell", "Machine ▸ Open Shell ⌃⌘T", "Center: Machines, Running"),
+    ("play.fill", "play.fill", "Start", "Machine ▸ Start ⌘↩", "Center, every page"),
+    ("stop.fill", "stop.fill", "Stop", "Machine ▸ Stop ⌘.", "Center, every page"),
+    ("terminal", "terminal", "Open Shell", "Machine ▸ Open Shell ⌃⌘T", "Center, every page"),
     ("plus", "plus", "New Machine, New Template, New Volume, New Network or Pull Image", "File ▸ the same name with …", "Trailing"),
     ("magnifyingglass", "magnifyingglass", "Search", "Edit ▸ Find… ⌘F", "Trailing"),
     ("sidebar.right", "sidebar.right", "Show Inspector / Hide Inspector", "View ▸ Show Inspector ⌥⌘I", "Trailing"),
@@ -77,6 +77,7 @@ legend = table(["Glyph", "SF Symbol", "Tooltip", "Menu command", "Place"], [[sym
 TOOLBAR_NOTES = [
     (None, "Leading (navigational, not customizable): <span class=mono>.toggleSidebar</span>, <span class=mono>NSTrackingSeparatorToolbarItem</span> on the sidebar divider, then the window title and subtitle.", []),
     (None, "Center (customizable, moves to the system overflow menu when narrow, listed in <span class=mono>centeredItemIdentifiers</span>): Start, Stop and Open Shell share one capsule.", []),
+    (None, "Center items never appear or disappear by page, so positions stay stable and the user’s customized toolbar is untouched. <span class=mono>NSToolbarItemValidation</span> (<span class=mono>validateToolbarItem(_:)</span>) enables them from the selection: Start with any stopped, created or dead machine; Stop with any running one; Open Shell with exactly one running machine whose workload runs. Otherwise, and on resource pages, they are disabled. <span class=mono>NSToolbarItem.isHidden</span> (macOS 15+) was rejected: hiding breaks muscle memory and raises the OS floor.", []),
     (None, "Trailing (always visible): + is an <span class=mono>NSMenuToolbarItem</span> in its own capsule, not tinted: adding is important but is not a Done-style primary action. A click performs the page’s add action; where there are other ways to add, the ▾ (showsIndicator) or press-and-hold opens them. Then <span class=mono>NSSearchToolbarItem</span>, then <span class=mono>.toggleInspector</span>, placed after <span class=mono>.inspectorTrackingSeparator</span> while the inspector is open.", []),
     (None, "No Remove or Delete by default. Removing a machine, volume, network or image is rare and destructive. Mail keeps Delete in the toolbar because triage is frequent, in its own group far from Compose; Finder, Music and Reminders leave delete out of the default toolbar. Use Machine ▸ Remove or Edit ▸ Delete (⌘⌫), the context menu, or the Delete key on a selected row; each asks with an NSAlert.", []),
     (None, "allowsUserCustomization: View ▸ Customize Toolbar… offers Remove (S15). The delegate’s <span class=mono>toolbar(_:itemIdentifier:canBeInsertedAt:)</span> accepts it only in the center area, so it can never sit next to +.", []),
@@ -85,7 +86,7 @@ stories_list = "<ul style='line-height:2'>" + "".join(f'<li><a href="{s.lower()}
 body = ('<header class="wf-header"><h1>Version A — Library</h1><p>clankerd as a library app, like Finder or Music: the sidebar picks a collection, a sortable multi-select table shows all of it, '
         'and a trailing inspector (⌥⌘I) explains the selection. Creating and editing happen in one sheet with four tabs (General, Storage, Network, Advanced), reused for run and templates. A template is a saved set of machine settings. '
         'Long output opens in a sheet; shells open in Terminal.app. No menu bar extra.</p></header>'
-        + sec("window", "Main window at rest", rest, [(None, "Sidebar: Machines, the Running smart item and Templates, then Resources. The table is the library; select to inspect.", ["machine_ls", "machine_inspect"]), (None, "Toolbar: symbols only, each in a glass capsule; the tooltip has the words (legend below). Leading: sidebar toggle and title. Center: Start, Stop and Open Shell on Machines and Running, nothing elsewhere. Trailing: +, search, inspector toggle. Nothing in the default toolbar deletes.", [])])
+        + sec("window", "Main window at rest", rest, [(None, "Sidebar: Machines, the Running smart item and Templates, then Resources. The table is the library; select to inspect.", ["machine_ls", "machine_inspect"]), (None, "Toolbar: symbols only, each in a glass capsule; the tooltip has the words (legend below). Leading: sidebar toggle and title. Center: Start, Stop and Open Shell on every page, enabled by the selection. Trailing: +, search, inspector toggle. Nothing in the default toolbar deletes.", [])])
         + sec("toolbar", "Toolbar legend and placement", legend, TOOLBAR_NOTES)
         + sec("menu", "Main menu", menus, [(None, "Items and key equivalents follow the shared catalogue. Items that do not apply to the selection are disabled.", []), (None, "File holds the New commands. They work from any page: the sheet opens over it, and after Create the app switches to the new item’s page and selects it (S11). Edit holds Find (the search field), rename, duplicate and delete for volumes, networks, images and templates. Inspect is View ▸ Show Inspector.", [])])
         + sec("context", "Context menu (machine row)", ctx, [(None, "Same items, order and enablement as the Machine menu. Resource and template rows offer the Edit-menu commands, including Delete; template rows add Create from Template….", [])])
