@@ -80,6 +80,7 @@ pub use mount::{BindSemantics, Mount, parse_size};
 pub use rootdisk::{BaseDiskPopulator, InternalLocalGuestdPopulator};
 pub use signal::parse_signal;
 pub use state::{MachineState, MachineStatus, WaitResult};
+pub use store::STORE_VERSION;
 pub use tunnel::GuestBinding;
 pub use vmm::{InternalFakeVmm, Vmm};
 pub use vmspawn_populator::VmspawnPopulator;
