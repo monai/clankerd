@@ -128,6 +128,43 @@ pub struct SubnetSpec {
     pub chosen: bool,
 }
 
+/// The helper IPC protocol version spoken by this build.
+/// The first message on a connection is a [`Handshake`] carrying it.
+pub const PROTOCOL_VERSION: u64 = 1;
+
+/// First message on a helper connection, carrying the protocol version.
+/// The helper checks it before decoding any other message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Handshake {
+    pub protocol_version: u64,
+}
+impl Handshake {
+    pub fn current() -> Self {
+        Self {
+            protocol_version: PROTOCOL_VERSION,
+        }
+    }
+    /// Helper side: check a client's handshake against this build's version.
+    pub fn check(self) -> Result<(), String> {
+        if self.protocol_version == PROTOCOL_VERSION {
+            Ok(())
+        } else {
+            Err(protocol_version_mismatch(
+                self.protocol_version,
+                PROTOCOL_VERSION,
+            ))
+        }
+    }
+}
+
+pub fn protocol_version_mismatch(client_version: u64, helper_version: u64) -> String {
+    format!(
+        "network helper protocol version mismatch: client {client_version}, helper {helper_version}; run `sudo {} helper install`",
+        channel::CLI_PROGRAM
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
@@ -207,7 +244,49 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
-    use super::{NetworkAttachmentMode, Subnet};
+    use super::{Handshake, NetworkAttachmentMode, PROTOCOL_VERSION, Subnet};
+    use crate::channel::CLI_PROGRAM;
+
+    #[test]
+    fn handshake_encodes_protocol_version_and_matching_versions_pass() {
+        let handshake = Handshake::current();
+        let encoded = serde_json::to_value(handshake).unwrap();
+        assert_eq!(
+            encoded,
+            serde_json::json!({"protocol_version": PROTOCOL_VERSION})
+        );
+        assert_eq!(
+            serde_json::from_value::<Handshake>(encoded).unwrap(),
+            handshake
+        );
+        assert_eq!(handshake.check(), Ok(()));
+    }
+
+    #[test]
+    fn handshake_mismatch_names_both_versions_and_the_install_remedy() {
+        let client_version = PROTOCOL_VERSION + 1;
+        let encoded = serde_json::to_value(Handshake {
+            protocol_version: client_version,
+        })
+        .unwrap();
+        let handshake: Handshake = serde_json::from_value(encoded).unwrap();
+        let error = handshake.check().unwrap_err();
+        assert!(error.contains(&client_version.to_string()), "{error}");
+        assert!(error.contains(&PROTOCOL_VERSION.to_string()), "{error}");
+        assert!(
+            error.contains(&format!("sudo {CLI_PROGRAM} helper install")),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn handshake_rejects_unknown_fields() {
+        let encoded = serde_json::json!({
+            "protocol_version": PROTOCOL_VERSION,
+            "unexpected": true,
+        });
+        assert!(serde_json::from_value::<Handshake>(encoded).is_err());
+    }
 
     #[test]
     fn subnet_validate_and_parse_cover_good_bad_unaligned_public_and_wrong_length() {

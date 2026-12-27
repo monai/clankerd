@@ -1,12 +1,15 @@
 use crate::{
-    Reply, Request, Response, Server, codec, ffi,
+    Handshake, PROTOCOL_VERSION, Reply, Request, Response, Server, codec, ffi,
+    protocol_version_mismatch,
     xpc::{Object, Ref},
 };
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
+    collections::HashSet,
     ffi::CStr,
     io,
     os::fd::{AsFd, BorrowedFd},
+    sync::Mutex,
 };
 
 const BODY_KEY: &CStr = c"body";
@@ -17,6 +20,15 @@ unsafe impl Send for Connection {}
 impl Connection {
     pub fn connect() -> io::Result<Self> {
         let connection = unsafe { Object::from_owned(ffi::clankerd_xpc_connect()) }?;
+        let helper: Result<Handshake, String> =
+            exchange(connection.as_raw(), &Handshake::current())?;
+        let helper = helper.map_err(io::Error::other)?;
+        if helper.protocol_version != PROTOCOL_VERSION {
+            return Err(io::Error::other(protocol_version_mismatch(
+                PROTOCOL_VERSION,
+                helper.protocol_version,
+            )));
+        }
         Ok(Self(connection))
     }
     pub fn request(&self, request: &Request) -> io::Result<Reply> {
@@ -39,6 +51,21 @@ impl Drop for Connection {
     fn drop(&mut self) {
         unsafe { ffi::xpc_connection_cancel(self.0.as_raw()) }
     }
+}
+
+fn exchange<T: Serialize + ?Sized, U: DeserializeOwned>(
+    connection: ffi::Raw,
+    body: &T,
+) -> io::Result<U> {
+    let message = Object::dictionary()?;
+    unsafe { write_message(message.borrow(), body, None) }?;
+    let reply = unsafe {
+        Object::from_owned(ffi::xpc_connection_send_message_with_reply_sync(
+            connection,
+            message.as_raw(),
+        ))
+    }?;
+    read_message(reply.borrow())
 }
 
 /// The dictionary must have no outstanding borrowed descendants while it is filled.
@@ -76,6 +103,18 @@ pub fn serve(server: Server) -> ! {
         )
     }
 }
+static HANDSHAKED: std::sync::LazyLock<Mutex<HashSet<u64>>> =
+    std::sync::LazyLock::new(|| Mutex::new(HashSet::new()));
+fn is_handshaked(connection: u64) -> bool {
+    HANDSHAKED.lock().unwrap().contains(&connection)
+}
+fn mark_handshaked(connection: u64) {
+    HANDSHAKED.lock().unwrap().insert(connection);
+}
+fn forget_handshaked(connection: u64) {
+    HANDSHAKED.lock().unwrap().remove(&connection);
+}
+
 extern "C" fn request(
     message: ffi::Raw,
     reply: ffi::Raw,
@@ -85,6 +124,9 @@ extern "C" fn request(
     let server = unsafe { &*context.cast::<Server>() };
     let message = unsafe { Ref::from_raw(message) }.expect("libXPC supplied a null request");
     let reply = unsafe { Ref::from_raw(reply) }.expect("libXPC supplied a null reply");
+    if !is_handshaked(connection) {
+        return handshake(message, reply, connection);
+    }
     let outcome = read_message::<Request>(message)
         .map_err(|error| format!("invalid network IPC request: {error}"))
         .and_then(|request| (server.request)(request, connection));
@@ -100,7 +142,30 @@ extern "C" fn request(
         }
     }
 }
+fn handshake(message: Ref<'_>, reply: Ref<'_>, connection: u64) -> bool {
+    let outcome = read_message::<Handshake>(message)
+        .map_err(|error| format!("invalid network IPC handshake: {error}"))
+        .and_then(|handshake| match handshake.check() {
+            Ok(()) => Ok(Handshake::current()),
+            Err(error) => {
+                eprintln!("clankerd-network: {error}");
+                Err(error)
+            }
+        });
+    if outcome.is_ok() {
+        mark_handshaked(connection);
+    }
+    match unsafe { write_message(reply, &outcome, None) } {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!("cannot encode network handshake reply: {error}");
+            false
+        }
+    }
+}
+
 extern "C" fn disconnected(connection: u64, context: ffi::Raw) {
+    forget_handshaked(connection);
     let server = unsafe { &*context.cast::<Server>() };
     (server.disconnected)(connection);
 }
@@ -115,21 +180,72 @@ mod tests {
             disconnected: |_| {},
         }
     }
-    fn dispatch(message: &Object, server: &Server) -> Object {
+    fn dispatch(message: &Object, server: &Server, connection: u64) -> Object {
         let reply = Object::dictionary().unwrap();
         assert!(request(
             message.as_raw(),
             reply.as_raw(),
-            7,
+            connection,
             (server as *const Server).cast_mut().cast()
         ));
         reply
+    }
+    fn dispatch_handshake(handshake: &Handshake, server: &Server, connection: u64) -> Object {
+        let message = Object::dictionary().unwrap();
+        unsafe { write_message(message.borrow(), handshake, None) }.unwrap();
+        dispatch(&message, server, connection)
+    }
+
+    #[test]
+    fn matching_handshake_precedes_requests() {
+        let server = service(|_, connection| {
+            assert_eq!(connection, 13);
+            Ok(Reply {
+                response: Response::default(),
+                packet: None,
+            })
+        });
+        let reply = dispatch_handshake(&Handshake::current(), &server, 13);
+        let result: Result<Handshake, String> = read_message(reply.borrow()).unwrap();
+        assert_eq!(result.unwrap(), Handshake::current());
+        let message = Object::dictionary().unwrap();
+        unsafe { write_message(message.borrow(), &Request::List {}, None) }.unwrap();
+        let reply = dispatch(&message, &server, 13);
+        let result: Result<Response, String> = read_message(reply.borrow()).unwrap();
+        assert_eq!(result.unwrap(), Response::default());
+    }
+
+    #[test]
+    fn mismatched_handshake_fails_before_any_request_is_decoded() {
+        let server = service(|_, _| panic!("mismatched handshake reached domain handler"));
+        let reply = dispatch_handshake(
+            &Handshake {
+                protocol_version: PROTOCOL_VERSION + 1,
+            },
+            &server,
+            14,
+        );
+        let result: Result<Handshake, String> = read_message(reply.borrow()).unwrap();
+        let error = result.unwrap_err();
+        assert!(
+            error.contains(&(PROTOCOL_VERSION + 1).to_string()),
+            "{error}"
+        );
+        assert!(error.contains(&PROTOCOL_VERSION.to_string()), "{error}");
+        assert!(
+            error.contains(&format!(
+                "sudo {} helper install",
+                crate::channel::CLI_PROGRAM
+            )),
+            "{error}"
+        );
     }
 
     #[test]
     fn malformed_requests_receive_a_complete_typed_error_reply() {
         let server = service(|_, _| panic!("malformed request reached domain handler"));
-        let reply = dispatch(&Object::dictionary().unwrap(), &server);
+        dispatch_handshake(&Handshake::current(), &server, 11);
+        let reply = dispatch(&Object::dictionary().unwrap(), &server, 11);
         let result: Result<Response, String> = read_message(reply.borrow()).unwrap();
         assert!(
             result
@@ -140,13 +256,14 @@ mod tests {
 
     #[test]
     fn domain_errors_are_returned_to_the_client() {
+        dispatch_handshake(&Handshake::current(), &service(|_, _| unreachable!()), 12);
         let message = Object::dictionary().unwrap();
         unsafe { write_message(message.borrow(), &Request::List {}, None) }.unwrap();
         let server = service(|_, connection| {
-            assert_eq!(connection, 7);
+            assert_eq!(connection, 12);
             Err("network is already attached".into())
         });
-        let reply = dispatch(&message, &server);
+        let reply = dispatch(&message, &server, 12);
         let result: Result<Response, String> = read_message(reply.borrow()).unwrap();
         assert_eq!(result.unwrap_err(), "network is already attached");
     }
