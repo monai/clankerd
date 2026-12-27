@@ -33,7 +33,7 @@ fn main() {
             "-fblocks",
             "-O2",
             "-mmacosx-version-min=15.0",
-            &format!(r#"-DCLANKERD_NETWORK_SERVICE=\"{service}\"#),
+            &format!("-DCLANKERD_NETWORK_SERVICE=\"{service}\""),
             "-c",
             "src/xpc.c",
             "-o"
