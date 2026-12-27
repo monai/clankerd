@@ -1,5 +1,5 @@
 use crate::{
-    Handshake, PROTOCOL_VERSION, Reply, Request, Response, Server, channel, codec, ffi,
+    Handshake, PROTOCOL_VERSION, Reply, Request, Response, Server, caller, channel, codec, ffi,
     protocol_version_mismatch,
     xpc::{Object, Ref},
 };
@@ -86,7 +86,7 @@ fn read_message<T: DeserializeOwned>(message: Ref<'_>) -> io::Result<T> {
         return Err(io::Error::new(
             io::ErrorKind::ConnectionAborted,
             format!(
-                "network daemon unavailable; run `sudo {} helper install` first; restart VMs after daemon failure",
+                "network daemon did not answer (unavailable); run `sudo {} helper install` first; restart VMs after daemon failure",
                 channel::CLI_PROGRAM
             ),
         ));
@@ -103,8 +103,60 @@ pub fn serve(server: Server) -> ! {
             (&server as *const Server).cast_mut().cast(),
             request,
             disconnected,
+            peer,
         )
     }
+}
+
+static HELPER_TEAM_ID: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
+    let raw = unsafe { ffi::clankerd_own_team_id() };
+    if raw.is_null() {
+        None
+    } else {
+        unsafe { std::ffi::CString::from_raw(raw) }
+            .to_str()
+            .ok()
+            .map(str::to_owned)
+    }
+});
+static WEAK_CHECK_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// Called by the C listener before a new XPC connection is resumed, so a
+// rejected peer gets no reply: the connection is cancelled instead.
+extern "C" fn peer(
+    pid: i64,
+    identifier: *const std::ffi::c_char,
+    team_id: *const std::ffi::c_char,
+    _context: ffi::Raw,
+) -> bool {
+    let identifier = if identifier.is_null() {
+        ""
+    } else {
+        unsafe { std::ffi::CStr::from_ptr(identifier) }
+            .to_str()
+            .unwrap_or("")
+    };
+    let peer_team_id = if team_id.is_null() {
+        None
+    } else {
+        unsafe { std::ffi::CStr::from_ptr(team_id) }.to_str().ok()
+    };
+    let helper_team_id = HELPER_TEAM_ID.as_deref();
+    let allowed = caller::allowed_identifiers();
+    let allowed_refs: Vec<&str> = allowed.iter().map(String::as_str).collect();
+    let accepted = caller::peer_accepted(helper_team_id, &allowed_refs, peer_team_id, identifier);
+    if accepted {
+        if helper_team_id.is_none()
+            && !WEAK_CHECK_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            eprintln!(
+                "clankerd-network: weak caller check: helper has no Team ID, so only the signing identifier is checked"
+            );
+        }
+    } else {
+        eprintln!("clankerd-network: rejected peer pid {pid} identifier {identifier}");
+    }
+    accepted
 }
 static HANDSHAKED: std::sync::LazyLock<Mutex<HashSet<u64>>> =
     std::sync::LazyLock::new(|| Mutex::new(HashSet::new()));

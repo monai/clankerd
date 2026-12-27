@@ -248,6 +248,57 @@ def check_helper(prefix, info, base_env, fake_env, fail):
                 fail("helper-in-use", f"install refused naming {name}", f"exit {refused.returncode}: {refused.stdout} {refused.stderr}")
     finally:
         run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
+    # Foreign identifier: a copied prefix re-signed as com.example.evil
+    # must be rejected by the helper (no Hypervisor.framework), and the
+    # helper log must name that identifier and a pid.
+    foreign_prefix = prefix.parent / "pfx-foreign"
+    shutil.rmtree(foreign_prefix, ignore_errors=True)
+    try:
+        shutil.copytree(prefix, foreign_prefix, symlinks=True)
+        foreign_cli = str(foreign_prefix / f"bin/{info['cli']}")
+        signed = run(["codesign", "-f", "-s", "-", "-i", "com.example.evil",
+                      "--options", "runtime", foreign_cli], timeout=120)
+        if signed.returncode != 0:
+            fail("helper-foreign-sign", "codesign com.example.evil exits 0",
+                 f"exit {signed.returncode}: {signed.stdout} {signed.stderr}")
+        else:
+            real_env = {k: v for k, v in base_env.items()
+                        if k != "CLANKERD_INTERNAL_HYPERVISOR"}
+            # A cold isolated state fails at population, before any helper
+            # contact, so create under the fake hypervisor first, then
+            # start: a real start reaches the helper via prepare_device.
+            name = "ck-helper-foreign"
+            run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
+            try:
+                created = run([cli, "machine", "create", "--name", name,
+                               "alpine:3.20", "true"], env=fake_env, timeout=600)
+                if created.returncode != 0:
+                    fail("helper-foreign-create", "fake create exits 0",
+                         f"exit {created.returncode}: {created.stdout} {created.stderr}")
+                warm = run([cli, "machine", "start", name], env=real_env, timeout=300)
+                if warm.returncode == 0 or "Hypervisor.framework" not in warm.stdout + warm.stderr:
+                    fail("helper-foreign-warmup", "good prefix reaches Hypervisor.framework",
+                         f"exit {warm.returncode}: {(warm.stdout + warm.stderr)[-400:]}")
+                sudo_run("truncate", "-s", "0", "/var/log/clankerd-network-dev.log")
+                foreign = run([foreign_cli, "machine", "start", name],
+                              env=real_env, timeout=30)
+                output = foreign.stdout + foreign.stderr
+                if foreign.returncode == 0 or "Hypervisor.framework" in output:
+                    fail("helper-foreign-rejected",
+                         "foreign identifier fails without Hypervisor.framework",
+                         f"exit {foreign.returncode}: {output[-400:]}")
+                elif not any(word in output for word in ("refused", "did not answer", "unavailable")):
+                    fail("helper-foreign-rejected",
+                         "foreign identifier fails saying the helper refused or did not answer",
+                         f"exit {foreign.returncode}: {output[-400:]}")
+            except subprocess.TimeoutExpired:
+                fail("helper-foreign-rejected", "foreign identifier fails within 30 s", "timed out")
+            log = Path("/var/log/clankerd-network-dev.log")
+            log_text = log.read_text(errors="replace") if log.is_file() else ""
+            if not re.search(r"pid \d+.*com\.example\.evil|com\.example\.evil.*pid \d+", log_text):
+                fail("helper-foreign-log", "helper log has pid and com.example.evil", log_text[-400:])
+    finally:
+        shutil.rmtree(foreign_prefix, ignore_errors=True)
     removed = sudo_env([cli, "helper", "uninstall"], base_env)
     if removed.returncode != 0:
         fail("helper-uninstall", "root uninstall exits 0", f"exit {removed.returncode}: {removed.stdout} {removed.stderr}")
@@ -451,6 +502,10 @@ def main(argv=None) -> int:
                      "missing from README")
             if "Signing: ad hoc." not in readme:
                 fail("readme-ad-hoc", "a line stating the signing is ad hoc",
+                     "missing from README")
+            if "accepts any program signed with a clankerd identifier" not in readme:
+                fail("readme-ad-hoc-identifier",
+                     "ad hoc line saying the helper accepts any program signed with a clankerd identifier",
                      "missing from README")
             if f"libkrun {input_version(source, 'libkrun')}" not in readme:
                 fail("readme-libkrun-version", "libkrun version in README", "missing")

@@ -1,3 +1,4 @@
+pub mod caller;
 pub mod channel;
 
 #[cfg(not(target_os = "macos"))]

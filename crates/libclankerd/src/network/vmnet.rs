@@ -113,9 +113,13 @@ impl NetworkAttachmentManager {
             .network
             .as_ref()
             .expect("attached machine has a network");
+        // Contact the helper for every networked boot, not only bridged
+        // ones: the helper checks this process's code signature before
+        // handling any message, so a rejected caller fails here instead
+        // of only in the vmspawn process it starts next.
+        let response = self.request(&Request::List {})?;
         if let Some(interface) = &network.bridge_interface {
-            let supported = self.request(&Request::List {})?.interfaces;
-            super::bridge::validate_interface(interface, &supported)?;
+            super::bridge::validate_interface(interface, &response.interfaces)?;
         }
         Ok(NetworkDeviceSpec {
             network_id: network.id.clone(),
