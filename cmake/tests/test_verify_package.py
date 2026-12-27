@@ -79,6 +79,60 @@ class ExpectedList(unittest.TestCase):
         self.assertEqual(set(stable) & set(dev), set())
 
 
+class BundleNaming(unittest.TestCase):
+    def test_bundle_names_follow_channel(self):
+        self.assertEqual(vp.app_bundle_name("stable"), "Roger Roger.app")
+        self.assertEqual(vp.app_bundle_name("dev"), "Roger Roger Dev.app")
+
+    def test_bundle_listing_excludes_guest_environment_and_is_sorted(self):
+        with tempfile.TemporaryDirectory() as d:
+            app = Path(d) / "Roger Roger.app"
+            for relative in (
+                "Contents/Resources/guest-management-environment/bin/ash",
+                "Contents/Resources/launchd/io.clankerd.network.plist",
+                "Contents/Frameworks/libkrun.1.dylib",
+                "Contents/Helpers/vmctl",
+            ):
+                path = app / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x")
+            self.assertEqual(
+                vp.bundle_file_listing(app),
+                [
+                    "Contents/Frameworks/libkrun.1.dylib",
+                    "Contents/Helpers/vmctl",
+                    "Contents/Resources/launchd/io.clankerd.network.plist",
+                ],
+            )
+
+    def test_checked_in_bundle_list_matches_channel_names(self):
+        template = (ROOT / "cmake" / "expected-bundle.txt").read_text()
+        self.assertEqual(
+            sorted(vp.substitute_expected(template, "stable").splitlines()),
+            [
+                "Contents/Frameworks/libkrun.1.dylib",
+                "Contents/Frameworks/libkrunfw.5.dylib",
+                "Contents/Helpers/clankerd-mcp",
+                "Contents/Helpers/clankerd-network",
+                "Contents/Helpers/clankerd-vmspawn",
+                "Contents/Helpers/vmctl",
+                "Contents/Resources/launchd/io.clankerd.network.plist",
+            ],
+        )
+        self.assertEqual(
+            sorted(vp.substitute_expected(template, "dev").splitlines()),
+            [
+                "Contents/Frameworks/libkrun.1.dylib",
+                "Contents/Frameworks/libkrunfw.5.dylib",
+                "Contents/Helpers/clankerd-mcp-dev",
+                "Contents/Helpers/clankerd-network",
+                "Contents/Helpers/clankerd-vmspawn",
+                "Contents/Helpers/vmctl-dev",
+                "Contents/Resources/launchd/io.clankerd.network.dev.plist",
+            ],
+        )
+
+
 class MachOHelpers(unittest.TestCase):
     def test_dylib_identifier_strips_version(self):
         self.assertEqual(vp.macho_identifier("libkrun.1.dylib"), "libkrun")

@@ -37,11 +37,11 @@ add_custom_command(OUTPUT "${CLANKERD_KRUN_STAMP}"
     COMMAND "${CMAKE_COMMAND}" -E rm -rf "${CLANKERD_KRUN_SOURCE}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CLANKERD_BUNDLED_SOURCE_DIR}"
     COMMAND "${CLANKERD_TAR}" -xzf "${libkrun_ARCHIVE}" -C "${CLANKERD_BUNDLED_SOURCE_DIR}"
-    COMMAND "${CMAKE_COMMAND}" -E env "LIBCLANG_PATH=${CLANKERD_LIBCLANG_DIR}" "RUSTFLAGS=-Lnative=${CLANKERD_LIBCLANG_DIR} -C link-arg=-Wl,-rpath,${CLANKERD_LIBCLANG_DIR}" "${CLANKERD_MAKE}" -C "${CLANKERD_KRUN_SOURCE}" BLK=1 NET=1 TIMESYNC=1
+    COMMAND "${CMAKE_COMMAND}" -E env "LIBCLANG_PATH=${CLANKERD_LIBCLANG_DIR}" "RUSTFLAGS=-Lnative=${CLANKERD_LIBCLANG_DIR} -C link-arg=-Wl,-rpath,${CLANKERD_LIBCLANG_DIR} -C link-arg=-Wl,-headerpad_max_install_names" "${CLANKERD_MAKE}" -C "${CLANKERD_KRUN_SOURCE}" BLK=1 NET=1 TIMESYNC=1
     COMMAND "${CLANKERD_MAKE}" -C "${CLANKERD_KRUN_SOURCE}" "PREFIX=${CLANKERD_BUNDLED_PREFIX}" install
     COMMAND "${CLANKERD_INSTALL_NAME_TOOL}" -id "@rpath/libkrun.1.dylib" -add_rpath "@executable_path/lib" "${CLANKERD_BUNDLED_LIB_DIR}/libkrun.1.dylib"
     COMMAND "${CMAKE_COMMAND}" -E touch "${CLANKERD_KRUN_STAMP}"
-    DEPENDS "${libkrun_ARCHIVE}" "${CLANKERD_INPUTS}"
+    DEPENDS "${libkrun_ARCHIVE}" "${CLANKERD_INPUTS}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BundledLibraries.cmake"
     VERBATIM)
 add_custom_target(bundled-libkrun DEPENDS "${CLANKERD_KRUN_STAMP}")
 add_custom_target(bundled-libraries DEPENDS bundled-libkrun bundled-libkrunfw)

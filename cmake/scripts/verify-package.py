@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Check both channels' headless release archives, quietly on success.
+"""Check both channels' headless release archives and bundle payloads, quietly on success.
 
 Usage: verify-package.py --source-dir DIR --channel stable|dev
-    --release-dir DIR --other-channel stable|dev --other-release-dir DIR
+    --release-dir DIR --bundle-dir DIR
+    --other-channel stable|dev --other-release-dir DIR --other-bundle-dir DIR
 
-Builds the other channel's release, extracts both archives into one
-prefix, and checks the ticket-07 acceptance list: asset names, checksums,
-the checked-in expected listing, disjoint channels, fake and real
-hypervisor lookup (including through a /usr/local/bin symlink),
-signatures, entitlements, rpaths, README, a bad signing identity, and
-`notarize` without credentials. On failure it prints
+Builds the other channel's release and bundle payload, extracts both
+archives into one prefix, and checks the ticket-07 acceptance list:
+asset names, checksums, the checked-in expected listing, disjoint
+channels, fake and real hypervisor lookup (including through a
+/usr/local/bin symlink), signatures, entitlements, rpaths, README, a
+bad signing identity, and `notarize` without credentials. It then
+checks the ticket-08 bundle payloads the same way: the checked-in
+expected listing, guest environment and plist, bundle rpaths and
+signatures, fake and real hypervisor lookup (including through a
+/usr/local/bin symlink), and stable archive/bundle sharing one state.
+On failure it prints
 `FAIL <check>: expected …, got …` for each failed check and exits 1.
 Only what it created (a temp prefix and the /usr/local/bin links) is
 removed.
@@ -17,6 +23,7 @@ removed.
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -33,6 +40,7 @@ CHANNELS = {
         "mcp": "clankerd-mcp",
         "signing_prefix": "io.clankerd.",
         "helper_label": "io.clankerd.network",
+        "bundle": "Roger Roger.app",
     },
     "dev": {
         "directory": "clankerd-dev",
@@ -40,8 +48,25 @@ CHANNELS = {
         "mcp": "clankerd-mcp-dev",
         "signing_prefix": "io.clankerd.dev.",
         "helper_label": "io.clankerd.network.dev",
+        "bundle": "Roger Roger Dev.app",
     },
 }
+
+
+def app_bundle_name(channel: str) -> str:
+    return CHANNELS[channel]["bundle"]
+
+
+def bundle_file_listing(app: Path) -> list[str]:
+    # Same shape as the ticket's `find ... -type f -not -path
+    # '*/guest-management-environment/*' | sort`, relative to the bundle.
+    contents = app / "Contents"
+    listing = []
+    for path in sorted(contents.rglob("*")):
+        if not path.is_file() or "guest-management-environment" in path.parts:
+            continue
+        listing.append(path.relative_to(app).as_posix())
+    return sorted(listing)
 
 NOTARIZE_VARS = (
     "CLANKERD_NOTARIZE_APPLE_ID",
@@ -235,13 +260,81 @@ def check_helper(prefix, info, base_env, fake_env, fail):
         fail("helper-uninstalled-status", "status installed false after uninstall", repr(status))
 
 
+def sudo_run(*args):
+    password = os.environ.get("CLANKERD_INTERNAL_VM_PASSWORD")
+    if password:
+        return subprocess.run(
+            ["sudo", "-S", *args], input=password + "\n",
+            capture_output=True, text=True, timeout=60,
+        )
+    return run(["sudo", "-n", *args], timeout=60)
+
+
+def make_local_link(link: Path, target: Path, fail) -> bool:
+    try:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(target)
+    except (PermissionError, FileNotFoundError):
+        sudo_run("mkdir", "-p", str(link.parent))
+        created = sudo_run("ln", "-sfn", str(target), str(link))
+        if created.returncode != 0:
+            fail("symlink", f"/usr/local/bin/{link.name} created",
+                 created.stderr or created.stdout)
+            return False
+    return True
+
+
+def remove_local_link(link: Path, target: Path):
+    try:
+        if link.is_symlink() and os.readlink(link) == str(target):
+            link.unlink()
+    except PermissionError:
+        sudo_run("rm", "-f", str(link))
+
+
+def check_macho(path: Path, info, want_rpath, fail):
+    if not path.is_file():
+        fail("macho-present", f"{path} present", "missing")
+        return
+    header = path.read_bytes()[:4]
+    if header not in (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe",
+                      b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"):
+        fail("macho-present", f"{path} is Mach-O", f"header {header!r}")
+        return
+    verified = run(["codesign", "--verify", "--strict", str(path)])
+    if verified.returncode != 0:
+        fail("codesign-verify", f"{path} verifies strictly", verified.stderr.strip())
+    detail = run(["codesign", "-dv", str(path)])
+    expected_id = f"{info['signing_prefix']}{macho_identifier(path.name)}"
+    if "flags=0x10002(adhoc,runtime)" not in detail.stderr:
+        fail("codesign-flags", f"{path} flags=0x10002(adhoc,runtime)",
+             detail.stderr.strip())
+    if f"Identifier={expected_id}" not in detail.stderr:
+        fail("codesign-identifier", f"{path} Identifier={expected_id}",
+             detail.stderr.strip())
+    entitlements = run(["codesign", "-d", "--entitlements", "-", str(path)])
+    has_hypervisor = "com.apple.security.hypervisor" in (entitlements.stdout + entitlements.stderr)
+    if ("clankerd-vmspawn" in path.name) != has_hypervisor:
+        fail("entitlements", "hypervisor only on clankerd-vmspawn",
+             f"{path}: hypervisor={has_hypervisor}")
+    load_commands = run(["otool", "-l", str(path)]).stdout
+    if want_rpath is not None and want_rpath not in load_commands:
+        fail("rpath", f"{path} has LC_RPATH {want_rpath}", "rpath missing")
+    linked = run(["otool", "-L", str(path)]).stdout + load_commands
+    if "/opt/homebrew" in linked:
+        fail("no-homebrew", f"{path} without Homebrew paths", "found /opt/homebrew")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", type=Path, required=True)
     parser.add_argument("--channel", choices=CHANNELS, required=True)
     parser.add_argument("--release-dir", type=Path, required=True)
+    parser.add_argument("--bundle-dir", type=Path, required=True)
     parser.add_argument("--other-channel", choices=CHANNELS, required=True)
     parser.add_argument("--other-release-dir", type=Path, required=True)
+    parser.add_argument("--other-bundle-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     source = args.source_dir
     failures: list[str] = []
@@ -253,17 +346,23 @@ def main(argv=None) -> int:
         args.channel: args.release_dir,
         args.other_channel: args.other_release_dir,
     }
-    # Build the other channel first; this channel's `release` is a
-    # dependency of the verify-package target itself.
-    built = run(
-        ["cmake", "--build", "--preset", args.other_channel, "--target", "release"],
-        cwd=source, timeout=1800,
-    )
-    if built.returncode != 0:
-        fail("build-other-release", f"exit 0 for preset {args.other_channel}",
-             f"exit {built.returncode}: {built.stdout[-500:]} {built.stderr[-500:]}")
+    bundles = {
+        args.channel: args.bundle_dir,
+        args.other_channel: args.other_bundle_dir,
+    }
+    # Build the other channel first; this channel's `release` and
+    # `bundle-payload` are dependencies of the verify-package target itself.
+    for target in ("release", "bundle-payload"):
+        built = run(
+            ["cmake", "--build", "--preset", args.other_channel, "--target", target],
+            cwd=source, timeout=1800,
+        )
+        if built.returncode != 0:
+            fail(f"build-other-{target}", f"exit 0 for preset {args.other_channel}",
+                 f"exit {built.returncode}: {built.stdout[-500:]} {built.stderr[-500:]}")
 
     template = (source / "cmake" / "expected-release.txt").read_text()
+    bundle_template = (source / "cmake" / "expected-bundle.txt").read_text()
     bases = {channel: asset_base(channel, source) for channel in channels}
     listings = {}
     for channel, release_dir in channels.items():
@@ -333,57 +432,18 @@ def main(argv=None) -> int:
                 if not (prefix / entry).exists() and not (prefix / entry).is_symlink():
                     fail("extracted-prefix", f"{entry} present after both extracts", "missing")
                     break
-            # Mach-O signatures, rpaths and README, from the extracted tree.
-            for relative, kind in [
-                (f"bin/{info['cli']}", "bin"),
-                (f"bin/{info['mcp']}", "bin"),
-                (f"libexec/{info['directory']}/clankerd-vmspawn", "libexec"),
-                (f"libexec/{info['directory']}/clankerd-network", "libexec"),
-                (f"lib/{info['directory']}/libkrun.1.dylib", "lib"),
-                (f"lib/{info['directory']}/libkrunfw.5.dylib", "lib"),
+            # Mach-O signatures and rpaths, from the extracted tree. The
+            # dylibs carry no archive rpath: libkrun dlopens libkrunfw
+            # through the executable's archive rpath.
+            for relative, want in [
+                (f"bin/{info['cli']}", f"@executable_path/../lib/{info['directory']}"),
+                (f"bin/{info['mcp']}", f"@executable_path/../lib/{info['directory']}"),
+                (f"libexec/{info['directory']}/clankerd-vmspawn", f"@executable_path/../../lib/{info['directory']}"),
+                (f"libexec/{info['directory']}/clankerd-network", f"@executable_path/../../lib/{info['directory']}"),
+                (f"lib/{info['directory']}/libkrun.1.dylib", None),
+                (f"lib/{info['directory']}/libkrunfw.5.dylib", None),
             ]:
-                path = prefix / relative
-                if not path.is_file():
-                    fail("macho-present", f"{relative} in extracted prefix", "missing")
-                    continue
-                header = path.read_bytes()[:4]
-                if header not in (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe",
-                                  b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"):
-                    fail("macho-present", f"{relative} is Mach-O", f"header {header!r}")
-                    continue
-                verified = run(["codesign", "--verify", "--strict", str(path)])
-                if verified.returncode != 0:
-                    fail("codesign-verify", f"{relative} verifies strictly",
-                         verified.stderr.strip())
-                detail = run(["codesign", "-dv", str(path)])
-                expected_id = f"{info['signing_prefix']}{macho_identifier(path.name)}"
-                if "flags=0x10002(adhoc,runtime)" not in detail.stderr:
-                    fail("codesign-flags", f"{relative} flags=0x10002(adhoc,runtime)",
-                         detail.stderr.strip())
-                if f"Identifier={expected_id}" not in detail.stderr:
-                    fail("codesign-identifier", f"{relative} Identifier={expected_id}",
-                         detail.stderr.strip())
-                entitlements = run(["codesign", "-d", "--entitlements", "-", str(path)])
-                has_hypervisor = "com.apple.security.hypervisor" in (
-                    entitlements.stdout + entitlements.stderr
-                )
-                if ("clankerd-vmspawn" in path.name) != has_hypervisor:
-                    fail("entitlements", "hypervisor only on clankerd-vmspawn",
-                         f"{relative}: hypervisor={has_hypervisor}")
-                load_commands = run(["otool", "-l", str(path)]).stdout
-                if kind == "bin":
-                    want = f"@executable_path/../lib/{info['directory']}"
-                elif kind == "libexec":
-                    want = f"@executable_path/../../lib/{info['directory']}"
-                else:
-                    # libkrun dlopens libkrunfw through the executable's
-                    # archive rpath; the dylibs carry no archive rpath.
-                    want = None
-                if want is not None and want not in load_commands:
-                    fail("rpath", f"{relative} has LC_RPATH {want}", "rpath missing")
-                linked = run(["otool", "-L", str(path)]).stdout + load_commands
-                if "/opt/homebrew" in linked:
-                    fail("no-homebrew", f"{relative} without Homebrew paths", "found /opt/homebrew")
+                check_macho(prefix / relative, info, want, fail)
             readme_path = prefix / f"share/doc/{info['directory']}/README.md"
             readme = readme_path.read_text() if readme_path.is_file() else ""
             if not any(line.startswith("Library validation:") for line in readme.splitlines()):
@@ -434,45 +494,121 @@ def main(argv=None) -> int:
             # CLANKERD_INTERNAL_VM_PASSWORD (never stored in the repo).
             link = Path("/usr/local/bin") / info["cli"]
             target = prefix / f"bin/{info['cli']}"
-            def sudo_run(*args):
-                password = os.environ.get("CLANKERD_INTERNAL_VM_PASSWORD")
-                if password:
-                    return subprocess.run(
-                        ["sudo", "-S", *args], input=password + "\n",
-                        capture_output=True, text=True, timeout=60,
-                    )
-                return run(["sudo", "-n", *args], timeout=60)
             if channel == "dev":
                 check_helper(prefix, info, base_env, fake_env, fail)
-            try:
-                link.parent.mkdir(parents=True, exist_ok=True)
-                link.unlink(missing_ok=True)
-                link.symlink_to(target)
-            except (PermissionError, FileNotFoundError):
-                sudo_run("mkdir", "-p", str(link.parent))
-                created = sudo_run("ln", "-sfn", str(target), str(link))
-                if created.returncode != 0:
-                    fail("symlink", f"/usr/local/bin/{info['cli']} created",
-                         created.stderr or created.stdout)
-                    continue
+            if not make_local_link(link, target, fail):
+                continue
             created_links.append((link, target))
             via_link = run(
                 [str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"],
                 env=real_env, timeout=300,
             )
             check_real(f"{channel}-symlink", info, via_link, fail)
+            remove_local_link(link, target)
+            created_links.pop()
+
+            # App bundle payload staged by bundle-payload for this channel.
+            app = bundles[channel] / app_bundle_name(channel)
+            bundle_cli = app / "Contents/Helpers" / info["cli"]
+            if not app.is_dir():
+                fail("bundle-present", f"{app_bundle_name(channel)} in {bundles[channel]}", "missing")
+            else:
+                actual_bundle = bundle_file_listing(app)
+                expected_bundle = sorted(substitute_expected(bundle_template, channel).splitlines())
+                if actual_bundle != expected_bundle:
+                    missing = sorted(set(expected_bundle) - set(actual_bundle))[:5]
+                    extra = sorted(set(actual_bundle) - set(expected_bundle))[:5]
+                    fail("bundle-listing", f"expected list ({len(expected_bundle)} entries)",
+                         f"{len(actual_bundle)} entries, missing {missing}, extra {extra}")
+                guest = app / "Contents/Resources/guest-management-environment"
+                if not guest.is_dir() or not any(p.is_file() for p in guest.rglob("*")):
+                    fail("bundle-guest-env", "guest-management-environment with files", "missing or empty")
+                plist = app / f"Contents/Resources/launchd/{info['helper_label']}.plist"
+                if plist.is_file():
+                    extracted = run(["plutil", "-extract", "Label", "raw", "-o", "-", str(plist)], timeout=60)
+                    if extracted.returncode != 0 or extracted.stdout.strip() != info["helper_label"]:
+                        fail("bundle-plist-label", f"plist Label {info['helper_label']}",
+                             f"exit {extracted.returncode}: {extracted.stdout} {extracted.stderr}")
+                for relative in [
+                    f"Contents/Helpers/{info['cli']}",
+                    f"Contents/Helpers/{info['mcp']}",
+                    "Contents/Helpers/clankerd-vmspawn",
+                    "Contents/Helpers/clankerd-network",
+                    "Contents/Frameworks/libkrun.1.dylib",
+                    "Contents/Frameworks/libkrunfw.5.dylib",
+                ]:
+                    check_macho(app / relative, info, "@executable_path/../Frameworks", fail)
+                bundle_state = root / f"state-bundle-{channel}"
+                bundle_runtime = root / f"run-bundle-{channel}"
+                bundle_base = {
+                    **os.environ,
+                    "CLANKERD_STATE_DIR": str(bundle_state),
+                    "CLANKERD_RUNTIME_DIR": str(bundle_runtime),
+                    "CLANKERD_CACHE_DIR": str(root / "cache"),
+                }
+                for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
+                            "CLANKERD_INTERNAL_LOCAL_GUESTD"):
+                    bundle_base.pop(var, None)
+                bundle_fake = {**bundle_base, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
+                bundle_fake_run = run(
+                    [str(bundle_cli), "machine", "run", "alpine:3.20", "sh", "-c", "echo ok"],
+                    env=bundle_fake, timeout=600,
+                )
+                if bundle_fake_run.returncode != 0 or bundle_fake_run.stdout.strip() != "ok":
+                    fail("bundle-fake-run", "bundle fake run prints ok and exits 0",
+                         f"exit {bundle_fake_run.returncode}: {bundle_fake_run.stdout} {bundle_fake_run.stderr}")
+                bundle_real = run(
+                    [str(bundle_cli), "machine", "run", "--network", "none", "alpine:3.20", "true"],
+                    env=bundle_base, timeout=300,
+                )
+                check_real(f"bundle-{channel}", info, bundle_real, fail)
+                if make_local_link(link, bundle_cli, fail):
+                    try:
+                        via_bundle_link = run(
+                            [str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"],
+                            env=bundle_base, timeout=300,
+                        )
+                        check_real(f"bundle-{channel}-symlink", info, via_bundle_link, fail)
+                    finally:
+                        remove_local_link(link, bundle_cli)
+                if channel == "stable":
+                    # A stable archive and a stable bundle share one state.
+                    shared_state = root / "state-bundle-shared-stable"
+                    shared_runtime = root / "run-bundle-shared-stable"
+                    shared_base = {
+                        **os.environ,
+                        "CLANKERD_STATE_DIR": str(shared_state),
+                        "CLANKERD_RUNTIME_DIR": str(shared_runtime),
+                        "CLANKERD_CACHE_DIR": str(root / "cache"),
+                    }
+                    for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
+                                "CLANKERD_INTERNAL_LOCAL_GUESTD"):
+                        shared_base.pop(var, None)
+                    shared_fake = {**shared_base, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
+                    shared_name = "ck-bundle-shared"
+                    run([str(prefix / "bin/vmctl"), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
+                    try:
+                        created_machine = run(
+                            [str(prefix / "bin/vmctl"), "machine", "create", "--name", shared_name, "alpine:3.20", "true"],
+                            env=shared_fake, timeout=600,
+                        )
+                        if created_machine.returncode != 0:
+                            fail("bundle-shared-create", "archive vmctl creates a machine under the fake",
+                                 f"exit {created_machine.returncode}: {created_machine.stdout} {created_machine.stderr}")
+                        else:
+                            listed = run([str(bundle_cli), "machine", "ls", "--all", "--output", "json"], env=shared_fake, timeout=300)
+                            try:
+                                records = json.loads(listed.stdout)
+                                names = [r.get("name") for r in records if isinstance(r, dict)]
+                            except ValueError:
+                                names = []
+                            if listed.returncode != 0 or shared_name not in names:
+                                fail("bundle-shared-state", f"bundle vmctl ls lists {shared_name} created by the archive",
+                                     f"exit {listed.returncode}: {listed.stdout} {listed.stderr}")
+                    finally:
+                        run([str(bundle_cli), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
         for link, target in reversed(created_links):
-            try:
-                if link.is_symlink() and os.readlink(link) == str(target):
-                    link.unlink()
-            except PermissionError:
-                password = os.environ.get("CLANKERD_INTERNAL_VM_PASSWORD")
-                if password:
-                    subprocess.run(["sudo", "-S", "rm", "-f", str(link)],
-                                   input=password + "\n", capture_output=True,
-                                   text=True, timeout=60)
-                else:
-                    run(["sudo", "-n", "rm", "-f", str(link)], timeout=60)
+            remove_local_link(link, target)
 
     # A bad signing identity must fail the release with codesign's error.
     bad = run(["cmake", "--preset", args.channel,
