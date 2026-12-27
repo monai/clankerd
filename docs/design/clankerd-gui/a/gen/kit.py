@@ -1,5 +1,6 @@
 """Window chrome and control helpers for version A. Markup only uses kit classes plus PAGE_CSS."""
 from html import escape as e
+import re
 
 PAGE_CSS = """
 .m{position:relative;display:inline-block;width:0;height:0;vertical-align:top;z-index:40}
@@ -19,6 +20,10 @@ PAGE_CSS = """
 .NSTextField.m2{width:180px!important}
 .wf-header .legend{font-size:12px}
 .NSTokenField.is-disabled,.NSComboBox.is-disabled{color:var(--ink3);background:var(--chrome);border-color:var(--line)}
+.warn-message{display:block;font-size:11px;color:#a04b00}
+.NSSheet .help.under,.NSSheet .error-message,.NSBox-content .help.under,.NSBox-content .error-message{display:block}
+.NSTableView .NSTextField{color:var(--ink);height:18px}
+.info-i{display:inline-block;width:11px;height:11px;line-height:11px;border:1px solid currentColor;border-radius:50%;text-align:center;font:italic 9px/11px serif}
 .statusline{padding:4px 10px;border-top:1px solid var(--line);font-size:11px;color:var(--ink2)}
 """
 
@@ -60,6 +65,32 @@ def table(cols, rows, sel=(), cls="", marks=None):
 def bar(minus=True):
     return f'<div class="NSTableView-bar"><span>+</span><span class="{"" if minus else "is-disabled"}">−</span></div>'
 
+# ---- byte sizes: one text field, binary units ----
+UNITS = ["KiB", "MiB", "GiB", "TiB"]
+
+def parse_size(text):
+    """Whole bytes, or None. Plain bytes, or a (decimal) number with k/m/g/t and optional B/iB."""
+    m = re.fullmatch(r"(\d+)|(\d+(?:\.\d+)?) ?([kmgt])(?:i?b)?", text.strip(), re.I)
+    if not m: return None
+    return int(m[1]) if m[1] else int(float(m[2]) * 1024 ** ("kmgt".index(m[3].lower()) + 1))
+
+def size_text(n):
+    exact = f"{n:,} bytes"
+    if n < 1024: return exact
+    i = min((n.bit_length() - 1) // 10, 4)
+    return f"{round(n / 1024 ** i, 2):g} {UNITS[i - 1]} ({exact})"
+
+def size_field(value, kind="memory", disabled=False):
+    """The NSTextField and what the app shows under it once the value is committed."""
+    n = parse_size(value)
+    field = tf(value, "m2 " + ("is-disabled" if disabled else "is-error" if n is None else ""))
+    if n is None:
+        return field + '<span class="error-message">Not a size. Type bytes, or a number with K, M, G or T (512M, 1.5G).</span>'
+    out = field + f'<span class="help under">{size_text(n)}</span>'
+    if kind == "memory" and n < 128 << 20: out += '<span class="warn-message">⚠ clankerd raises this to 128 MiB.</span>'
+    if kind == "volume" and n < 1 << 20: out += '<span class="warn-message">⚠ Below the 1 MiB minimum; clankerd rejects it.</span>'
+    return out
+
 # ---- sample data ----
 RUN = '<span class="dot running"></span>'
 OFF = '<span class="dot"></span>'
@@ -71,11 +102,18 @@ STATUS = {
     "k137": OFF + "Stopped (exited 137)",
 }
 MACHINES = {
-    "builder": ["dead", "alpine:3.20", "2", "1 GB", "default", "—"],
-    "clankerd": ["run", "ghcr.io/monai/sandbox:full", "2", "8 GB", "default", "192.168.64.5"],
-    "dind": ["wx", "localhost:5001/clankerd-dind", "2", "2 GB", "default", "192.168.64.6"],
-    "sandbox": ["stop", "debian:trixie", "2", "1 GB", "default", "—"],
-    "worker": ["created", "debian:trixie", "2", "1 GB", "team", "—"],
+    "builder": ["dead", "alpine:3.20", "2", "1 GiB", "default", "—"],
+    "clankerd": ["run", "ghcr.io/monai/sandbox:full", "2", "8 GiB", "default", "192.168.64.5"],
+    "dind": ["wx", "localhost:5001/clankerd-dind", "2", "2 GiB", "default", "192.168.64.6"],
+    "sandbox": ["stop", "debian:trixie", "2", "1 GiB", "default", "—"],
+    "worker": ["created", "debian:trixie", "2", "1 GiB", "team", "—"],
+}
+
+# What each local image declares ("" = no entrypoint). The app reads it from the image config.
+SANDBOX_EP = "/usr/local/bin/docker-entrypoint.sh"
+IMAGE_DEFAULTS = {
+    "ghcr.io/monai/sandbox:full": dict(entrypoint=SANDBOX_EP, cmd="bash", user="agent", workdir="/workspace", signal="SIGTERM"),
+    "debian:trixie": dict(entrypoint="", cmd="bash", user="root", workdir="/", signal="SIGTERM"),
 }
 
 def machine_data(over=None, drop=(), extra=None):
@@ -94,8 +132,7 @@ def machines_table(sel=(), over=None, drop=(), extra=None, running_only=False):
     return table(["Name", "Status", "Image", "CPUs", "Memory", "Network", "IPv4"], rows,
                  sel={i for i, n in enumerate(names) if n in sel})
 
-SIDEBAR = [("Machines", [("Machines", "vm"), ("Running", "run")]),
-           ("Templates", [("Machine Templates", "tpl"), ("Network Templates", "tpl"), ("Volume Templates", "tpl")]),
+SIDEBAR = [("Machines", [("Machines", "vm"), ("Running", "run"), ("Templates", "tpl")]),
            ("Resources", [("Volumes", "vol"), ("Networks", "net"), ("Images", "img")])]
 
 def sidebar(sel, badges=None):
@@ -118,9 +155,12 @@ def window(content, sel="Machines", title=None, sub="", insp=None, over="", acti
     items = ""
     if sel in ("Machines", "Running"):
         items = tb("▶ Start", "start" not in actions) + tb("■ Stop", "stop" not in actions) + tb("&gt;_ Shell", "shell" not in actions)
+    remove = "Remove" if sel in ("Machines", "Running", "Images") else "Delete"
+    items += tb("⌫ " + remove, "<tr class=is-selected" not in content)
     new = '<span class="NSPopUpButton pull-down">+ New</span>'
     inspector = f'<div class="inspector NSInspector">{insp}</div>' if insp is not None else ""
-    return (f'<div class="NSWindow win"><div class="NSToolbar"><span class="traffic-lights"><i></i><i></i><i></i></span>{tb("side")}'
+    tall = ' style="height:860px"' if 'open"></span>Process' in inspector else ""
+    return (f'<div class="NSWindow win"{tall}><div class="NSToolbar"><span class="traffic-lights"><i></i><i></i><i></i></span>{tb("side")}'
             f'<span class="title" style="min-width:130px">{title}<span class="subtitle">{sub}</span></span><span class="spacer"></span>'
             f'{mark_tb or ""}{items}{new}<span class="NSSearchField" style="width:150px">Search</span>{tb("insp", sel=insp is not None)}</div>'
             f'<div class="NSSplitView">{sidebar(sel, badges)}<div class="content">{content}</div>{inspector}</div>{over}</div>')
@@ -131,8 +171,17 @@ def section(title, pairs, open=True, extra=""):
     dl = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in pairs)
     return f'<section><h4><span class="disclosure open"></span>{title}</h4><dl>{dl}</dl>{extra}</section>'
 
-def insp_machine(name, state=None, net=True, error=None, workload=None, mounts=None, mem=None, cpus=None, network=None, extra=""):
-    d = MACHINES.get(name, ["created", "ghcr.io/monai/sandbox:full", "2", "8 GB", "default", "—"])
+def resolved(image, key, value=None):
+    """Read-only text for a setting that can override the image."""
+    own = IMAGE_DEFAULTS.get(image, {}).get(key)
+    if key == "entrypoint":
+        if value == "": return "None — runs the command directly"
+        if value: return f"Custom — {value}"
+        return f"Image default — {own}" if own else "Image default — none"
+    return value or (f"Image default — {own}" if own else "Image default")
+
+def insp_machine(name, state=None, net=True, error=None, workload=None, mounts=None, mem=None, cpus=None, network=None, extra="", process=False):
+    d = MACHINES.get(name, ["created", "ghcr.io/monai/sandbox:full", "2", "8 GiB", "default", "—"])
     state = state or d[0]
     if network: d = d[:4] + [network] + d[5:]
     st = [("Status", STATUS[state])]
@@ -150,7 +199,10 @@ def insp_machine(name, state=None, net=True, error=None, workload=None, mounts=N
         out += section("Mounts", mounts)
     else:
         out += section("Mounts", [], open=False)
-    out += section("Sockets", [], open=False) + section("Process", [], open=False)
+    out += section("Sockets", [], open=False)
+    proc = [(label, resolved(d[1], key)) for label, key in
+            [("Entrypoint", "entrypoint"), ("Command", "cmd"), ("User", "user"), ("Directory", "workdir"), ("Stop signal", "signal")]]
+    out += section("Process", proc, open=process)
     return out + extra
 
 ID = {"clankerd": "3f9a1c2b77e0", "dind": "b41d0e9a2c15", "sandbox": "90aa17c3e5f8", "worker": "d2674b1f09ac", "builder": "5e8c3a70b2d4"}

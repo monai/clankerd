@@ -43,8 +43,8 @@ def menu(items):
 
 MENUS = {
     "clankerd": ["About clankerd", "-", ("Settings…", "⌘,"), "-", ("Quit clankerd", "⌘Q")],
-    "File": [("New Machine…", "⌘N"), ("New from Template", "", "has-submenu is-selected"), ("Run Command…", "⇧⌘R"), "-", "New Volume…", "New Network…", "Pull Image…", "-", ("Close", "⌘W")],
-    "Edit": [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), "-", ("Cut", "⌘X"), ("Copy", "⌘C"), ("Paste", "⌘V"), ("Select All", "⌘A"), "-", ("New Template", "", "has-submenu"), "Edit Template…", "Rename", ("Duplicate", "⌘D"), ("Delete", "⌘⌫")],
+    "File": [("New Machine…", "⌘N"), ("New from Template", "", "has-submenu is-selected"), ("Run Command…", "⇧⌘R"), "-", "New Template…", "New Volume…", "New Network…", "Pull Image…", "-", ("Close", "⌘W")],
+    "Edit": [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), "-", ("Cut", "⌘X"), ("Copy", "⌘C"), ("Paste", "⌘V"), ("Select All", "⌘A"), "-", "Edit Template…", "Rename", ("Duplicate", "⌘D"), ("Delete", "⌘⌫")],
     "View": ["Show Sidebar", ("Show Inspector", "⌥⌘I", "is-checked"), "-", ("Reload", "⌘R"), "-", ("Show All Machines", "", "is-checked"), "Show Running Only"],
     "Machine": None,
     "Window": [("Minimize", "⌘M"), "Zoom", "-", "Bring All to Front"],
@@ -65,11 +65,11 @@ rest = main(mounts=[("Volumes", "clankerd-home → /home/agent<br>clankerd-stora
 ctx = f'<div style="position:relative">{main(over=floating(machine_menu(), 250, 112))}</div>'
 stories_list = "<ul style='line-height:2'>" + "".join(f'<li><a href="{s.lower()}.html">{s} · {t}</a> <span class="secondary">{i}</span></li>' for s, t, i, _ in STORIES) + "</ul>"
 body = ('<header class="wf-header"><h1>Version A — Library</h1><p>clankerd as a library app, like Finder or Music: the sidebar picks a collection, a sortable multi-select table shows all of it, '
-        'and a trailing inspector (⌥⌘I) explains the selection. Creating and editing happen in one sheet with four tabs (General, Storage, Network, Advanced), reused for run and templates. '
+        'and a trailing inspector (⌥⌘I) explains the selection. Creating and editing happen in one sheet with four tabs (General, Storage, Network, Advanced), reused for run and templates. A template is a saved set of machine settings. '
         'Long output opens in a sheet; shells open in Terminal.app. No menu bar extra.</p></header>'
-        + sec("window", "Main window at rest", rest, [(None, "Sidebar: Machines and the Running smart item, Templates, Resources. The table is the library; select to inspect.", ["machine_ls", "machine_inspect"]), (None, "Toolbar: sidebar toggle, Start, Stop, Shell, New pull-down, search, inspector toggle.", [])])
-        + sec("menu", "Main menu", menus, [(None, "Items and key equivalents follow the shared catalogue. Items that do not apply to the selection are disabled.", []), (None, "Edit holds the commands for volumes, networks, images and templates, so each is reachable from the menu bar. Inspect is View ▸ Show Inspector.", [])])
-        + sec("context", "Context menu (machine row)", ctx, [(None, "Same items, order and enablement as the Machine menu. Resource rows offer the Edit-menu commands; volumes and networks add Save as Template….", [])])
+        + sec("window", "Main window at rest", rest, [(None, "Sidebar: Machines, the Running smart item and Templates, then Resources. The table is the library; select to inspect.", ["machine_ls", "machine_inspect"]), (None, "Toolbar: sidebar toggle, Start, Stop, Shell, Remove, New pull-down, search, inspector toggle. The toolbar is the only on-screen place to create and delete; tables have no +/− bar.", [])])
+        + sec("menu", "Main menu", menus, [(None, "Items and key equivalents follow the shared catalogue. Items that do not apply to the selection are disabled.", []), (None, "File holds the New commands; Edit holds rename, duplicate and delete for volumes, networks, images and templates. Inspect is View ▸ Show Inspector.", [])])
+        + sec("context", "Context menu (machine row)", ctx, [(None, "Same items, order and enablement as the Machine menu. Resource and template rows offer the Edit-menu commands; template rows add Create from Template….", [])])
         + f'<section class="wf-story" id="stories"><header><h2>Stories</h2></header>{stories_list}</section>')
 (OUT / "index.html").write_text(page("A · Library", body))
 
@@ -81,15 +81,15 @@ TOOLS = [("machine_create","s02",1),("machine_run","s05",1),("machine_start","s0
  ("image_pull","s12",1),("image_ls","s12",4),("image_rm","s12",5)]
 GLOBALS = [("--state-dir","s16",1,"Settings ▸ General"),("--insecure-registry","s16",2,"Settings ▸ Registries"),("--runtime-dir","s16",1,"Settings ▸ General (CLI only)"),("--cache-dir","s16",1,"Settings ▸ General (CLI only)"),
  ("--vmspawn","s16",3,"Settings ▸ Advanced (CLI only)"),("--guest-management-environment-source","s16",3,"Settings ▸ Advanced (CLI only)"),("--dev-guestd","s16",3,"Hidden Linux test backend: deliberately no control")]
-PARAMS = [("IMAGE / image","s02",1,"General ▸ Image"),("name","s02",1,"General ▸ Name"),("CMD / cmd","s05",1,"General ▸ Command"),("entrypoint","s02",6,"Advanced ▸ Entrypoint, Clear"),("env","s02",1,"General ▸ Environment"),
- ("user","s02",1,"General ▸ User"),("workdir","s02",1,"General ▸ Working directory"),("interactive","s02",6,"Advanced checkbox (CLI only)"),("tty","s02",6,"Advanced checkbox (CLI only)"),("stop_signal","s02",6,"Advanced ▸ Stop signal"),
- ("cpus","s02",1,"General ▸ CPUs"),("memory","s02",1,"General ▸ Memory"),("pull","s02",6,"Advanced ▸ Pull policy"),("network","s02",5,"Network ▸ popup"),
- ("mount type=bind","s02",4,"Storage ▸ folder rows"),("mount type=volume","s02",2,"Storage ▸ volume rows"),("mount readonly","s02",4,"Storage ▸ Read Only column"),("mount semantics (simplified, complete)","s02",4,"Storage ▸ row editor ▸ Advanced ▸ Ownership"),
- ("-v / volume (shorthand)","s02",4,"Same mount rows; no separate control"),("socket","s08",5,"Advanced ▸ Socket bindings"),
+PARAMS = [("IMAGE / image","s02",1,"General ▸ Image"),("name","s02",1,"General ▸ Name"),("CMD / cmd","s05",1,"General ▸ Command"),("entrypoint","s02",7,"Advanced ▸ Entrypoint pop-up: Image default / Custom / None"),("env","s02",1,"General ▸ Environment"),
+ ("user","s02",1,"General ▸ User"),("workdir","s02",1,"General ▸ Working directory"),("interactive","s02",7,"Advanced checkbox (CLI only)"),("tty","s02",7,"Advanced checkbox (CLI only)"),("stop_signal","s02",7,"Advanced ▸ Stop signal"),
+ ("cpus","s02",1,"General ▸ CPUs"),("memory","s02",2,"General ▸ Memory (one size field)"),("pull","s02",7,"Advanced ▸ Pull policy"),("network","s02",6,"Network ▸ popup"),
+ ("mount type=bind","s02",5,"Storage ▸ folder rows"),("mount type=volume","s02",3,"Storage ▸ volume rows"),("mount readonly","s02",5,"Storage ▸ Read Only column"),("mount semantics (simplified, complete)","s02",5,"Storage ▸ row editor ▸ Advanced ▸ Ownership"),
+ ("-v / volume (shorthand)","s02",5,"Same mount rows; no separate control"),("socket","s08",5,"Advanced ▸ Socket bindings"),
  ("-d / detach (run)","s05",5,"Run Command ▸ Detached"),("timeout_seconds (run, MCP only)","s05",2,"No control: foreground runs are unbounded, with Stop")]
 OTHER = [("-t/--time (stop)","s04",6,"Stop with Timeout…"),("force (machine rm)","s15",1,"Force Remove"),("force (image rm)","s12",6,"Force Remove"),("all (machine ls)","s07",1,"View ▸ Show All Machines"),
- ("mount_add / mount_remove","s08",3,"Storage +/−"),("socket_add / socket_remove","s08",5,"Advanced +/−"),("mode, subnet","s10",2,"New Network"),("bridge_interface","s10",3,"New Network ▸ Bridged"),("volume size","s11",1,"New Volume ▸ Size")]
-DIFF = [("tty, interactive (create, run, exec)","s02",6,"CLI only. Checkboxes for create; Open Shell and Interactive run use Terminal.app."),
+ ("mount_add / mount_remove","s08",3,"Storage +/−"),("socket_add / socket_remove","s08",5,"Advanced +/−"),("mode, subnet","s10",2,"New Network"),("bridge_interface","s10",3,"New Network ▸ Bridged"),("volume size","s11",1,"New Volume ▸ Size (one size field)")]
+DIFF = [("tty, interactive (create, run, exec)","s02",7,"CLI only. Checkboxes for create; Open Shell and Interactive run use Terminal.app."),
  ("exec jobs, job_id, offsets, wait_seconds, cancel","s06",3,"MCP only. The exec sheet streams live; Stop is cancel; job IDs are not shown."),
  ("timeout_seconds (run, exec)","s06",4,"MCP only. The GUI sets none and offers Stop."),
  ("run output","s05",2,"GUI follows the CLI live stream, not MCP’s 64 KiB head."),
@@ -97,8 +97,8 @@ DIFF = [("tty, interactive (create, run, exec)","s02",6,"CLI only. Checkboxes fo
  ("logs","s07",2,"GUI reads all bytes like the CLI; MCP stops at 64 KiB."),
  ("image ls --no-trunc","s12",4,"Table shows 12 hex; inspector shows the full ID."),
  ("--output table|json","s14",2,"No equivalent; result sheets have Copy."),
- ("relative and ~/ bind sources","s02",3,"The app always sends absolute paths."),
- ("error kind spelling","s02",8,"Kinds are mapped to plain sentences.")]
+ ("relative and ~/ bind sources","s02",4,"The app always sends absolute paths."),
+ ("error kind spelling","s02",9,"Kinds are mapped to plain sentences.")]
 
 steps_of = {s[0].lower(): s[3] for s in STORIES}
 def rows(data, check_op=False):
