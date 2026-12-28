@@ -30,9 +30,9 @@ class BundledPresets(unittest.TestCase):
                 self.assertNotEqual(preset.get('binaryDir'), self.configure['homebrew'].get('binaryDir'))
 
     def test_dev_and_stable_channels_and_artifact_dirs(self):
-        self.assertEqual(self.configure['default']['cacheVariables']['CLANKERD_INTERNAL_CHANNEL'], 'dev')
-        self.assertEqual(self.configure['dev']['cacheVariables']['CLANKERD_INTERNAL_CHANNEL'], 'dev')
-        self.assertEqual(self.configure['stable']['cacheVariables']['CLANKERD_INTERNAL_CHANNEL'], 'stable')
+        self.assertEqual(self.configure['default']['cacheVariables']['CKBUILD_CHANNEL'], 'dev')
+        self.assertEqual(self.configure['dev']['cacheVariables']['CKBUILD_CHANNEL'], 'dev')
+        self.assertEqual(self.configure['stable']['cacheVariables']['CKBUILD_CHANNEL'], 'stable')
         dev_artifact = self.configure['dev']['cacheVariables']['CLANKERD_ARTIFACT_DIR']
         stable_artifact = self.configure['stable']['cacheVariables']['CLANKERD_ARTIFACT_DIR']
         self.assertNotEqual(dev_artifact, stable_artifact)

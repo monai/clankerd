@@ -43,7 +43,7 @@ libraries installed: those host binaries retain runtime paths to them. The
 
 ### Channels
 
-`CLANKERD_INTERNAL_CHANNEL=stable|dev` (dev by default) decides program names,
+`CKBUILD_CHANNEL=stable|dev` (dev by default) decides program names,
 helper label/Mach service/log, state/cache/runtime directory names, the
 automatic IPv4 pool, signing prefix and Roger Roger bundle ID — all from the
 compile-time channel module (`crates/clankerd-network-ipc/src/channel.rs`).

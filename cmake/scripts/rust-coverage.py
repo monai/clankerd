@@ -72,7 +72,7 @@ def linux_test_environment(env):
     if len(directories) == 1:
         yield dict(env, CLANKERD_INTERNAL_TEST_TOOLS=str(directories.pop()))
     else:
-        with tempfile.TemporaryDirectory(prefix="clankerd-test-tools-") as directory:
+        with tempfile.TemporaryDirectory(prefix="ck-test-tools-") as directory:
             for name, path in paths.items():
                 (Path(directory) / name).symlink_to(path)
             yield dict(env, CLANKERD_INTERNAL_TEST_TOOLS=directory)

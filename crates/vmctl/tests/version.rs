@@ -12,7 +12,7 @@ fn version_flag_prints_name_and_semver() {
     let name = words
         .next()
         .unwrap_or_else(|| panic!("unexpected output: {stdout:?}"));
-    let (expected_name, channel) = match std::env::var("CLANKERD_INTERNAL_CHANNEL").as_deref() {
+    let (expected_name, channel) = match std::env::var("CKBUILD_CHANNEL").as_deref() {
         Ok("stable") => ("vmctl", "stable"),
         _ => ("vmctl-dev", "dev"),
     };
@@ -40,7 +40,7 @@ fn help_uses_channel_program_as_usage_name() {
         .expect("run vmctl");
     assert!(out.status.success(), "exit status: {:?}", out.status);
     let stdout = String::from_utf8(out.stdout).unwrap();
-    let expected = match std::env::var("CLANKERD_INTERNAL_CHANNEL").as_deref() {
+    let expected = match std::env::var("CKBUILD_CHANNEL").as_deref() {
         Ok("stable") => "vmctl",
         _ => "vmctl-dev",
     };

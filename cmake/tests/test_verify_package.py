@@ -25,13 +25,12 @@ class AssetNaming(unittest.TestCase):
                 vp.asset_base("stable", Path(d)), "clankerd-0.1.0-aarch64-apple-darwin"
             )
 
-    def test_dev_asset_carries_commit(self):
+    def test_dev_asset_uses_version_only(self):
         with tempfile.TemporaryDirectory() as d:
             Path(d, "Cargo.toml").write_text('[workspace.package]\nversion = "0.1.0"\n')
-            Path(d, ".synced-from").write_text("abc1234\n")
             self.assertEqual(
                 vp.asset_base("dev", Path(d)),
-                "clankerd-dev-0.1.0-gabc1234-aarch64-apple-darwin",
+                "clankerd-dev-0.1.0-aarch64-apple-darwin",
             )
 
     def test_expected_assets_are_exactly_three(self):

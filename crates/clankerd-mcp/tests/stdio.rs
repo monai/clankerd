@@ -6,7 +6,7 @@ fn send(input: &mut impl Write, msg: Value) {
     writeln!(input, "{msg}").unwrap();
 }
 fn channel_names() -> (&'static str, &'static str) {
-    match std::env::var("CLANKERD_INTERNAL_CHANNEL").as_deref() {
+    match std::env::var("CKBUILD_CHANNEL").as_deref() {
         Ok("stable") => ("clankerd-mcp", "clankerd"),
         _ => ("clankerd-mcp-dev", "clankerd-dev"),
     }

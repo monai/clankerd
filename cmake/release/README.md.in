@@ -1,17 +1,17 @@
-# clankerd (@CLANKERD_CHANNEL@ @CLANKERD_VERSION@)
+# clankerd (@CKBUILD_CHANNEL@ @CKBUILD_VERSION@)
 
 clankerd runs Linux machines from OCI images on Apple Silicon Macs.
-This archive contains the @CLANKERD_CHANNEL@ channel: `@CLANKERD_CLI_PROGRAM@`
-and `@CLANKERD_MCP_PROGRAM@`, plus the private helpers they need.
+This archive contains the @CKBUILD_CHANNEL@ channel: `@CKBUILD_CLI_PROGRAM@`
+and `@CKBUILD_MCP_PROGRAM@`, plus the private helpers they need.
 
 ## Extract
 
 ```sh
-tar -xzf @CLANKERD_ASSET@ --strip-components=1 -C <prefix>
+tar -xzf @CKBUILD_ASSET@ --strip-components=1 -C <prefix>
 ```
 
 Extract into any folder you own. Each channel uses its own directory
-(`@CLANKERD_DIRECTORY_NAME@`), so stable and development archives can be
+(`@CKBUILD_DIRECTORY_NAME@`), so stable and development archives can be
 extracted into the same prefix.
 
 ## Use
@@ -20,18 +20,18 @@ Put `bin/` from the extracted prefix on your `PATH`:
 
 ```sh
 export PATH="<prefix>/bin:$PATH"
-@CLANKERD_CLI_PROGRAM@ --version
+@CKBUILD_CLI_PROGRAM@ --version
 ```
 
 ## Install the network helper
 
 Networked machines need the network helper as a LaunchDaemon. Install
-it with this archive's `@CLANKERD_CLI_PROGRAM@`:
+it with this archive's `@CKBUILD_CLI_PROGRAM@`:
 
 ```sh
-sudo @CLANKERD_CLI_PROGRAM@ helper install
-@CLANKERD_CLI_PROGRAM@ helper status
-@CLANKERD_CLI_PROGRAM@ helper status --output json
+sudo @CKBUILD_CLI_PROGRAM@ helper install
+@CKBUILD_CLI_PROGRAM@ helper status
+@CKBUILD_CLI_PROGRAM@ helper status --output json
 ```
 
 `helper install` requires root, finds the helper in this archive,
@@ -48,7 +48,7 @@ bundle's `Contents/Helpers/`.
 Delete the extracted folder, and uninstall the helper:
 
 ```sh
-sudo @CLANKERD_CLI_PROGRAM@ helper uninstall
+sudo @CKBUILD_CLI_PROGRAM@ helper uninstall
 ```
 
 Uninstall removes only this channel's helper; the other channel keeps
@@ -59,9 +59,9 @@ them separately.
 
 ## Components
 
-- libkrun @CLANKERD_LIBKRUN_VERSION@
-- libkrunfw @CLANKERD_LIBKRUNFW_VERSION@
+- libkrun @CKBUILD_LIBKRUN_VERSION@
+- libkrunfw @CKBUILD_LIBKRUNFW_VERSION@
 
-@CLANKERD_LIBRARY_VALIDATION_LINE@
-@CLANKERD_SIGNING_LINE@
-@CLANKERD_SIGNING_NOTE@
+@CKBUILD_LIBRARY_VALIDATION_LINE@
+@CKBUILD_SIGNING_LINE@
+@CKBUILD_SIGNING_NOTE@

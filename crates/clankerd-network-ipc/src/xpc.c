@@ -8,10 +8,10 @@
 #include <unistd.h>
 #include <xpc/xpc.h>
 
-#ifndef CLANKERD_NETWORK_SERVICE
-#define CLANKERD_NETWORK_SERVICE "io.clankerd.network"
+#ifndef CKBUILD_NETWORK_SERVICE
+#define CKBUILD_NETWORK_SERVICE "io.clankerd.network"
 #endif
-#define SERVICE CLANKERD_NETWORK_SERVICE
+#define SERVICE CKBUILD_NETWORK_SERVICE
 typedef bool (*handler_t)(xpc_object_t, xpc_object_t, unsigned long long, void*);
 typedef void (*disconnect_t)(unsigned long long, void*);
 typedef bool (*peer_t)(int64_t, const char*, const char*, void*);

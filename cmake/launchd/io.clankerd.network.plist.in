@@ -3,20 +3,20 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>@CLANKERD_HELPER_LABEL@</string>
+    <string>@CKBUILD_HELPER_LABEL@</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Library/PrivilegedHelperTools/@CLANKERD_HELPER_PROGRAM@</string>
+        <string>/Library/PrivilegedHelperTools/@CKBUILD_HELPER_PROGRAM@</string>
     </array>
     <key>StandardErrorPath</key>
-    <string>/var/log/@CLANKERD_HELPER_LOG@</string>
+    <string>/var/log/@CKBUILD_HELPER_LOG@</string>
     <key>AssociatedBundleIdentifiers</key>
     <array>
-        <string>@CLANKERD_ROGER_ROGER_BUNDLE_ID@</string>
+        <string>@CKBUILD_ROGER_ROGER_BUNDLE_ID@</string>
     </array>
     <key>MachServices</key>
     <dict>
-        <key>@CLANKERD_HELPER_LABEL@</key>
+        <key>@CKBUILD_HELPER_LABEL@</key>
         <true/>
     </dict>
 </dict>

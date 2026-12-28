@@ -1,5 +1,5 @@
 set(CLANKERD_COVERAGE_TOOLCHAIN nightly-2026-10-08 CACHE STRING "Rust branch coverage toolchain")
-set(check_env "CARGO_TARGET_DIR=${CLANKERD_CARGO_TARGET_DIR}" "CLANKERD_INTERNAL_CHANNEL=${CLANKERD_INTERNAL_CHANNEL}")
+set(check_env "CARGO_TARGET_DIR=${CLANKERD_CARGO_TARGET_DIR}" "CKBUILD_CHANNEL=${CKBUILD_CHANNEL}")
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     list(APPEND check_env ${CLANKERD_HOST_ENV})
 endif()
@@ -89,11 +89,11 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
             "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p vmctl --test native_verification -- networking_check_reports_address_timing_reuse_and_idle_silence --exact --ignored --nocapture --test-threads=1
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     add_custom_target(verify-host-mcp
-        COMMAND "${Python3_EXECUTABLE}" cmake/scripts/smoke-mcp.py "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${CLANKERD_MCP_PROGRAM}"
+        COMMAND "${Python3_EXECUTABLE}" cmake/scripts/smoke-mcp.py "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${CKBUILD_MCP_PROGRAM}"
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     set(CLANKERD_MCP_HOST_ONLY_SUBNET "192.168.231.0/24" CACHE STRING "Unused IPv4 subnet for the host-only MCP test")
     add_custom_target(verify-host-mcp-host-only
-        COMMAND "${Python3_EXECUTABLE}" cmake/scripts/smoke-mcp.py "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${CLANKERD_MCP_PROGRAM}"
+        COMMAND "${Python3_EXECUTABLE}" cmake/scripts/smoke-mcp.py "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${CKBUILD_MCP_PROGRAM}"
             --host-only-subnet "${CLANKERD_MCP_HOST_ONLY_SUBNET}"
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     # Typed bridge tracer: static lib + UniFFI Swift generation + swift build

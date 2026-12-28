@@ -1,7 +1,7 @@
 //! Compile-time channel: the only source of channel-dependent names in
 //! the Rust crates.
 //!
-//! `CLANKERD_INTERNAL_CHANNEL=stable|dev` at build time (see `build.rs`,
+//! `CKBUILD_CHANNEL=stable|dev` at build time (see `build.rs`,
 //! which sets `cfg(clankerd_stable)`); dev is the default. Every crate
 //! takes program, helper, directory, pool and signing names from here,
 //! never from literals. CMakeLists.txt and `verify-package.py` duplicate

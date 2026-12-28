@@ -56,9 +56,8 @@ contents and signatures, checksums, no Homebrew paths, and symlinked CLIs:
 mise exec -- cmake --build --preset stable --target verify-package
 ```
 
-It needs administrator authorization for `sudo … helper install` (the
-password may be supplied as `CLANKERD_INTERNAL_VM_PASSWORD`; never store it
-in the repo) and registry access for `alpine:3.20`. On success it prints
+It needs administrator authorization for `sudo … helper install` and
+registry access for `alpine:3.20`. On success it prints
 only `verify-package: OK`; on failure one `FAIL <check>: expected …, got …`
 line per failed check. It uses isolated state/cache/runtime directories,
 removes only what it created, and leaves the helpers as it found them.

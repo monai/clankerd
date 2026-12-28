@@ -125,9 +125,9 @@ def bundle_file_listing(app: Path) -> list[str]:
     return sorted(listing)
 
 NOTARIZE_VARS = (
-    "CLANKERD_NOTARIZE_APPLE_ID",
-    "CLANKERD_NOTARIZE_TEAM_ID",
-    "CLANKERD_NOTARIZE_APP_PASSWORD",
+    "CKBUILD_NOTARIZE_APPLE_ID",
+    "CKBUILD_NOTARIZE_TEAM_ID",
+    "CKBUILD_NOTARIZE_APP_PASSWORD",
 )
 
 
@@ -139,22 +139,11 @@ def workspace_version(source: Path) -> str:
     return match.group(1)
 
 
-def commit_sha(source: Path) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(source), "rev-parse", "--short", "HEAD"],
-        capture_output=True, text=True,
-    )
-    if result.returncode == 0 and result.stdout.strip():
-        return result.stdout.strip()
-    # The VM work copy is not a git checkout; its sync recipe records HEAD.
-    return (source / ".synced-from").read_text().strip()
-
-
 def asset_base(channel: str, source: Path) -> str:
     version = workspace_version(source)
     if channel == "stable":
         return f"clankerd-{version}-aarch64-apple-darwin"
-    return f"clankerd-dev-{version}-g{commit_sha(source)}-aarch64-apple-darwin"
+    return f"clankerd-dev-{version}-aarch64-apple-darwin"
 
 
 def expected_asset_names(base: str) -> set[str]:
@@ -288,12 +277,6 @@ def input_version(source: Path, name: str) -> str:
 def sudo_env(args, env):
     # sudo drops custom variables, so forward the CLANKERD_* ones explicitly.
     forward = [f"{k}={v}" for k, v in env.items() if k.startswith("CLANKERD_")]
-    password = os.environ.get("CLANKERD_INTERNAL_VM_PASSWORD")
-    if password:
-        return subprocess.run(
-            ["sudo", "-S", "env", *forward, *args], input=password + "\n",
-            capture_output=True, text=True, timeout=300, env=env,
-        )
     return run(["sudo", "-n", "env", *forward, *args], env=env, timeout=300)
 
 
@@ -577,12 +560,6 @@ def check_helper(prefix, channel, info, base_env, fake_env, fail):
         restore_helper(cli, channel, was_registered, base_env, fail)
 
 def sudo_run(*args):
-    password = os.environ.get("CLANKERD_INTERNAL_VM_PASSWORD")
-    if password:
-        return subprocess.run(
-            ["sudo", "-S", *args], input=password + "\n",
-            capture_output=True, text=True, timeout=60,
-        )
     return run(["sudo", "-n", *args], timeout=60)
 
 
@@ -1004,7 +981,7 @@ def main(argv=None) -> int:
                     fail("protocol-mismatch-log", f"helper log names client {bumped_version} and helper {current_version}", log_text[-400:])
         # Restore source and the ad hoc release, then the helper as found.
         protocol_file.write_text(original_protocol)
-        configured = run(["cmake", "--preset", args.channel, "-DCLANKERD_INTERNAL_SIGNING_IDENTITY=-"], cwd=source, timeout=300)
+        configured = run(["cmake", "--preset", args.channel, "-DCKBUILD_SIGNING_IDENTITY=-"], cwd=source, timeout=300)
         rebuilt = run(["cmake", "--build", "--preset", args.channel, "--target", "release"], cwd=source, timeout=1800)
         if configured.returncode != 0 or rebuilt.returncode != 0:
             fail("protocol-restore", f"release rebuild with protocol {current_version} exits 0", f"configure {configured.returncode}, build {rebuilt.returncode}")
@@ -1016,7 +993,7 @@ def main(argv=None) -> int:
             protocol_state.cleanup()
 
     bad = run(["cmake", "--preset", args.channel,
-               "-DCLANKERD_INTERNAL_SIGNING_IDENTITY=Developer ID Application: Nobody"],
+               "-DCKBUILD_SIGNING_IDENTITY=Developer ID Application: Nobody"],
               cwd=source, timeout=300)
     built_bad = run(["cmake", "--build", "--preset", args.channel, "--target", "release"],
                     cwd=source, timeout=1800)
@@ -1027,7 +1004,7 @@ def main(argv=None) -> int:
         "could not be found in the keychain", "identity not found", "no identity")):
         fail("bad-identity", "codesign's identity-not-found error", combined[-400:])
     restored = run(["cmake", "--preset", args.channel,
-                    "-DCLANKERD_INTERNAL_SIGNING_IDENTITY=-"], cwd=source, timeout=300)
+                    "-DCKBUILD_SIGNING_IDENTITY=-"], cwd=source, timeout=300)
     rebuilt = run(["cmake", "--build", "--preset", args.channel, "--target", "release"],
                   cwd=source, timeout=1800)
     if restored.returncode != 0 or rebuilt.returncode != 0:
