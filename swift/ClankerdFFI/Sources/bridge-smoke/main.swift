@@ -67,7 +67,7 @@ do {
     case "events":
         let engine = try engineOpen(options: defaultOptions())
         let events = try engine.events()
-        for await event in events.stream() {
+        for try await event in events.stream() {
             if let code = event.exitCode {
                 print("\(timestamp(event.timeMs)) \(event.action) \(event.machineName) exit \(code)")
             } else {
@@ -83,7 +83,7 @@ do {
         if args.first == "exec-cancel" {
             let task = Task {
                 do {
-                    for await chunk in stream.chunks() { printChunk(chunk) }
+                    for try await chunk in stream.chunks() { printChunk(chunk) }
                 } catch { fail(error) }
             }
             try await Task.sleep(for: .seconds(1))
@@ -91,7 +91,7 @@ do {
             _ = await task.value
             print("cancelled")
         } else {
-            for await chunk in stream.chunks() {
+            for try await chunk in stream.chunks() {
                 printChunk(chunk)
             }
         }
@@ -106,14 +106,14 @@ do {
         }
         try stdin.write(data: Data("hello\n".utf8))
         stdin.close()
-        for await chunk in stream.chunks() {
+        for try await chunk in stream.chunks() {
             printChunk(chunk)
         }
 
     case "logs":
         guard args.count == 2 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke logs <machine>")) }
         let stream = try machineLogs(args: MachineLogsArgs(machine: args[1]))
-        for await chunk in stream.chunks() {
+        for try await chunk in stream.chunks() {
             FileHandle.standardOutput.write(Data(chunk))
         }
 
