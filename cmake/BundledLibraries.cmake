@@ -37,8 +37,9 @@ add_custom_command(OUTPUT "${CKBUILD_KRUN_STAMP}"
     COMMAND "${CMAKE_COMMAND}" -E rm -rf "${CKBUILD_KRUN_SOURCE}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CKBUILD_BUNDLED_SOURCE_DIR}"
     COMMAND "${CKBUILD_TAR}" -xzf "${libkrun_ARCHIVE}" -C "${CKBUILD_BUNDLED_SOURCE_DIR}"
-    COMMAND "${CMAKE_COMMAND}" -E env "LIBCLANG_PATH=${CKBUILD_LIBCLANG_DIR}" "RUSTFLAGS=-Lnative=${CKBUILD_LIBCLANG_DIR} -C link-arg=-Wl,-headerpad_max_install_names" "${CKBUILD_MAKE}" -C "${CKBUILD_KRUN_SOURCE}" BLK=1 NET=1 TIMESYNC=1
+    COMMAND "${CMAKE_COMMAND}" -E env "LIBCLANG_PATH=${CKBUILD_LIBCLANG_DIR}" "RUSTFLAGS=-Lnative=${CKBUILD_LIBCLANG_DIR} -C link-arg=-Wl,-rpath,${CKBUILD_LIBCLANG_DIR} -C link-arg=-Wl,-headerpad_max_install_names" "${CKBUILD_MAKE}" -C "${CKBUILD_KRUN_SOURCE}" BLK=1 NET=1 TIMESYNC=1
     COMMAND "${CKBUILD_MAKE}" -C "${CKBUILD_KRUN_SOURCE}" "PREFIX=${CKBUILD_BUNDLED_PREFIX}" install
+    COMMAND "${CKBUILD_INSTALL_NAME_TOOL}" -delete_rpath "${CKBUILD_LIBCLANG_DIR}" "${CKBUILD_BUNDLED_LIB_DIR}/libkrun.1.dylib"
     COMMAND "${CKBUILD_INSTALL_NAME_TOOL}" -id "@rpath/libkrun.1.dylib" -add_rpath "@executable_path/lib" "${CKBUILD_BUNDLED_LIB_DIR}/libkrun.1.dylib"
     COMMAND "${CMAKE_COMMAND}" -E touch "${CKBUILD_KRUN_STAMP}"
     DEPENDS "${libkrun_ARCHIVE}" "${CLANKERD_INPUTS}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BundledLibraries.cmake"
