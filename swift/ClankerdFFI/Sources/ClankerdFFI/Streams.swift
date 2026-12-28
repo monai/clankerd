@@ -8,7 +8,7 @@ import Foundation
 private func makeStream<Element>(
     next: @escaping () async throws -> Element?,
     cancel: @escaping () -> Void
-) -> AsyncThrowingStream<Element, ClankerdError> {
+) -> AsyncThrowingStream<Element, any Error> {
     AsyncThrowingStream(bufferingPolicy: .unbounded) { continuation in
         let task = Task {
             do {
@@ -21,10 +21,8 @@ private func makeStream<Element>(
                     continuation.yield(element)
                 }
                 continuation.finish()
-            } catch let error as ClankerdError {
-                continuation.finish(throwing: error)
             } catch {
-                continuation.finish(throwing: ClankerdError.system(message: "\(error)"))
+                continuation.finish(throwing: error)
             }
         }
         continuation.onTermination = { _ in
@@ -35,28 +33,28 @@ private func makeStream<Element>(
 }
 
 extension MachineExecStream {
-    func chunks() -> AsyncThrowingStream<OutputChunk, ClankerdError> {
+    func chunks() -> AsyncThrowingStream<OutputChunk, any Error> {
         let stream = self
         return makeStream(next: { try await stream.next() }, cancel: { stream.cancel() })
     }
 }
 
 extension MachineRunStream {
-    func chunks() -> AsyncThrowingStream<OutputChunk, ClankerdError> {
+    func chunks() -> AsyncThrowingStream<OutputChunk, any Error> {
         let stream = self
         return makeStream(next: { try await stream.next() }, cancel: { stream.cancel() })
     }
 }
 
 extension MachineLogsStream {
-    func chunks() -> AsyncThrowingStream<[UInt8], ClankerdError> {
+    func chunks() -> AsyncThrowingStream<[UInt8], any Error> {
         let stream = self
-        return makeStream(next: { try await stream.next() }, cancel: {})
+        return makeStream(next: { try await stream.next().map { Array($0) } }, cancel: {})
     }
 }
 
 extension EngineEventsStream {
-    func stream() -> AsyncThrowingStream<EngineEvent, ClankerdError> {
+    func stream() -> AsyncThrowingStream<EngineEvent, any Error> {
         let events = self
         return makeStream(next: { try await events.next() }, cancel: {})
     }
