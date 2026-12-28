@@ -174,11 +174,6 @@ class ChannelIdentities(unittest.TestCase):
         self.assertFalse(vp.version_output_ok("vmctl-dev 0.1.0 (dev)\n", "stable", "0.1.0"))
         self.assertFalse(vp.version_output_ok("vmctl 9.9.9 (stable)\n", "stable", "0.1.0"))
 
-    def test_weak_check_count(self):
-        self.assertEqual(vp.count_weak_check_lines("weak caller check: x\nrejected\n"), 1)
-        self.assertEqual(vp.count_weak_check_lines("weak caller check\nweak caller check\n"), 2)
-        self.assertEqual(vp.count_weak_check_lines(""), 0)
-
     def test_default_state_dir_is_channel_named_under_home(self):
         from pathlib import Path
         self.assertEqual(

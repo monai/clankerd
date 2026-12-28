@@ -156,7 +156,7 @@ fn run(options: EngineOptions, command: Command, output: Output) -> Result<u8, E
     if let Command::Helper(helper) = command {
         return match helper {
             clankerd_commands::HelperCommand::Install => {
-                clankerd_commands::helper::install(&options)?;
+                clankerd_commands::helper::install()?;
                 Ok(0)
             }
             clankerd_commands::HelperCommand::Uninstall => {

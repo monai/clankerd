@@ -35,7 +35,7 @@ build/artifact/darwin-arm64/vmctl helper status
 build/artifact/darwin-arm64/vmctl helper status --output json
 ```
 
-`helper status` reports whether the helper is installed and running, its installed version, this binary's version and whether they match. `sudo … helper uninstall` removes only this channel's helper. `vmctl helper` is a `vmctl` command group (`install`, `status`, `uninstall`), outside the contract's resources and not exposed by MCP. `install` refuses while machines of the channel use networking, naming them; `uninstall` stops and removes only this channel's helper and plist.
+`helper status` reports whether the helper is installed and running, its installed version, this binary's version and whether they match. `sudo … helper uninstall` removes only this channel's helper. `vmctl helper` is a `vmctl` command group (`install`, `status`, `uninstall`), outside the contract's resources and not exposed by MCP. `uninstall` stops and removes only this channel's helper and plist.
 
 Keep a `homebrew` preset's `build/artifact/` together and its Homebrew
 libraries installed: those host binaries retain runtime paths to them. The
@@ -73,8 +73,8 @@ These CMake targets are macOS-only and use the `dev` or `stable` preset:
   `stable` preset it builds both channels' `release` and `bundle-payload`
   outputs, then checks both layouts of both channels — version/channel,
   fake-hypervisor lifecycle, exec, volumes, networks and images, helper
-  install/status/reinstall/in-use/uninstall, foreign-caller, protocol and
-  store-version mismatches, MCP seeing CLI changes, signatures, entitlements,
+  install/status/reinstall/uninstall, store-version mismatches, MCP seeing
+  CLI changes, signatures, entitlements,
   checksums, no Homebrew paths and symlinked CLIs. It prints only
   `verify-package: OK` on success and `FAIL <check>: expected …, got …` per
   failed check otherwise, and leaves the helpers as it found them.

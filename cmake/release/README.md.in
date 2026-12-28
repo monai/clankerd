@@ -35,8 +35,7 @@ sudo @CKBUILD_CLI_PROGRAM@ helper install
 ```
 
 `helper install` requires root, finds the helper in this archive,
-replaces any installed helper of this channel, and refuses while
-machines of this channel use networking (naming them). The helper
+replaces any installed helper of this channel. The helper
 runs as root from `/Library/PrivilegedHelperTools/`, never from the
 extracted folder. `helper status` reports whether it is installed and
 running, its installed version, this binary's version and whether they

@@ -48,8 +48,8 @@ the `stable` preset it builds both channels' `release` and `bundle-payload`
 outputs and checks both layouts of both channels: version/channel, the
 fake-hypervisor lifecycle, exec with and without a terminal, volumes,
 networks and images, side-by-side state and helpers, helper
-install/status/reinstall/in-use refusal/uninstall, foreign-caller rejection,
-protocol and store-version mismatches, MCP seeing CLI changes, archive
+install/status/reinstall/uninstall, store-version mismatches, MCP seeing
+CLI changes, archive
 contents and signatures, checksums, no Homebrew paths, and symlinked CLIs:
 
 ```sh

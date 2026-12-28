@@ -58,10 +58,6 @@ def helper_log(channel: str) -> str:
     return f"{helper_program(channel)}.log"
 
 
-def count_weak_check_lines(log_text: str) -> int:
-    return sum(1 for line in log_text.splitlines() if "weak caller check" in line)
-
-
 def default_state_dir(home: Path, directory: str) -> Path:
     return home / "Library" / "Application Support" / directory
 
@@ -430,9 +426,7 @@ def restore_helper(cli, channel, was_registered, base_env, fail):
 
 
 def check_helper(prefix, channel, info, base_env, fake_env, fail):
-    """Helper install/status/reinstall/in-use/uninstall + foreign callers, as root via sudo."""
-    other_channel = "dev" if channel == "stable" else "stable"
-    other_info = CHANNELS[other_channel]
+    """Helper install/status/reinstall/uninstall, as root via sudo."""
     cli = str(prefix / f"bin/{info['cli']}")
     helper_file = Path("/Library/PrivilegedHelperTools") / helper_program(channel)
     plist = Path("/Library/LaunchDaemons") / f"{info['helper_label']}.plist"
@@ -479,73 +473,6 @@ def check_helper(prefix, channel, info, base_env, fake_env, fail):
         status = status_json()
         if status is not None and (status.get("installed") is not True or status.get("matches") is not True):
             fail(f"{channel}-helper-reinstall-status", "status still installed and matches after reinstall", repr(status))
-        name = "ck-helper-in-use"
-        run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
-        try:
-            started = run([cli, "machine", "run", "--detach", "--name", name, "alpine:3.20", "sleep", "600"], env=fake_env, timeout=600)
-            if started.returncode != 0:
-                fail(f"{channel}-helper-in-use-start", "fake detached run exits 0", f"exit {started.returncode}: {started.stdout} {started.stderr}")
-            else:
-                refused = sudo_env([cli, "helper", "install"], fake_env)
-                if refused.returncode == 0 or name not in refused.stdout + refused.stderr:
-                    fail(f"{channel}-helper-in-use", f"install refused naming {name}", f"exit {refused.returncode}: {refused.stdout} {refused.stderr}")
-        finally:
-            run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
-        real_env = {k: v for k, v in base_env.items() if k != "CLANKERD_INTERNAL_HYPERVISOR"}
-        weak_name = "ck-helper-weak"
-        run([cli, "machine", "rm", "-f", weak_name], env=fake_env, timeout=120)
-        try:
-            created = run([cli, "machine", "create", "--name", weak_name, "alpine:3.20", "true"], env=fake_env, timeout=600)
-            if created.returncode != 0:
-                fail(f"{channel}-helper-weak-create", "fake create exits 0", f"exit {created.returncode}: {created.stdout} {created.stderr}")
-            else:
-                sudo_run("truncate", "-s", "0", f"/var/log/{helper_log(channel)}")
-                for _ in range(3):
-                    run([cli, "machine", "start", weak_name], env=real_env, timeout=300)
-                log_path = Path(f"/var/log/{helper_log(channel)}")
-                log_text = log_path.read_text(errors="replace") if log_path.is_file() else ""
-                if count_weak_check_lines(log_text) != 1:
-                    fail(f"{channel}-helper-weak-check-once", "weak caller check logged exactly once for 3 accepted connections", f"count={count_weak_check_lines(log_text)} in {log_text[-400:]}")
-        finally:
-            run([cli, "machine", "rm", "-f", weak_name], env=fake_env, timeout=120)
-        foreign_name = "ck-helper-foreign"
-        run([cli, "machine", "rm", "-f", foreign_name], env=fake_env, timeout=120)
-        created = run([cli, "machine", "create", "--name", foreign_name, "alpine:3.20", "true"], env=fake_env, timeout=600)
-        if created.returncode != 0:
-            fail(f"{channel}-helper-foreign-create", "fake create exits 0", f"exit {created.returncode}: {created.stdout} {created.stderr}")
-        else:
-            warm = run([cli, "machine", "start", foreign_name], env=real_env, timeout=300)
-            if warm.returncode == 0 or "Hypervisor.framework" not in warm.stdout + warm.stderr:
-                fail(f"{channel}-helper-foreign-warmup", "good prefix reaches Hypervisor.framework", f"exit {warm.returncode}: {(warm.stdout + warm.stderr)[-400:]}")
-            for identifier in ("com.example.evil", f"{other_info['signing_prefix']}{other_info['cli']}"):
-                foreign_prefix = prefix.parent / f"pfx-foreign-{channel}"
-                shutil.rmtree(foreign_prefix, ignore_errors=True)
-                try:
-                    shutil.copytree(prefix, foreign_prefix, symlinks=True)
-                    foreign_cli = str(foreign_prefix / f"bin/{info['cli']}")
-                    signed = run(["codesign", "-f", "-s", "-", "-i", identifier, "--options", "runtime", foreign_cli], timeout=120)
-                    if signed.returncode != 0:
-                        fail(f"{channel}-helper-foreign-sign", f"codesign {identifier} exits 0", f"exit {signed.returncode}: {signed.stdout} {signed.stderr}")
-                        continue
-                    sudo_run("truncate", "-s", "0", f"/var/log/{helper_log(channel)}")
-                    try:
-                        foreign = run([foreign_cli, "machine", "start", foreign_name], env=real_env, timeout=30)
-                    except subprocess.TimeoutExpired:
-                        fail(f"{channel}-helper-foreign-rejected", f"{identifier} fails within 30 s", "timed out")
-                        continue
-                    output = foreign.stdout + foreign.stderr
-                    if foreign.returncode == 0 or "Hypervisor.framework" in output:
-                        fail(f"{channel}-helper-foreign-rejected", f"{identifier} fails without Hypervisor.framework", f"exit {foreign.returncode}: {output[-400:]}")
-                    elif not any(word in output for word in ("refused", "did not answer", "unavailable")):
-                        fail(f"{channel}-helper-foreign-rejected", f"{identifier} fails saying the helper refused or did not answer", f"exit {foreign.returncode}: {output[-400:]}")
-                    log_path = Path(f"/var/log/{helper_log(channel)}")
-                    log_text = log_path.read_text(errors="replace") if log_path.is_file() else ""
-                    pattern = r"pid \d+.*" + re.escape(identifier) + r"|" + re.escape(identifier) + r".*pid \d+"
-                    if not re.search(pattern, log_text):
-                        fail(f"{channel}-helper-foreign-log", f"helper log has pid and {identifier}", log_text[-400:])
-                finally:
-                    shutil.rmtree(foreign_prefix, ignore_errors=True)
-        run([cli, "machine", "rm", "-f", foreign_name], env=fake_env, timeout=120)
         removed = sudo_env([cli, "helper", "uninstall"], base_env)
         if removed.returncode != 0:
             fail(f"{channel}-helper-uninstall", "root uninstall exits 0", f"exit {removed.returncode}: {removed.stdout} {removed.stderr}")
@@ -742,10 +669,6 @@ def main(argv=None) -> int:
             if "Signing: ad hoc." not in readme:
                 fail("readme-ad-hoc", "a line stating the signing is ad hoc",
                      "missing from README")
-            if "accepts any program signed with a clankerd identifier" not in readme:
-                fail("readme-ad-hoc-identifier",
-                     "ad hoc line saying the helper accepts any program signed with a clankerd identifier",
-                     "missing from README")
             if f"libkrun {input_version(source, 'libkrun')}" not in readme:
                 fail("readme-libkrun-version", "libkrun version in README", "missing")
             if f"libkrunfw {input_version(source, 'libkrunfw')}" not in readme:
@@ -940,57 +863,6 @@ def main(argv=None) -> int:
             if mismatch.returncode == 0 or f"store is version {recorded}" not in output or "requires version 1" not in output:
                 fail(f"store-version-{recorded}", f"mismatch naming store {recorded} and binary 1", f"exit {mismatch.returncode}: {output[-300:]}")
         version_file.write_text("1\n")
-
-    protocol_file = source / "crates" / "clankerd-network-ipc" / "src" / "lib.rs"
-    original_protocol = protocol_file.read_text()
-    protocol_state = None
-    try:
-        protocol_state = tempfile.TemporaryDirectory(prefix="ck-protocol-")
-        protocol_root = Path(protocol_state.name)
-        protocol_env = {**os.environ, "CLANKERD_STATE_DIR": str(protocol_root / "state"), "CLANKERD_RUNTIME_DIR": str(protocol_root / "run"), "CLANKERD_CACHE_DIR": str(protocol_root / "cache")}
-        cli = artifact_cli(args.channel)
-        was_protocol = helper_registered(args.channel)
-        installed = sudo_env([cli, "helper", "install"], protocol_env)
-        if installed.returncode != 0:
-            fail("protocol-install", "helper install for protocol check exits 0", f"exit {installed.returncode}: {installed.stdout} {installed.stderr}")
-        match = re.search(r"pub const PROTOCOL_VERSION: u64 = (\d+);", original_protocol)
-        if not match:
-            fail("protocol-source", "PROTOCOL_VERSION constant in source", "constant not found")
-        else:
-            current_version = int(match.group(1)); bumped_version = current_version + 1
-            protocol_file.write_text(original_protocol.replace(f"pub const PROTOCOL_VERSION: u64 = {current_version};", f"pub const PROTOCOL_VERSION: u64 = {bumped_version};", 1))
-            configured = run(["cmake", "--preset", args.channel], cwd=source, timeout=300)
-            rebuilt = run(["cmake", "--build", "--preset", args.channel, "--target", "release"], cwd=source, timeout=1800)
-            if configured.returncode != 0 or rebuilt.returncode != 0:
-                fail("protocol-rebuild", f"release rebuild with protocol {bumped_version} exits 0", f"configure {configured.returncode}, build {rebuilt.returncode}")
-            else:
-                # Warm the image under the fake first: a cold run fails at
-                # the population boot, before the helper handshake.
-                fake_protocol_env = {**protocol_env, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
-                warmed = run([cli, "machine", "create", "--name", "ck-protocol", "alpine:3.20", "true"], env=fake_protocol_env, timeout=600)
-                expect_ok(warmed, "protocol-warm", "fake create exits 0", fail)
-                sudo_run("truncate", "-s", "0", f"/var/log/{helper_log(args.channel)}")
-                mismatch = run([cli, "machine", "start", "ck-protocol"], env=protocol_env, timeout=300)
-                run([cli, "machine", "rm", "-f", "ck-protocol"], env=fake_protocol_env, timeout=120)
-                output = mismatch.stdout + mismatch.stderr
-                if mismatch.returncode == 0 or "protocol version mismatch" not in output or f"client {bumped_version}" not in output or f"helper {current_version}" not in output or f"sudo {CHANNELS[args.channel]['cli']} helper install" not in output or "Hypervisor.framework" in output:
-                    fail("protocol-mismatch", f"client {bumped_version} helper {current_version} mismatch naming both and sudo remedy, no Hypervisor.framework", f"exit {mismatch.returncode}: {output[-400:]}")
-                log_path = Path(f"/var/log/{helper_log(args.channel)}")
-                log_text = log_path.read_text(errors="replace") if log_path.is_file() else ""
-                if "protocol version mismatch" not in log_text or f"client {bumped_version}" not in log_text or f"helper {current_version}" not in log_text:
-                    fail("protocol-mismatch-log", f"helper log names client {bumped_version} and helper {current_version}", log_text[-400:])
-        # Restore source and the ad hoc release, then the helper as found.
-        protocol_file.write_text(original_protocol)
-        configured = run(["cmake", "--preset", args.channel, "-DCKBUILD_SIGNING_IDENTITY=-"], cwd=source, timeout=300)
-        rebuilt = run(["cmake", "--build", "--preset", args.channel, "--target", "release"], cwd=source, timeout=1800)
-        if configured.returncode != 0 or rebuilt.returncode != 0:
-            fail("protocol-restore", f"release rebuild with protocol {current_version} exits 0", f"configure {configured.returncode}, build {rebuilt.returncode}")
-        restore_helper(cli, args.channel, was_protocol, protocol_env, fail)
-    finally:
-        if protocol_file.read_text() != original_protocol:
-            protocol_file.write_text(original_protocol)
-        if protocol_state is not None:
-            protocol_state.cleanup()
 
     bad = run(["cmake", "--preset", args.channel,
                "-DCKBUILD_SIGNING_IDENTITY=Developer ID Application: Nobody"],

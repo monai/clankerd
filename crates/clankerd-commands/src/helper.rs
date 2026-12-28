@@ -4,11 +4,10 @@
 //! one is published (archive, bundle) and generates it from the channel
 //! constants only in the build tree, where no plist is published.
 
-use crate::EngineOptions;
+use libclankerd::Error;
 use libclankerd::channel::{
     CLI_PROGRAM, HELPER_LABEL, HELPER_LOG, HELPER_PROGRAM, ROGER_ROGER_BUNDLE_ID,
 };
-use libclankerd::{Engine, Error, MachineStatus, MachineSummary, NetworkSelection};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -57,21 +56,6 @@ pub fn helper_plist() -> String {
 </plist>
 "#
     )
-}
-
-/// A running machine uses networking unless its network is `none`;
-/// the fake hypervisor skips attachment but the saved choice still
-/// counts, so a running networked machine blocks a helper replacement.
-pub fn uses_networking(status: MachineStatus, network: &NetworkSelection) -> bool {
-    status == MachineStatus::Running && !matches!(network, NetworkSelection::None)
-}
-
-pub fn in_use_names(machines: &[MachineSummary]) -> Vec<String> {
-    machines
-        .iter()
-        .filter(|machine| uses_networking(machine.state.status, &machine.host_config.network))
-        .map(|machine| machine.name.clone())
-        .collect()
 }
 
 /// Second token of a helper `--version` line (`clankerd-network 0.1.0 (dev)`).
@@ -171,14 +155,7 @@ fn install_text(text: &str, destination: &Path) -> Result<(), Error> {
     install_contents(text.as_bytes(), destination, 0o644)
 }
 
-fn state_dir_for(options: &EngineOptions) -> Result<PathBuf, Error> {
-    match &options.common.state_dir {
-        Some(dir) => Ok(dir.clone()),
-        None => Ok(libclankerd::EngineConfig::for_user()?.state_dir),
-    }
-}
-
-pub fn install(options: &EngineOptions) -> Result<(), Error> {
+pub fn install() -> Result<(), Error> {
     require_root("install")?;
     let executable = std::fs::canonicalize(std::env::current_exe()?)
         .map_err(|error| Error::unavailable(format!("resolving current executable: {error}")))?;
@@ -190,17 +167,6 @@ pub fn install(options: &EngineOptions) -> Result<(), Error> {
             source.display(),
             executable.display()
         )));
-    }
-    let state_dir = state_dir_for(options)?;
-    if state_dir.exists() {
-        let engine = Engine::new(options.config(false)?)?;
-        let in_use = in_use_names(&engine.list(false)?);
-        if !in_use.is_empty() {
-            return Err(Error::conflict(format!(
-                "network helper is in use by running machine(s): {}; stop them before running `sudo {CLI_PROGRAM} helper install`",
-                in_use.join(", ")
-            )));
-        }
     }
     bootout()?;
     let helper_dir = installed_helper_path()
