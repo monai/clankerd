@@ -347,7 +347,9 @@ version = "0.1.0"
 dependencies = [
  "clankerd-commands",
  "libclankerd",
+ "serde_json",
  "tempfile",
+ "test-support",
  "uniffi",
 ]
 

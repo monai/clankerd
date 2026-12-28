@@ -5,14 +5,16 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Diagnostic {
-    pub origin: &'static str,
+    pub origin: String,
     pub target: Option<String>,
     pub kind: String,
     pub message: String,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Operation {
     #[schemars(
         description = "Supplied resource reference or requested creation name. Null for unnamed creation."
@@ -25,14 +27,16 @@ pub struct Operation {
     pub success: bool,
     pub error: Option<Diagnostic>,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct MachineRecord {
     #[serde(flatten)]
     pub summary: MachineSummaryRecord,
     pub workload: Option<WorkloadRecord>,
 }
 pub type EpochMillis = u64;
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct MachineSummaryRecord {
     pub id: String,
     pub name: String,
@@ -44,7 +48,8 @@ pub struct MachineSummaryRecord {
     pub state: StateRecord,
     pub network_status: Option<NetworkStatusRecord>,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ConfigRecord {
     pub image: String,
     pub entrypoint: Vec<String>,
@@ -56,7 +61,8 @@ pub struct ConfigRecord {
     pub open_stdin: bool,
     pub stop_signal: String,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct HostRecord {
     /// The virtual network's ID, or null when the machine has no network
     /// (`--network none`). Its mode, family parts and bridge
@@ -68,26 +74,47 @@ pub struct HostRecord {
     pub socket_bindings: Vec<SocketRecord>,
     pub pull_policy: String,
 }
-#[derive(Serialize, JsonSchema)]
+/// UniFFI-friendly form of [`BindSemantics`], which has no UniFFI derive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum BindSemanticsRecord {
+    Simplified,
+    Complete,
+}
+
+impl From<BindSemantics> for BindSemanticsRecord {
+    fn from(semantics: BindSemantics) -> Self {
+        match semantics {
+            BindSemantics::Simplified => Self::Simplified,
+            BindSemantics::Complete => Self::Complete,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum MountRecord {
     Bind {
         source: String,
         target: String,
         read_only: bool,
-        semantics: BindSemantics,
+        semantics: BindSemanticsRecord,
     },
     Volume {
         name: String,
         target: String,
     },
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SocketRecord {
     pub host_path: String,
     pub guest_path: String,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct StateRecord {
     pub status: String,
     pub exit_code: i32,
@@ -96,13 +123,15 @@ pub struct StateRecord {
     pub started_at: Option<EpochMillis>,
     pub finished_at: Option<EpochMillis>,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum WorkloadRecord {
     Running,
     Exited { exit_code: i32 },
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct NetworkStatusRecord {
     pub addresses: Vec<String>,
     pub address_details: Vec<AddressRecord>,
@@ -113,7 +142,8 @@ pub struct NetworkStatusRecord {
     pub ipv6: FamilyRecord,
     pub diagnostic: String,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct AddressRecord {
     pub address: String,
     pub prefix_len: u8,
@@ -123,7 +153,8 @@ pub struct AddressRecord {
     pub dad_failed: bool,
     pub deprecated: bool,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct RouteRecord {
     pub destination: String,
     pub prefix_len: u8,
@@ -131,7 +162,8 @@ pub struct RouteRecord {
     pub interface: String,
     pub metric: u32,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct FamilyRecord {
     pub local_available: bool,
     pub default_route: bool,
@@ -144,18 +176,18 @@ impl From<clankerd_proto::guest::FamilyConnectivity> for FamilyRecord {
         }
     }
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SubnetRecord {
     pub address: String,
     pub prefix_len: u8,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct FamilyPartRecord {
     pub subnets: Vec<SubnetRecord>,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct VirtualNetworkRecord {
     pub id: String,
@@ -169,14 +201,16 @@ pub struct VirtualNetworkRecord {
     pub bridge_interface: Option<String>,
     pub created: EpochMillis,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct VolumeRecord {
     pub name: String,
     pub disk_path: String,
     pub disk_size: u64,
     pub created: EpochMillis,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 #[schemars(rename = "ImageRecord")]
 pub struct OciImageRecord {
     pub id: String,
@@ -186,7 +220,8 @@ pub struct OciImageRecord {
     pub size: u64,
     pub pulled: EpochMillis,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LayerRecord {
     pub digest: String,
     pub media_type: String,
@@ -273,7 +308,7 @@ impl From<MachineSummary> for MachineSummaryRecord {
                             source: source.display().to_string(),
                             target: target.display().to_string(),
                             read_only,
-                            semantics,
+                            semantics: semantics.into(),
                         },
                         Mount::Volume { name, target, .. } => MountRecord::Volume {
                             name,
@@ -401,7 +436,7 @@ pub enum Output {
 impl Diagnostic {
     pub fn operation(target: Option<&str>, error: &Error) -> Self {
         Self {
-            origin: "operation",
+            origin: "operation".to_owned(),
             target: target.map(str::to_owned),
             kind: format!("{:?}", error.kind()),
             message: error.to_string(),

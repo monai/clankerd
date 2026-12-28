@@ -243,9 +243,164 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINEEXECSTREAM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINEEXECSTREAM
+uint64_t uniffi_clankerd_ffi_fn_clone_machineexecstream(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_MACHINEEXECSTREAM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_MACHINEEXECSTREAM
+void uniffi_clankerd_ffi_fn_free_machineexecstream(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINEEXECSTREAM_COLLECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINEEXECSTREAM_COLLECT
+RustBuffer uniffi_clankerd_ffi_fn_method_machineexecstream_collect(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINELOGSSTREAM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINELOGSSTREAM
+uint64_t uniffi_clankerd_ffi_fn_clone_machinelogsstream(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_MACHINELOGSSTREAM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_MACHINELOGSSTREAM
+void uniffi_clankerd_ffi_fn_free_machinelogsstream(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINELOGSSTREAM_COLLECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINELOGSSTREAM_COLLECT
+RustBuffer uniffi_clankerd_ffi_fn_method_machinelogsstream_collect(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINERUNSTREAM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINERUNSTREAM
+uint64_t uniffi_clankerd_ffi_fn_clone_machinerunstream(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_MACHINERUNSTREAM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_MACHINERUNSTREAM
+void uniffi_clankerd_ffi_fn_free_machinerunstream(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_COLLECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_COLLECT
+RustBuffer uniffi_clankerd_ffi_fn_method_machinerunstream_collect(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_IMAGE_LS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_IMAGE_LS
+RustBuffer uniffi_clankerd_ffi_fn_func_image_ls(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_IMAGE_PULL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_IMAGE_PULL
+RustBuffer uniffi_clankerd_ffi_fn_func_image_pull(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_IMAGE_RM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_IMAGE_RM
+RustBuffer uniffi_clankerd_ffi_fn_func_image_rm(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_CREATE
+RustBuffer uniffi_clankerd_ffi_fn_func_machine_create(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_EXEC
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_EXEC
+uint64_t uniffi_clankerd_ffi_fn_func_machine_exec(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_INSPECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_INSPECT
+RustBuffer uniffi_clankerd_ffi_fn_func_machine_inspect(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_KILL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_KILL
+RustBuffer uniffi_clankerd_ffi_fn_func_machine_kill(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_LOGS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_LOGS
+uint64_t uniffi_clankerd_ffi_fn_func_machine_logs(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_LS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_LS
+RustBuffer uniffi_clankerd_ffi_fn_func_machine_ls(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_REIMAGE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_REIMAGE
+RustBuffer uniffi_clankerd_ffi_fn_func_machine_reimage(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_RM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_RM
+RustBuffer uniffi_clankerd_ffi_fn_func_machine_rm(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_RUN
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_RUN
+RustBuffer uniffi_clankerd_ffi_fn_func_machine_run(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_START
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_START
+RustBuffer uniffi_clankerd_ffi_fn_func_machine_start(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_STOP
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_STOP
+RustBuffer uniffi_clankerd_ffi_fn_func_machine_stop(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_UPDATE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_MACHINE_UPDATE
+RustBuffer uniffi_clankerd_ffi_fn_func_machine_update(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_NETWORK_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_NETWORK_CREATE
+RustBuffer uniffi_clankerd_ffi_fn_func_network_create(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_NETWORK_INSPECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_NETWORK_INSPECT
+RustBuffer uniffi_clankerd_ffi_fn_func_network_inspect(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_NETWORK_LS
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_NETWORK_LS
 RustBuffer uniffi_clankerd_ffi_fn_func_network_ls(RustBuffer _args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_NETWORK_RM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_NETWORK_RM
+RustBuffer uniffi_clankerd_ffi_fn_func_network_rm(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_VOLUME_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_VOLUME_CREATE
+RustBuffer uniffi_clankerd_ffi_fn_func_volume_create(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_VOLUME_INSPECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_VOLUME_INSPECT
+RustBuffer uniffi_clankerd_ffi_fn_func_volume_inspect(RustBuffer args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_VOLUME_LS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_VOLUME_LS
+RustBuffer uniffi_clankerd_ffi_fn_func_volume_ls(RustBuffer _args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_VOLUME_RM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_VOLUME_RM
+RustBuffer uniffi_clankerd_ffi_fn_func_volume_rm(RustBuffer args, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_CLANKERD_FFI_RUSTBUFFER_ALLOC
@@ -508,9 +663,159 @@ void ffi_clankerd_ffi_rust_future_free_void(uint64_t handle
 void ffi_clankerd_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_IMAGE_LS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_IMAGE_LS
+uint16_t uniffi_clankerd_ffi_checksum_func_image_ls(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_IMAGE_PULL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_IMAGE_PULL
+uint16_t uniffi_clankerd_ffi_checksum_func_image_pull(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_IMAGE_RM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_IMAGE_RM
+uint16_t uniffi_clankerd_ffi_checksum_func_image_rm(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_CREATE
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_create(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_EXEC
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_EXEC
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_exec(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_INSPECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_INSPECT
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_inspect(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_KILL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_KILL
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_kill(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_LOGS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_LOGS
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_logs(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_LS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_LS
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_ls(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_REIMAGE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_REIMAGE
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_reimage(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_RM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_RM
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_rm(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_RUN
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_RUN
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_run(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_START
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_START
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_start(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_STOP
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_STOP
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_stop(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_UPDATE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_MACHINE_UPDATE
+uint16_t uniffi_clankerd_ffi_checksum_func_machine_update(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_NETWORK_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_NETWORK_CREATE
+uint16_t uniffi_clankerd_ffi_checksum_func_network_create(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_NETWORK_INSPECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_NETWORK_INSPECT
+uint16_t uniffi_clankerd_ffi_checksum_func_network_inspect(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_NETWORK_LS
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_NETWORK_LS
 uint16_t uniffi_clankerd_ffi_checksum_func_network_ls(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_NETWORK_RM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_NETWORK_RM
+uint16_t uniffi_clankerd_ffi_checksum_func_network_rm(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_VOLUME_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_VOLUME_CREATE
+uint16_t uniffi_clankerd_ffi_checksum_func_volume_create(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_VOLUME_INSPECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_VOLUME_INSPECT
+uint16_t uniffi_clankerd_ffi_checksum_func_volume_inspect(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_VOLUME_LS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_VOLUME_LS
+uint16_t uniffi_clankerd_ffi_checksum_func_volume_ls(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_VOLUME_RM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_VOLUME_RM
+uint16_t uniffi_clankerd_ffi_checksum_func_volume_rm(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_COLLECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_COLLECT
+uint16_t uniffi_clankerd_ffi_checksum_method_machineexecstream_collect(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINELOGSSTREAM_COLLECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINELOGSSTREAM_COLLECT
+uint16_t uniffi_clankerd_ffi_checksum_method_machinelogsstream_collect(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_COLLECT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_COLLECT
+uint16_t uniffi_clankerd_ffi_checksum_method_machinerunstream_collect(void
     
 );
 #endif

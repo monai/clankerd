@@ -66,9 +66,13 @@ impl EngineOptions {
             None
         };
         if internal_fake {
-            cfg.vmm = Arc::new(InternalFakeVmm::new(
-                std::env::current_exe().expect("current executable path"),
-            ));
+            // The fake guest is an executable in `--internal-fake-guest`
+            // mode; callers whose executable is not one (a test binary, a
+            // Swift binary) name vmctl through this internal variable.
+            let guest = std::env::var_os("CLANKERD_INTERNAL_FAKE_GUEST")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| std::env::current_exe().expect("current executable path"));
+            cfg.vmm = Arc::new(InternalFakeVmm::new(guest));
             cfg.populator = Some(Arc::new(InternalFakePopulator::new()));
         } else if let Some(guestd) = &self.internal_local_guestd {
             cfg.vmm = Arc::new(InternalLocalProcessVmm::new(guestd));
