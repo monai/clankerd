@@ -20,7 +20,11 @@ endif()
 
 set(stage_root "${CKBUILD_BINARY_DIR}/release-stage")
 set(top "${stage_root}/${asset_base}")
-file(REMOVE_RECURSE "${stage_root}" "${CKBUILD_RELEASE_DIR}")
+file(REMOVE_RECURSE "${stage_root}")
+file(REMOVE
+    "${CKBUILD_RELEASE_DIR}/${asset_base}.tar.gz"
+    "${CKBUILD_RELEASE_DIR}/${asset_base}.tar.gz.sha256"
+    "${CKBUILD_RELEASE_DIR}/sha256.sum")
 file(MAKE_DIRECTORY
     "${top}/bin"
     "${top}/libexec/${CKBUILD_DIRECTORY_NAME}"
@@ -57,14 +61,6 @@ file(COPY "${CLANKERD_ARTIFACT_DIR}/linux-arm64/guest-management-environment/"
 configure_file("${CLANKERD_SOURCE_DIR}/cmake/launchd/io.clankerd.network.plist.in"
     "${top}/share/${CKBUILD_DIRECTORY_NAME}/launchd/${CKBUILD_HELPER_LABEL}.plist" @ONLY)
 
-# README: whether library validation was needed follows the entitlements
-# file actually signed below, so the note cannot drift from the build.
-file(READ "${CLANKERD_SOURCE_DIR}/crates/clankerd-vmspawn/entitlements.plist" entitlements_text)
-if(entitlements_text MATCHES "disable-library-validation")
-    set(CKBUILD_LIBRARY_VALIDATION_LINE "Library validation: disable-library-validation was needed. Ad hoc signatures have no common Team ID, so libkrun failed to load without it.")
-else()
-    set(CKBUILD_LIBRARY_VALIDATION_LINE "Library validation: disable-library-validation was not needed. libkrun loaded without it.")
-endif()
 if(CKBUILD_SIGNING_IDENTITY STREQUAL "-")
     set(CKBUILD_SIGNING_LINE "Signing: ad hoc.")
     set(CKBUILD_SIGNING_NOTE "This build is signed ad hoc.")
@@ -74,8 +70,6 @@ else()
 endif()
 set(CKBUILD_CHANNEL "${CKBUILD_CHANNEL}")
 set(CKBUILD_ASSET "${asset_base}.tar.gz")
-set(CKBUILD_LIBKRUN_VERSION "${libkrun_VERSION}")
-set(CKBUILD_LIBKRUNFW_VERSION "${libkrunfw_VERSION}")
 configure_file("${CLANKERD_SOURCE_DIR}/cmake/release/README.md.in"
     "${top}/share/doc/${CKBUILD_DIRECTORY_NAME}/README.md" @ONLY)
 
@@ -137,6 +131,4 @@ endif()
 
 file(SHA256 "${archive}" archive_sha)
 file(WRITE "${archive}.sha256" "${archive_sha}  ${asset_base}.tar.gz\n")
-file(SHA256 "${archive}.sha256" checksum_sha)
-file(WRITE "${CKBUILD_RELEASE_DIR}/sha256.sum"
-    "${archive_sha}  ${asset_base}.tar.gz\n${checksum_sha}  ${asset_base}.tar.gz.sha256\n")
+file(WRITE "${CKBUILD_RELEASE_DIR}/sha256.sum" "${archive_sha}  ${asset_base}.tar.gz\n")

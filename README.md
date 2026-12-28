@@ -30,9 +30,9 @@ For the stable channel, use the `stable` preset instead of `dev`. See
 Stop development VMs before installing the **network helper**, the system LaunchDaemon required for networking. Install it from the built `vmctl` (or `vmctl-dev`); it finds its helper next to itself, in a build tree, an extracted archive or an app bundle. Installation requires root and replaces any installed helper of the same channel:
 
 ```sh
-sudo build/artifact/darwin-arm64/vmctl helper install
-build/artifact/darwin-arm64/vmctl helper status
-build/artifact/darwin-arm64/vmctl helper status --output json
+sudo build/artifact-dev/darwin-arm64/vmctl-dev helper install
+build/artifact-dev/darwin-arm64/vmctl-dev helper status
+build/artifact-dev/darwin-arm64/vmctl-dev helper status --output json
 ```
 
 `helper status` reports whether the helper is installed and running, its installed version, this binary's version and whether they match. `sudo … helper uninstall` removes only this channel's helper. `vmctl helper` is a `vmctl` command group (`install`, `status`, `uninstall`), outside the contract's resources and not exposed by MCP. `uninstall` stops and removes only this channel's helper and plist.
@@ -58,7 +58,7 @@ Artifact directories:
 
 - dev: `build/artifact-dev/darwin-arm64/` — `vmctl-dev`, `clankerd-mcp-dev`
 - stable: `build/artifact-stable/darwin-arm64/` — `vmctl`, `clankerd-mcp`
-- `default` (dev): `build/artifact/darwin-arm64/`
+- `default` (dev): `build/artifact/darwin-arm64/` — `vmctl-dev`, `clankerd-mcp-dev`
 
 ### Release, bundle and verification targets
 
@@ -96,10 +96,25 @@ mise exec -- cmake --build --preset stable --target bridge-smoke
 
 Installing or uninstalling the network helper requires administrator access. Restarting, replacing, or crashing the helper interrupts networking for every running machine using it; stop/start those machines to restore networking.
 
+## Remove
+
+To remove an extracted archive, uninstall this channel's helper first, then delete only this channel's files:
+
+```sh
+sudo <prefix>/bin/vmctl[-dev] helper uninstall
+rm -f <prefix>/bin/vmctl[-dev] <prefix>/bin/clankerd-mcp[-dev]
+rm -rf <prefix>/libexec/<channel-dir> <prefix>/lib/<channel-dir> \
+  <prefix>/share/<channel-dir> <prefix>/share/doc/<channel-dir>
+```
+
+Uninstall removes only this channel's helper; deleting only this channel's files leaves the other channel intact when both were extracted into the same prefix.
+
+Machine state, caches and runtime files are kept unless you delete them separately.
+
 ## Run a machine
 
 ```sh
-vmctl=build/artifact/darwin-arm64/vmctl
+vmctl=build/artifact-dev/darwin-arm64/vmctl-dev
 "$vmctl" machine create --name sandbox debian:trixie
 "$vmctl" machine start sandbox
 "$vmctl" machine exec -it sandbox /bin/bash
@@ -224,7 +239,7 @@ to override it. Use a short absolute path because macOS limits Unix socket
 path lengths.
 
 ```sh
-/absolute/path/to/build/artifact/darwin-arm64/clankerd-mcp --state-dir /tmp/clankerd-team
+/absolute/path/to/build/artifact-dev/darwin-arm64/clankerd-mcp-dev --state-dir /tmp/clankerd-team
 ```
 
 With `--state-dir`, machine state, runtime sockets and the image cache live
@@ -240,7 +255,7 @@ command as its arguments. The SSH session must leave stdio available for MCP
 JSON-RPC and run without a terminal.
 
 ```sh
-ssh -T mac-host /absolute/path/to/build/artifact/darwin-arm64/clankerd-mcp --state-dir /tmp/clankerd-team
+ssh -T mac-host /absolute/path/to/build/artifact-dev/darwin-arm64/clankerd-mcp-dev --state-dir /tmp/clankerd-team
 ```
 
 Give access only to clients you trust with the Mac account running the server.

@@ -22,7 +22,7 @@ The operator needs native Apple Silicon macOS, Python 3.12+, Apple's command-lin
 ```sh
 mise exec -- cmake --preset default
 mise exec -- cmake --build --preset default --target build
-vmctl=build/artifact/darwin-arm64/vmctl
+vmctl=build/artifact/darwin-arm64/vmctl-dev
 "$vmctl" --version
 "$vmctl" --describe-contract
 ```

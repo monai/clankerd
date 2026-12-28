@@ -44,23 +44,21 @@ bundle's `Contents/Helpers/`.
 
 ## Remove
 
-Delete the extracted folder, and uninstall the helper:
+First uninstall this channel's helper, then delete only this channel's files:
 
 ```sh
-sudo @CKBUILD_CLI_PROGRAM@ helper uninstall
+sudo <prefix>/bin/@CKBUILD_CLI_PROGRAM@ helper uninstall
+rm -f <prefix>/bin/@CKBUILD_CLI_PROGRAM@ <prefix>/bin/@CKBUILD_MCP_PROGRAM@
+rm -rf <prefix>/libexec/@CKBUILD_DIRECTORY_NAME@ <prefix>/lib/@CKBUILD_DIRECTORY_NAME@ \
+  <prefix>/share/@CKBUILD_DIRECTORY_NAME@ <prefix>/share/doc/@CKBUILD_DIRECTORY_NAME@
 ```
 
 Uninstall removes only this channel's helper; the other channel keeps
-working if it is installed too.
+working if it is installed too. Deleting only this channel's files leaves
+the other channel intact when both were extracted into the same prefix.
 
 Your machine state, caches and runtime files are kept unless you delete
 them separately.
 
-## Components
-
-- libkrun @CKBUILD_LIBKRUN_VERSION@
-- libkrunfw @CKBUILD_LIBKRUNFW_VERSION@
-
-@CKBUILD_LIBRARY_VALIDATION_LINE@
 @CKBUILD_SIGNING_LINE@
 @CKBUILD_SIGNING_NOTE@

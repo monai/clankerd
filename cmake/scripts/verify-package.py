@@ -260,16 +260,6 @@ def tar_listing(archive: Path) -> list[str]:
     return sorted(stripped)
 
 
-def input_version(source: Path, name: str) -> str:
-    match = re.search(
-        rf"set\({name}_VERSION \"([^\"]+)\"\)",
-        (source / "cmake" / "Inputs.cmake").read_text(),
-    )
-    if not match:
-        raise RuntimeError(f"{name}_VERSION pin missing")
-    return match.group(1)
-
-
 def sudo_env(args, env):
     # sudo drops custom variables, so forward the CLANKERD_* ones explicitly.
     forward = [f"{k}={v}" for k, v in env.items() if k.startswith("CLANKERD_")]
@@ -483,8 +473,9 @@ def check_macho(path: Path, info, want_rpath, fail):
     if want_rpath is not None and want_rpath not in load_commands:
         fail("rpath", f"{path} has LC_RPATH {want_rpath}", "rpath missing")
     linked = run(["otool", "-L", str(path)]).stdout + load_commands
-    if "/opt/homebrew" in linked:
-        fail("no-homebrew", f"{path} without Homebrew paths", "found /opt/homebrew")
+    for forbidden in ("/opt/homebrew", "/usr/local", "/Library/Developer"):
+        if forbidden in linked:
+            fail("no-homebrew", f"{path} without {forbidden} paths", f"found {forbidden}")
 
 
 def main(argv=None) -> int:
@@ -604,16 +595,9 @@ def main(argv=None) -> int:
                 check_macho(prefix / relative, info, want, fail)
             readme_path = prefix / f"share/doc/{info['directory']}/README.md"
             readme = readme_path.read_text() if readme_path.is_file() else ""
-            if not any(line.startswith("Library validation:") for line in readme.splitlines()):
-                fail("readme-library-validation", "a `Library validation:` line",
-                     "missing from README")
             if "Signing: ad hoc." not in readme:
                 fail("readme-ad-hoc", "a line stating the signing is ad hoc",
                      "missing from README")
-            if f"libkrun {input_version(source, 'libkrun')}" not in readme:
-                fail("readme-libkrun-version", "libkrun version in README", "missing")
-            if f"libkrunfw {input_version(source, 'libkrunfw')}" not in readme:
-                fail("readme-libkrunfw-version", "libkrunfw version in README", "missing")
 
             version = workspace_version(source)
             archive_cli = str(prefix / f"bin/{info['cli']}")

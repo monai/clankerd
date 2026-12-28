@@ -3,9 +3,6 @@
 #include <stdlib.h>
 #include <xpc/xpc.h>
 
-#ifndef CKBUILD_NETWORK_SERVICE
-#define CKBUILD_NETWORK_SERVICE "io.clankerd.network"
-#endif
 #define SERVICE CKBUILD_NETWORK_SERVICE
 typedef bool (*handler_t)(xpc_object_t, xpc_object_t, unsigned long long, void*);
 typedef void (*disconnect_t)(unsigned long long, void*);

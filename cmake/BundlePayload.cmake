@@ -8,7 +8,7 @@ set(app "${CKBUILD_BUNDLE_DIR}/${CKBUILD_APP_BUNDLE_NAME}")
 set(contents "${app}/Contents")
 set(stage_root "${CKBUILD_BINARY_DIR}/bundle-payload-stage")
 set(stage_app "${stage_root}/${CKBUILD_APP_BUNDLE_NAME}")
-file(REMOVE_RECURSE "${stage_root}" "${CKBUILD_BUNDLE_DIR}")
+file(REMOVE_RECURSE "${stage_root}" "${app}")
 file(MAKE_DIRECTORY
     "${stage_app}/Contents/Helpers"
     "${stage_app}/Contents/Frameworks"
