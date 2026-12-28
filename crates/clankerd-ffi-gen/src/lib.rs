@@ -6,11 +6,12 @@
 //! commands crate, and the typed [`ClankerdError`] (see generated code).
 //! Every function converts its record into a JSON argument map and runs
 //! the same `parse_command` + `execute` path the CLI and MCP use, so a
-//! contract change (a renamed flag, a new argument, a new result kind)
-//! makes generation fail until this file is extended. Stream commands
+//! contract change (a renamed flag, a new argument, a new result kind,
+//! or a renamed/added/dropped field in a result schema) makes
+//! generation fail until this file is extended. Stream commands
 //! (`machine logs`, `machine exec`, foreground `machine run`) return
-//! stream objects whose only method is `collect()`; ticket 15 adds
-//! `async next()` and stdin. Output is deterministic: contract order,
+//! stream objects with `collect()` and `async next()`; exec and run
+//! also expose a stdin writer. Output is deterministic: contract order,
 //! no iteration over unordered collections.
 
 use clankerd_commands::describe_contract;
@@ -54,7 +55,7 @@ pub fn generate() -> Result<String, String> {
             continue; // shortcuts live under the root, not under a resource
         }
         for action in children(resource, &format!("{resource_name} commands"))? {
-            specs.push(spec(resource_name, action)?);
+            specs.push(spec(resource_name, action, &contract["schemas"])?);
         }
     }
     if specs.is_empty() {
@@ -100,7 +101,7 @@ fn children<'a>(node: &'a Value, what: &str) -> Result<&'a [Value], String> {
         .ok_or_else(|| format!("contract: {what} has no commands array"))
 }
 
-fn spec(resource: &str, action: &Value) -> Result<CommandSpec, String> {
+fn spec(resource: &str, action: &Value, schemas: &Value) -> Result<CommandSpec, String> {
     let action_name = action["name"]
         .as_str()
         .ok_or_else(|| format!("contract: {resource} action without a name"))?
@@ -120,6 +121,7 @@ fn spec(resource: &str, action: &Value) -> Result<CommandSpec, String> {
         &action_name,
         &result_kind,
         result["schema"].as_str(),
+        schemas,
     )?;
     let mut fields = Vec::new();
     for argument in action["arguments"]
@@ -156,22 +158,89 @@ fn return_type(
     action: &str,
     kind: &str,
     schema: Option<&str>,
+    schemas: &Value,
 ) -> Result<String, String> {
-    let expected = |want: Option<&str>| {
+    // The return type is not just a name: pin the schema's title and
+    // top-level field set from `contract["schemas"]`, so a renamed,
+    // added or dropped result field fails generation even when the
+    // schema name is unchanged.
+    let check = |want: Option<&str>, title: &str, fields: &[&str]| -> Result<(), String> {
         if schema != want {
             return Err(format!(
                 "contract: {resource} {action} result kind {kind} has schema {schema:?}, expected {want:?}; extend clankerd-ffi-gen"
             ));
         }
+        let Some(name) = want else { return Ok(()) };
+        let schema_doc = schemas.get(name).ok_or_else(|| {
+            format!("contract: {resource} {action} has no schemas[{name:?}] entry")
+        })?;
+        if schema_doc.get("title").and_then(Value::as_str) != Some(title) {
+            return Err(format!(
+                "contract: {resource} {action} schema {name:?} title is {:?}, expected {title:?}; extend clankerd-ffi-gen",
+                schema_doc.get("title")
+            ));
+        }
+        let mut actual: Vec<&str> = schema_doc
+            .get("properties")
+            .and_then(Value::as_object)
+            .map(|props| props.keys().map(String::as_str).collect())
+            .ok_or_else(|| {
+                format!("contract: {resource} {action} schema {name:?} has no properties object")
+            })?;
+        actual.sort_unstable();
+        let mut expected_fields: Vec<&str> = fields.to_vec();
+        expected_fields.sort_unstable();
+        if actual != expected_fields {
+            return Err(format!(
+                "contract: {resource} {action} schema {name:?} fields are {actual:?}, expected {expected_fields:?}; extend clankerd-ffi-gen"
+            ));
+        }
         Ok(())
     };
+    const OPERATION_FIELDS: &[&str] = &["error", "id", "success", "target"];
+    const IMAGE_FIELDS: &[&str] = &["config", "id", "layers", "pulled", "references", "size"];
+    const NETWORK_FIELDS: &[&str] = &[
+        "bridge_interface",
+        "created",
+        "id",
+        "ipv4",
+        "ipv6",
+        "mode",
+        "name",
+    ];
+    const VOLUME_FIELDS: &[&str] = &["created", "disk_path", "disk_size", "name"];
     match kind {
         "list" => {
             let record = match (resource, schema) {
-                ("machine", Some("machine_summary")) => "MachineSummaryRecord",
-                ("image", Some("image")) => "OciImageRecord",
-                ("network", Some("network")) => "VirtualNetworkRecord",
-                ("volume", Some("volume")) => "VolumeRecord",
+                ("machine", Some("machine_summary")) => {
+                    check(
+                        Some("machine_summary"),
+                        "MachineSummaryRecord",
+                        &[
+                            "config",
+                            "created",
+                            "host_config",
+                            "id",
+                            "image_id",
+                            "name",
+                            "network_status",
+                            "state",
+                        ],
+                    )?;
+                    "MachineSummaryRecord"
+                }
+                ("image", Some("image")) => {
+                    check(Some("image"), "ImageRecord", IMAGE_FIELDS)?;
+                    "OciImageRecord"
+                }
+                ("network", Some("network")) => {
+                    check(Some("network"), "VirtualNetworkRecord", NETWORK_FIELDS)?;
+                    "VirtualNetworkRecord"
+                }
+                ("volume", Some("volume")) => {
+                    check(Some("volume"), "VolumeRecord", VOLUME_FIELDS)?;
+                    "VolumeRecord"
+                }
                 _ => {
                     return Err(format!(
                         "contract: {resource} {action} list result schema {schema:?} is not a known list record"
@@ -182,9 +251,32 @@ fn return_type(
         }
         "inspect" => {
             let record = match (resource, schema) {
-                ("machine", Some("machine")) => "MachineRecord",
-                ("network", Some("network")) => "VirtualNetworkRecord",
-                ("volume", Some("volume")) => "VolumeRecord",
+                ("machine", Some("machine")) => {
+                    check(
+                        Some("machine"),
+                        "MachineRecord",
+                        &[
+                            "config",
+                            "created",
+                            "host_config",
+                            "id",
+                            "image_id",
+                            "name",
+                            "network_status",
+                            "state",
+                            "workload",
+                        ],
+                    )?;
+                    "MachineRecord"
+                }
+                ("network", Some("network")) => {
+                    check(Some("network"), "VirtualNetworkRecord", NETWORK_FIELDS)?;
+                    "VirtualNetworkRecord"
+                }
+                ("volume", Some("volume")) => {
+                    check(Some("volume"), "VolumeRecord", VOLUME_FIELDS)?;
+                    "VolumeRecord"
+                }
                 _ => {
                     return Err(format!(
                         "contract: {resource} {action} inspect result schema {schema:?} is not a known inspect record"
@@ -194,11 +286,11 @@ fn return_type(
             Ok(format!("Vec<{record}>"))
         }
         "mutation" => {
-            expected(Some("operation"))?;
+            check(Some("operation"), "Operation", OPERATION_FIELDS)?;
             Ok("Vec<Operation>".to_owned())
         }
         "image" => {
-            expected(Some("image"))?;
+            check(Some("image"), "ImageRecord", IMAGE_FIELDS)?;
             Ok("OciImageRecord".to_owned())
         }
         "stream" => match (resource, action) {
@@ -209,7 +301,7 @@ fn return_type(
             )),
         },
         "run" => {
-            expected(Some("operation"))?;
+            check(Some("operation"), "Operation", OPERATION_FIELDS)?;
             Ok("MachineRunResult".to_owned())
         }
         other => Err(format!(
@@ -412,7 +504,7 @@ fn render_function(spec: &CommandSpec) -> String {
         }
         ("machine", "run") => {
             out.push_str(
-                "    let Command::Machine(machine) = command else { unreachable!() };\n    match *machine {\n        MachineCommand::Run(run) if run.detach => match execute(&engine, Command::Machine(Box::new(MachineCommand::Run(run)))).map_err(ClankerdError::from)? {\n            clankerd_commands::CommandResult::Operations(operations) => Ok(MachineRunResult::Detached(operations)),\n            _ => unreachable!(),\n        },\n        MachineCommand::Run(run) => {\n            let machine = create(&engine, run.create).map_err(ClankerdError::from)?;\n            let streams = machine.start_attached(None).map_err(ClankerdError::from)?;\n            Ok(MachineRunResult::Foreground(Arc::new(MachineRunStream::new(machine, streams))))\n        }\n        _ => unreachable!(),\n    }\n}\n",
+                "    // Foreground runs cannot go through execute(): it returns\n    // \"requires a streaming caller\" for a non-detached Run, as it\n    // does for Exec. The CLI and MCP use the same direct\n    // create + start_attached path, so this is the shared one.\n    let Command::Machine(machine) = command else { unreachable!() };\n    match *machine {\n        MachineCommand::Run(run) if run.detach => match execute(&engine, Command::Machine(Box::new(MachineCommand::Run(run)))).map_err(ClankerdError::from)? {\n            clankerd_commands::CommandResult::Operations(operations) => Ok(MachineRunResult::Detached(operations)),\n            _ => unreachable!(),\n        },\n        MachineCommand::Run(run) => {\n            let machine = create(&engine, run.create).map_err(ClankerdError::from)?;\n            let streams = machine.start_attached(None).map_err(ClankerdError::from)?;\n            Ok(MachineRunResult::Foreground(Arc::new(MachineRunStream::new(machine, streams))))\n        }\n        _ => unreachable!(),\n    }\n}\n",
             );
         }
         _ => {
@@ -577,7 +669,7 @@ pub struct CollectedOutput {
 }
 
 fn open_engine() -> Result<Engine, ClankerdError> {
-    Engine::new(EngineOptions::from_env().config(true)).map_err(ClankerdError::from)
+    Engine::new(EngineOptions::from_env().config(true)?).map_err(ClankerdError::from)
 }
 
 fn diagnostic_to_error(diagnostic: clankerd_commands::results::Diagnostic) -> ClankerdError {
@@ -721,7 +813,9 @@ fn close_stdin(writer: &Option<Arc<ExecStdinWriter>>) {
 }
 
 /// Stream returned by `machine logs`. `next()` returns chunks of the
-/// console output, then `None` at end of file.
+/// console output, then `None` at end of file. The protocol loads the
+/// whole console file (`MachineHandle::logs` is a `fs::read`), so
+/// `next()` chunks the loaded bytes instead of re-reading per chunk.
 #[derive(uniffi::Object)]
 pub struct MachineLogsStream {
     engine: Engine,
@@ -783,32 +877,26 @@ impl MachineLogsStream {
     }
 }
 
-/// Stream returned by `machine exec`. `next()` returns stdout/stderr
-/// chunks, then an `Exit` chunk and then `None`. Dropping the stream
-/// before exit kills the guest process.
-#[derive(uniffi::Object)]
-pub struct MachineExecStream {
+/// Shared pump state for `machine exec` and foreground `machine run`:
+/// both pump `ExecStreams` through the same channel and differ only in
+/// what exit / drop do to the guest process / machine.
+struct PumpedStream {
     rx: Mutex<Option<Receiver<Pumped>>>,
     stdin_writer: Option<Arc<ExecStdinWriter>>,
-    exec: Option<libclankerd::Exec>,
     finished: AtomicBool,
 }
 
-impl MachineExecStream {
-    fn new(streams: libclankerd::ExecStreams, exec: libclankerd::Exec) -> Self {
+impl PumpedStream {
+    fn new(streams: libclankerd::ExecStreams) -> Self {
         let (rx, stdin_writer) = spawn_pump(streams);
         Self {
             rx: Mutex::new(Some(rx)),
             stdin_writer,
-            exec: Some(exec),
             finished: AtomicBool::new(false),
         }
     }
-}
 
-#[uniffi::export]
-impl MachineExecStream {
-    pub fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
+    fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
         let rx = self
             .rx
             .lock()
@@ -823,28 +911,72 @@ impl MachineExecStream {
         Ok(out)
     }
 
-    pub async fn next(&self) -> Result<Option<OutputChunk>, ClankerdError> {
+    fn next_pumped(&self) -> Result<Option<Pumped>, ClankerdError> {
         let mut rx = self.rx.lock().unwrap();
         let Some(rx) = rx.as_mut() else {
             return Ok(None);
         };
-        let Ok(pumped) = rx.recv() else {
-            self.finished.store(true, Ordering::Relaxed);
-            return Ok(None);
-        };
-        match pumped {
-            Pumped::Stdout(bytes) => Ok(Some(OutputChunk::Stdout(bytes))),
-            Pumped::Stderr(bytes) => Ok(Some(OutputChunk::Stderr(bytes))),
-            Pumped::Exit(code) => {
+        match rx.recv() {
+            Ok(pumped) => Ok(Some(pumped)),
+            Err(_) => {
                 self.finished.store(true, Ordering::Relaxed);
+                Ok(None)
+            }
+        }
+    }
+
+    fn stdin_writer(&self) -> Option<Arc<ExecStdinWriter>> {
+        self.stdin_writer.clone()
+    }
+
+    fn is_finished(&self) -> bool {
+        self.finished.load(Ordering::Relaxed)
+    }
+
+    fn mark_finished(&self) {
+        self.finished.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Stream returned by `machine exec`. `next()` returns stdout/stderr
+/// chunks, then an `Exit` chunk and then `None`. Dropping the stream
+/// before exit kills the guest process.
+#[derive(uniffi::Object)]
+pub struct MachineExecStream {
+    pumped: PumpedStream,
+    exec: Option<libclankerd::Exec>,
+}
+
+impl MachineExecStream {
+    fn new(streams: libclankerd::ExecStreams, exec: libclankerd::Exec) -> Self {
+        Self {
+            pumped: PumpedStream::new(streams),
+            exec: Some(exec),
+        }
+    }
+}
+
+#[uniffi::export]
+impl MachineExecStream {
+    pub fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
+        self.pumped.collect()
+    }
+
+    pub async fn next(&self) -> Result<Option<OutputChunk>, ClankerdError> {
+        match self.pumped.next_pumped()? {
+            None => Ok(None),
+            Some(Pumped::Stdout(bytes)) => Ok(Some(OutputChunk::Stdout(bytes))),
+            Some(Pumped::Stderr(bytes)) => Ok(Some(OutputChunk::Stderr(bytes))),
+            Some(Pumped::Exit(code)) => {
+                self.pumped.mark_finished();
                 Ok(Some(OutputChunk::Exit(code)))
             }
-            Pumped::Error(message) => Err(ClankerdError::System { message }),
+            Some(Pumped::Error(message)) => Err(ClankerdError::System { message }),
         }
     }
 
     pub fn stdin_writer(&self) -> Option<Arc<ExecStdinWriter>> {
-        self.stdin_writer.clone()
+        self.pumped.stdin_writer()
     }
 
     /// Stops the guest process now, as dropping the stream does.
@@ -857,7 +989,7 @@ impl MachineExecStream {
 
 impl Drop for MachineExecStream {
     fn drop(&mut self) {
-        if !self.finished.load(Ordering::Relaxed)
+        if !self.pumped.is_finished()
             && let Some(exec) = &self.exec
         {
             let _ = exec.kill(libc::SIGKILL);
@@ -871,24 +1003,19 @@ impl Drop for MachineExecStream {
 #[derive(uniffi::Object)]
 pub struct MachineRunStream {
     machine: libclankerd::MachineHandle,
-    rx: Mutex<Option<Receiver<Pumped>>>,
-    stdin_writer: Option<Arc<ExecStdinWriter>>,
-    finished: AtomicBool,
+    pumped: PumpedStream,
 }
 
 impl MachineRunStream {
     fn new(machine: libclankerd::MachineHandle, streams: libclankerd::ExecStreams) -> Self {
-        let (rx, stdin_writer) = spawn_pump(streams);
         Self {
             machine,
-            rx: Mutex::new(Some(rx)),
-            stdin_writer,
-            finished: AtomicBool::new(false),
+            pumped: PumpedStream::new(streams),
         }
     }
 
     fn finish_run(&self) -> Result<(), ClankerdError> {
-        self.finished.store(true, Ordering::Relaxed);
+        self.pumped.mark_finished();
         let _ = self.machine.stop(Duration::from_secs(10));
         self.machine.remove(true).map_err(ClankerdError::from)
     }
@@ -897,47 +1024,31 @@ impl MachineRunStream {
 #[uniffi::export]
 impl MachineRunStream {
     pub fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
-        let rx = self
-            .rx
-            .lock()
-            .unwrap()
-            .take()
-            .ok_or_else(|| ClankerdError::InvalidParameter {
-                message: "stream already collected".to_owned(),
-            })?;
-        close_stdin(&self.stdin_writer);
-        let out = drain_collect(rx)?;
+        let out = self.pumped.collect()?;
         self.finish_run()?;
         Ok(out)
     }
 
     pub async fn next(&self) -> Result<Option<OutputChunk>, ClankerdError> {
-        let mut rx = self.rx.lock().unwrap();
-        let Some(rx) = rx.as_mut() else {
-            return Ok(None);
-        };
-        let Ok(pumped) = rx.recv() else {
-            self.finished.store(true, Ordering::Relaxed);
-            return Ok(None);
-        };
-        match pumped {
-            Pumped::Stdout(bytes) => Ok(Some(OutputChunk::Stdout(bytes))),
-            Pumped::Stderr(bytes) => Ok(Some(OutputChunk::Stderr(bytes))),
-            Pumped::Exit(code) => {
+        match self.pumped.next_pumped()? {
+            None => Ok(None),
+            Some(Pumped::Stdout(bytes)) => Ok(Some(OutputChunk::Stdout(bytes))),
+            Some(Pumped::Stderr(bytes)) => Ok(Some(OutputChunk::Stderr(bytes))),
+            Some(Pumped::Exit(code)) => {
                 self.finish_run()?;
                 Ok(Some(OutputChunk::Exit(code)))
             }
-            Pumped::Error(message) => Err(ClankerdError::System { message }),
+            Some(Pumped::Error(message)) => Err(ClankerdError::System { message }),
         }
     }
 
     pub fn stdin_writer(&self) -> Option<Arc<ExecStdinWriter>> {
-        self.stdin_writer.clone()
+        self.pumped.stdin_writer()
     }
 
     /// Stops and removes the machine now, as dropping the stream does.
     pub fn cancel(&self) {
-        if !self.finished.load(Ordering::Relaxed) {
+        if !self.pumped.is_finished() {
             let _ = self.machine.stop(Duration::from_secs(10));
             let _ = self.machine.remove(true);
         }
@@ -946,7 +1057,7 @@ impl MachineRunStream {
 
 impl Drop for MachineRunStream {
     fn drop(&mut self) {
-        if !self.finished.load(Ordering::Relaxed) {
+        if !self.pumped.is_finished() {
             let _ = self.machine.stop(Duration::from_secs(10));
             let _ = self.machine.remove(true);
         }
@@ -1005,7 +1116,7 @@ pub fn engine_open(options: BridgeEngineOptions) -> Result<Arc<ClankerdEngine>, 
     if let Some(value) = options.internal_guest_management_environment_source {
         opts.internal_guest_management_environment_source = Some(PathBuf::from(value));
     }
-    let engine = Engine::new(opts.config(true)).map_err(ClankerdError::from)?;
+    let engine = Engine::new(opts.config(true)?).map_err(ClankerdError::from)?;
     Ok(Arc::new(ClankerdEngine { engine }))
 }
 
@@ -1040,7 +1151,6 @@ impl ClankerdEngine {
             state: Mutex::new(EventsState {
                 snapshot,
                 pending: VecDeque::new(),
-                initialized: true,
             }),
         }))
     }
@@ -1059,7 +1169,7 @@ pub struct HelperStatus {
 
 #[uniffi::export]
 pub fn helper_status() -> Result<HelperStatus, ClankerdError> {
-    let status = clankerd_commands::helper::status();
+    let status = clankerd_commands::helper::status()?;
     Ok(HelperStatus {
         installed: status.installed,
         running: status.running,
@@ -1088,12 +1198,14 @@ struct MachineSnapshot {
 struct EventsState {
     snapshot: HashMap<String, MachineSnapshot>,
     pending: VecDeque<EngineEvent>,
-    initialized: bool,
 }
 
 /// The engine's events. Polls `refresh()` and the machine list, so
 /// changes made by other processes (CLI, MCP) appear within a poll
-/// interval; events from this point on only.
+/// interval; events from this point on only. `Engine::events()` is
+/// not used: it only emits changes made through this process's
+/// engine, so external changes would be missed without a refresh
+/// and list diff.
 #[derive(uniffi::Object)]
 pub struct EngineEventsStream {
     engine: Engine,
@@ -1141,18 +1253,6 @@ impl EngineEventsStream {
         loop {
             if let Some(event) = self.state.lock().unwrap().pending.pop_front() {
                 return Ok(event);
-            }
-            if !self.state.lock().unwrap().initialized {
-                let listed = self.engine.list(true).map_err(ClankerdError::from)?;
-                let mut state = self.state.lock().unwrap();
-                state.snapshot = listed
-                    .iter()
-                    .map(|summary| (summary.id.clone(), snapshot_of(summary)))
-                    .collect();
-                state.initialized = true;
-                drop(state);
-                std::thread::sleep(Duration::from_millis(100));
-                continue;
             }
             self.engine.refresh().map_err(ClankerdError::from)?;
             let listed = self.engine.list(true).map_err(ClankerdError::from)?;

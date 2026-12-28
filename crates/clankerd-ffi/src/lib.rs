@@ -117,7 +117,7 @@ pub struct CollectedOutput {
 }
 
 fn open_engine() -> Result<Engine, ClankerdError> {
-    Engine::new(EngineOptions::from_env().config(true)).map_err(ClankerdError::from)
+    Engine::new(EngineOptions::from_env().config(true)?).map_err(ClankerdError::from)
 }
 
 fn diagnostic_to_error(diagnostic: clankerd_commands::results::Diagnostic) -> ClankerdError {
@@ -260,7 +260,9 @@ fn close_stdin(writer: &Option<Arc<ExecStdinWriter>>) {
 }
 
 /// Stream returned by `machine logs`. `next()` returns chunks of the
-/// console output, then `None` at end of file.
+/// console output, then `None` at end of file. The protocol loads the
+/// whole console file (`MachineHandle::logs` is a `fs::read`), so
+/// `next()` chunks the loaded bytes instead of re-reading per chunk.
 #[derive(uniffi::Object)]
 pub struct MachineLogsStream {
     engine: Engine,
@@ -322,32 +324,26 @@ impl MachineLogsStream {
     }
 }
 
-/// Stream returned by `machine exec`. `next()` returns stdout/stderr
-/// chunks, then an `Exit` chunk and then `None`. Dropping the stream
-/// before exit kills the guest process.
-#[derive(uniffi::Object)]
-pub struct MachineExecStream {
+/// Shared pump state for `machine exec` and foreground `machine run`:
+/// both pump `ExecStreams` through the same channel and differ only in
+/// what exit / drop do to the guest process / machine.
+struct PumpedStream {
     rx: Mutex<Option<Receiver<Pumped>>>,
     stdin_writer: Option<Arc<ExecStdinWriter>>,
-    exec: Option<libclankerd::Exec>,
     finished: AtomicBool,
 }
 
-impl MachineExecStream {
-    fn new(streams: libclankerd::ExecStreams, exec: libclankerd::Exec) -> Self {
+impl PumpedStream {
+    fn new(streams: libclankerd::ExecStreams) -> Self {
         let (rx, stdin_writer) = spawn_pump(streams);
         Self {
             rx: Mutex::new(Some(rx)),
             stdin_writer,
-            exec: Some(exec),
             finished: AtomicBool::new(false),
         }
     }
-}
 
-#[uniffi::export]
-impl MachineExecStream {
-    pub fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
+    fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
         let rx = self
             .rx
             .lock()
@@ -362,28 +358,72 @@ impl MachineExecStream {
         Ok(out)
     }
 
-    pub async fn next(&self) -> Result<Option<OutputChunk>, ClankerdError> {
+    fn next_pumped(&self) -> Result<Option<Pumped>, ClankerdError> {
         let mut rx = self.rx.lock().unwrap();
         let Some(rx) = rx.as_mut() else {
             return Ok(None);
         };
-        let Ok(pumped) = rx.recv() else {
-            self.finished.store(true, Ordering::Relaxed);
-            return Ok(None);
-        };
-        match pumped {
-            Pumped::Stdout(bytes) => Ok(Some(OutputChunk::Stdout(bytes))),
-            Pumped::Stderr(bytes) => Ok(Some(OutputChunk::Stderr(bytes))),
-            Pumped::Exit(code) => {
+        match rx.recv() {
+            Ok(pumped) => Ok(Some(pumped)),
+            Err(_) => {
                 self.finished.store(true, Ordering::Relaxed);
+                Ok(None)
+            }
+        }
+    }
+
+    fn stdin_writer(&self) -> Option<Arc<ExecStdinWriter>> {
+        self.stdin_writer.clone()
+    }
+
+    fn is_finished(&self) -> bool {
+        self.finished.load(Ordering::Relaxed)
+    }
+
+    fn mark_finished(&self) {
+        self.finished.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Stream returned by `machine exec`. `next()` returns stdout/stderr
+/// chunks, then an `Exit` chunk and then `None`. Dropping the stream
+/// before exit kills the guest process.
+#[derive(uniffi::Object)]
+pub struct MachineExecStream {
+    pumped: PumpedStream,
+    exec: Option<libclankerd::Exec>,
+}
+
+impl MachineExecStream {
+    fn new(streams: libclankerd::ExecStreams, exec: libclankerd::Exec) -> Self {
+        Self {
+            pumped: PumpedStream::new(streams),
+            exec: Some(exec),
+        }
+    }
+}
+
+#[uniffi::export]
+impl MachineExecStream {
+    pub fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
+        self.pumped.collect()
+    }
+
+    pub async fn next(&self) -> Result<Option<OutputChunk>, ClankerdError> {
+        match self.pumped.next_pumped()? {
+            None => Ok(None),
+            Some(Pumped::Stdout(bytes)) => Ok(Some(OutputChunk::Stdout(bytes))),
+            Some(Pumped::Stderr(bytes)) => Ok(Some(OutputChunk::Stderr(bytes))),
+            Some(Pumped::Exit(code)) => {
+                self.pumped.mark_finished();
                 Ok(Some(OutputChunk::Exit(code)))
             }
-            Pumped::Error(message) => Err(ClankerdError::System { message }),
+            Some(Pumped::Error(message)) => Err(ClankerdError::System { message }),
         }
     }
 
     pub fn stdin_writer(&self) -> Option<Arc<ExecStdinWriter>> {
-        self.stdin_writer.clone()
+        self.pumped.stdin_writer()
     }
 
     /// Stops the guest process now, as dropping the stream does.
@@ -396,7 +436,7 @@ impl MachineExecStream {
 
 impl Drop for MachineExecStream {
     fn drop(&mut self) {
-        if !self.finished.load(Ordering::Relaxed)
+        if !self.pumped.is_finished()
             && let Some(exec) = &self.exec
         {
             let _ = exec.kill(libc::SIGKILL);
@@ -410,24 +450,19 @@ impl Drop for MachineExecStream {
 #[derive(uniffi::Object)]
 pub struct MachineRunStream {
     machine: libclankerd::MachineHandle,
-    rx: Mutex<Option<Receiver<Pumped>>>,
-    stdin_writer: Option<Arc<ExecStdinWriter>>,
-    finished: AtomicBool,
+    pumped: PumpedStream,
 }
 
 impl MachineRunStream {
     fn new(machine: libclankerd::MachineHandle, streams: libclankerd::ExecStreams) -> Self {
-        let (rx, stdin_writer) = spawn_pump(streams);
         Self {
             machine,
-            rx: Mutex::new(Some(rx)),
-            stdin_writer,
-            finished: AtomicBool::new(false),
+            pumped: PumpedStream::new(streams),
         }
     }
 
     fn finish_run(&self) -> Result<(), ClankerdError> {
-        self.finished.store(true, Ordering::Relaxed);
+        self.pumped.mark_finished();
         let _ = self.machine.stop(Duration::from_secs(10));
         self.machine.remove(true).map_err(ClankerdError::from)
     }
@@ -436,47 +471,31 @@ impl MachineRunStream {
 #[uniffi::export]
 impl MachineRunStream {
     pub fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
-        let rx = self
-            .rx
-            .lock()
-            .unwrap()
-            .take()
-            .ok_or_else(|| ClankerdError::InvalidParameter {
-                message: "stream already collected".to_owned(),
-            })?;
-        close_stdin(&self.stdin_writer);
-        let out = drain_collect(rx)?;
+        let out = self.pumped.collect()?;
         self.finish_run()?;
         Ok(out)
     }
 
     pub async fn next(&self) -> Result<Option<OutputChunk>, ClankerdError> {
-        let mut rx = self.rx.lock().unwrap();
-        let Some(rx) = rx.as_mut() else {
-            return Ok(None);
-        };
-        let Ok(pumped) = rx.recv() else {
-            self.finished.store(true, Ordering::Relaxed);
-            return Ok(None);
-        };
-        match pumped {
-            Pumped::Stdout(bytes) => Ok(Some(OutputChunk::Stdout(bytes))),
-            Pumped::Stderr(bytes) => Ok(Some(OutputChunk::Stderr(bytes))),
-            Pumped::Exit(code) => {
+        match self.pumped.next_pumped()? {
+            None => Ok(None),
+            Some(Pumped::Stdout(bytes)) => Ok(Some(OutputChunk::Stdout(bytes))),
+            Some(Pumped::Stderr(bytes)) => Ok(Some(OutputChunk::Stderr(bytes))),
+            Some(Pumped::Exit(code)) => {
                 self.finish_run()?;
                 Ok(Some(OutputChunk::Exit(code)))
             }
-            Pumped::Error(message) => Err(ClankerdError::System { message }),
+            Some(Pumped::Error(message)) => Err(ClankerdError::System { message }),
         }
     }
 
     pub fn stdin_writer(&self) -> Option<Arc<ExecStdinWriter>> {
-        self.stdin_writer.clone()
+        self.pumped.stdin_writer()
     }
 
     /// Stops and removes the machine now, as dropping the stream does.
     pub fn cancel(&self) {
-        if !self.finished.load(Ordering::Relaxed) {
+        if !self.pumped.is_finished() {
             let _ = self.machine.stop(Duration::from_secs(10));
             let _ = self.machine.remove(true);
         }
@@ -485,7 +504,7 @@ impl MachineRunStream {
 
 impl Drop for MachineRunStream {
     fn drop(&mut self) {
-        if !self.finished.load(Ordering::Relaxed) {
+        if !self.pumped.is_finished() {
             let _ = self.machine.stop(Duration::from_secs(10));
             let _ = self.machine.remove(true);
         }
@@ -544,7 +563,7 @@ pub fn engine_open(options: BridgeEngineOptions) -> Result<Arc<ClankerdEngine>, 
     if let Some(value) = options.internal_guest_management_environment_source {
         opts.internal_guest_management_environment_source = Some(PathBuf::from(value));
     }
-    let engine = Engine::new(opts.config(true)).map_err(ClankerdError::from)?;
+    let engine = Engine::new(opts.config(true)?).map_err(ClankerdError::from)?;
     Ok(Arc::new(ClankerdEngine { engine }))
 }
 
@@ -579,7 +598,6 @@ impl ClankerdEngine {
             state: Mutex::new(EventsState {
                 snapshot,
                 pending: VecDeque::new(),
-                initialized: true,
             }),
         }))
     }
@@ -598,7 +616,7 @@ pub struct HelperStatus {
 
 #[uniffi::export]
 pub fn helper_status() -> Result<HelperStatus, ClankerdError> {
-    let status = clankerd_commands::helper::status();
+    let status = clankerd_commands::helper::status()?;
     Ok(HelperStatus {
         installed: status.installed,
         running: status.running,
@@ -627,12 +645,14 @@ struct MachineSnapshot {
 struct EventsState {
     snapshot: HashMap<String, MachineSnapshot>,
     pending: VecDeque<EngineEvent>,
-    initialized: bool,
 }
 
 /// The engine's events. Polls `refresh()` and the machine list, so
 /// changes made by other processes (CLI, MCP) appear within a poll
-/// interval; events from this point on only.
+/// interval; events from this point on only. `Engine::events()` is
+/// not used: it only emits changes made through this process's
+/// engine, so external changes would be missed without a refresh
+/// and list diff.
 #[derive(uniffi::Object)]
 pub struct EngineEventsStream {
     engine: Engine,
@@ -675,18 +695,6 @@ impl EngineEventsStream {
         loop {
             if let Some(event) = self.state.lock().unwrap().pending.pop_front() {
                 return Ok(event);
-            }
-            if !self.state.lock().unwrap().initialized {
-                let listed = self.engine.list(true).map_err(ClankerdError::from)?;
-                let mut state = self.state.lock().unwrap();
-                state.snapshot = listed
-                    .iter()
-                    .map(|summary| (summary.id.clone(), snapshot_of(summary)))
-                    .collect();
-                state.initialized = true;
-                drop(state);
-                std::thread::sleep(Duration::from_millis(100));
-                continue;
             }
             self.engine.refresh().map_err(ClankerdError::from)?;
             let listed = self.engine.list(true).map_err(ClankerdError::from)?;
@@ -860,6 +868,10 @@ pub fn machine_run(args: MachineRunArgs) -> Result<MachineRunResult, ClankerdErr
     map.insert("cmd".to_owned(), serde_json::json!(args.cmd));
     let command = parse_command("machine", "run", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
+    // Foreground runs cannot go through execute(): it returns
+    // "requires a streaming caller" for a non-detached Run, as it
+    // does for Exec. The CLI and MCP use the same direct
+    // create + start_attached path, so this is the shared one.
     let Command::Machine(machine) = command else {
         unreachable!()
     };

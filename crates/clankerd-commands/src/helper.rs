@@ -1,9 +1,8 @@
 //! `vmctl helper install|uninstall|status`: the channel's network helper
 //! as a root LaunchDaemon. Outside the contract's resources and not
-//! exposed by MCP; the plist is generated here from the channel
-//! constants, so install works from the build tree, an extracted
-//! archive and an app bundle alike (the helper binary itself is found
-//! through [`crate::locate_layout`]).
+//! exposed by MCP. Install copies the staged plist from the layout when
+//! one is published (archive, bundle) and generates it from the channel
+//! constants only in the build tree, where no plist is published.
 
 use crate::EngineOptions;
 use libclankerd::channel::{
@@ -154,37 +153,37 @@ fn set_root_owned(path: &Path, mode: u32) -> Result<(), Error> {
     Ok(())
 }
 
-/// Replaces `destination` with `source` via a sibling `.new` file so a
-/// running process keeps the old inode until the rename.
-fn install_file(source: &Path, destination: &Path, mode: u32) -> Result<(), Error> {
+/// Replaces `destination` with `contents` via a sibling `.new` file so
+/// a running process keeps the old inode until the rename.
+fn install_contents(contents: &[u8], destination: &Path, mode: u32) -> Result<(), Error> {
     let temp = destination.with_extension("new");
-    std::fs::copy(source, &temp)?;
+    std::fs::write(&temp, contents)?;
     set_root_owned(&temp, mode)?;
     std::fs::rename(&temp, destination)?;
     Ok(())
 }
 
-fn install_text(text: &str, destination: &Path) -> Result<(), Error> {
-    let temp = destination.with_extension("new");
-    std::fs::write(&temp, text)?;
-    set_root_owned(&temp, 0o644)?;
-    std::fs::rename(&temp, destination)?;
-    Ok(())
+fn install_file(source: &Path, destination: &Path, mode: u32) -> Result<(), Error> {
+    install_contents(&std::fs::read(source)?, destination, mode)
 }
 
-fn state_dir_for(options: &EngineOptions) -> PathBuf {
-    options
-        .common
-        .state_dir
-        .clone()
-        .unwrap_or_else(|| libclankerd::EngineConfig::for_user().state_dir)
+fn install_text(text: &str, destination: &Path) -> Result<(), Error> {
+    install_contents(text.as_bytes(), destination, 0o644)
+}
+
+fn state_dir_for(options: &EngineOptions) -> Result<PathBuf, Error> {
+    match &options.common.state_dir {
+        Some(dir) => Ok(dir.clone()),
+        None => Ok(libclankerd::EngineConfig::for_user()?.state_dir),
+    }
 }
 
 pub fn install(options: &EngineOptions) -> Result<(), Error> {
     require_root("install")?;
     let executable = std::fs::canonicalize(std::env::current_exe()?)
         .map_err(|error| Error::unavailable(format!("resolving current executable: {error}")))?;
-    let source = crate::locate_layout(&executable).network_helper;
+    let layout = crate::locate_layout(&executable);
+    let source = layout.network_helper.clone();
     if !source.is_file() {
         return Err(Error::not_found(format!(
             "network helper not found at {} (looked next to {})",
@@ -192,9 +191,9 @@ pub fn install(options: &EngineOptions) -> Result<(), Error> {
             executable.display()
         )));
     }
-    let state_dir = state_dir_for(options);
+    let state_dir = state_dir_for(options)?;
     if state_dir.exists() {
-        let engine = Engine::new(options.config(false))?;
+        let engine = Engine::new(options.config(false)?)?;
         let in_use = in_use_names(&engine.list(false)?);
         if !in_use.is_empty() {
             return Err(Error::conflict(format!(
@@ -211,7 +210,18 @@ pub fn install(options: &EngineOptions) -> Result<(), Error> {
     std::fs::create_dir_all(&helper_dir)?;
     set_root_owned(&helper_dir, 0o755)?;
     install_file(&source, &installed_helper_path(), 0o755)?;
-    install_text(&helper_plist(), &installed_plist_path())?;
+    match &layout.helper_plist {
+        Some(staged) => {
+            if !staged.is_file() {
+                return Err(Error::not_found(format!(
+                    "staged helper plist not found at {}",
+                    staged.display()
+                )));
+            }
+            install_file(staged, &installed_plist_path(), 0o644)?;
+        }
+        None => install_text(&helper_plist(), &installed_plist_path())?,
+    }
     run_ok(
         "/bin/launchctl",
         &[
@@ -236,24 +246,29 @@ pub fn uninstall() -> Result<(), Error> {
     Ok(())
 }
 
-pub fn status() -> HelperStatus {
+pub fn status() -> Result<HelperStatus, Error> {
     let helper = installed_helper_path();
     let installed = helper.is_file() && installed_plist_path().is_file();
     let running = is_registered();
     let installed_version = if installed {
-        run(&helper.to_string_lossy(), &["--version"])
-            .ok()
-            .and_then(|output| output.status.success().then_some(output.stdout))
-            .and_then(|stdout| parse_helper_version(&String::from_utf8_lossy(&stdout)))
+        let output = run(&helper.to_string_lossy(), &["--version"])?;
+        if !output.status.success() {
+            return Err(Error::unavailable(format!(
+                "{} --version failed: {}",
+                helper.display(),
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        parse_helper_version(&String::from_utf8_lossy(&output.stdout))
     } else {
         None
     };
     let version = env!("CARGO_PKG_VERSION").to_owned();
-    HelperStatus {
+    Ok(HelperStatus {
         installed,
         running,
         matches: installed_version.as_deref() == Some(version.as_str()),
         installed_version,
         version,
-    }
+    })
 }

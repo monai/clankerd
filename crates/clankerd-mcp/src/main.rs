@@ -173,7 +173,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         internal_local_guestd,
         ..EngineOptions::default()
     }
-    .config(true);
+    .config(true)?;
     if internal_local {
         config.cache_dir = None;
     }

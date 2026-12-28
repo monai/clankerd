@@ -624,17 +624,454 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 /**
- * Stream returned by `machine exec`; `collect()` is its only method.
- * Ticket 15 adds `async next()` and stdin.
+ * A long-lived engine, for `refresh()` and the events stream.
  */
-public protocol MachineExecStreamProtocol: AnyObject, Sendable {
+public protocol ClankerdEngineProtocol: AnyObject, Sendable {
     
-    func collect() throws  -> CollectedOutput
+    func events() throws  -> EngineEventsStream
+    
+    func machineLs(all: Bool) throws  -> [MachineSummaryRecord]
+    
+    /**
+     * Re-reads the store and reconciles machines whose VMM process
+     * died, without starting new threads (see `Engine::refresh`).
+     */
+    func refresh() throws 
     
 }
 /**
- * Stream returned by `machine exec`; `collect()` is its only method.
- * Ticket 15 adds `async next()` and stdin.
+ * A long-lived engine, for `refresh()` and the events stream.
+ */
+open class ClankerdEngine: ClankerdEngineProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_clankerd_ffi_fn_clone_clankerdengine(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_clankerd_ffi_fn_free_clankerdengine(handle, $0) }
+    }
+
+    
+
+    
+open func events()throws  -> EngineEventsStream  {
+    return try  FfiConverterTypeEngineEventsStream_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_events(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func machineLs(all: Bool)throws  -> [MachineSummaryRecord]  {
+    return try  FfiConverterSequenceTypeMachineSummaryRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_ls(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(all),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Re-reads the store and reconciles machines whose VMM process
+     * died, without starting new threads (see `Engine::refresh`).
+     */
+open func refresh()throws   {try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_refresh(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeClankerdEngine: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = ClankerdEngine
+
+    public static func lift(_ handle: UInt64) throws -> ClankerdEngine {
+        return ClankerdEngine(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: ClankerdEngine) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ClankerdEngine {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: ClankerdEngine, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeClankerdEngine_lift(_ handle: UInt64) throws -> ClankerdEngine {
+    return try FfiConverterTypeClankerdEngine.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeClankerdEngine_lower(_ value: ClankerdEngine) -> UInt64 {
+    return FfiConverterTypeClankerdEngine.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The engine's events. Polls `refresh()` and the machine list, so
+ * changes made by other processes (CLI, MCP) appear within a poll
+ * interval; events from this point on only. `Engine::events()` is
+ * not used: it only emits changes made through this process's
+ * engine, so external changes would be missed without a refresh
+ * and list diff.
+ */
+public protocol EngineEventsStreamProtocol: AnyObject, Sendable {
+    
+    func next() async throws  -> EngineEvent
+    
+}
+/**
+ * The engine's events. Polls `refresh()` and the machine list, so
+ * changes made by other processes (CLI, MCP) appear within a poll
+ * interval; events from this point on only. `Engine::events()` is
+ * not used: it only emits changes made through this process's
+ * engine, so external changes would be missed without a refresh
+ * and list diff.
+ */
+open class EngineEventsStream: EngineEventsStreamProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_clankerd_ffi_fn_clone_engineeventsstream(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_clankerd_ffi_fn_free_engineeventsstream(handle, $0) }
+    }
+
+    
+
+    
+open func next()async throws  -> EngineEvent  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_clankerd_ffi_fn_method_engineeventsstream_next(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_clankerd_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_clankerd_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_clankerd_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeEngineEvent_lift,
+            errorHandler: FfiConverterTypeClankerdError_lift
+        )
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEngineEventsStream: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = EngineEventsStream
+
+    public static func lift(_ handle: UInt64) throws -> EngineEventsStream {
+        return EngineEventsStream(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: EngineEventsStream) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EngineEventsStream {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: EngineEventsStream, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEngineEventsStream_lift(_ handle: UInt64) throws -> EngineEventsStream {
+    return try FfiConverterTypeEngineEventsStream.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEngineEventsStream_lower(_ value: EngineEventsStream) -> UInt64 {
+    return FfiConverterTypeEngineEventsStream.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Write side of an exec's stdin. Dropping it, or `close()`, is EOF.
+ */
+public protocol ExecStdinWriterProtocol: AnyObject, Sendable {
+    
+    func close() 
+    
+    func write(data: Data) throws 
+    
+}
+/**
+ * Write side of an exec's stdin. Dropping it, or `close()`, is EOF.
+ */
+open class ExecStdinWriter: ExecStdinWriterProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_clankerd_ffi_fn_clone_execstdinwriter(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_clankerd_ffi_fn_free_execstdinwriter(handle, $0) }
+    }
+
+    
+
+    
+open func close()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_execstdinwriter_close(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+open func write(data: Data)throws   {try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_execstdinwriter_write(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(data),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExecStdinWriter: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = ExecStdinWriter
+
+    public static func lift(_ handle: UInt64) throws -> ExecStdinWriter {
+        return ExecStdinWriter(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: ExecStdinWriter) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExecStdinWriter {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: ExecStdinWriter, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExecStdinWriter_lift(_ handle: UInt64) throws -> ExecStdinWriter {
+    return try FfiConverterTypeExecStdinWriter.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeExecStdinWriter_lower(_ value: ExecStdinWriter) -> UInt64 {
+    return FfiConverterTypeExecStdinWriter.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Stream returned by `machine exec`. `next()` returns stdout/stderr
+ * chunks, then an `Exit` chunk and then `None`. Dropping the stream
+ * before exit kills the guest process.
+ */
+public protocol MachineExecStreamProtocol: AnyObject, Sendable {
+    
+    /**
+     * Stops the guest process now, as dropping the stream does.
+     */
+    func cancel() 
+    
+    func collect() throws  -> CollectedOutput
+    
+    func next() async throws  -> OutputChunk?
+    
+    func stdinWriter()  -> ExecStdinWriter?
+    
+}
+/**
+ * Stream returned by `machine exec`. `next()` returns stdout/stderr
+ * chunks, then an `Exit` chunk and then `None`. Dropping the stream
+ * before exit kills the guest process.
  */
 open class MachineExecStream: MachineExecStreamProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -689,10 +1126,46 @@ open class MachineExecStream: MachineExecStreamProtocol, @unchecked Sendable {
     
 
     
+    /**
+     * Stops the guest process now, as dropping the stream does.
+     */
+open func cancel()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_machineexecstream_cancel(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
 open func collect()throws  -> CollectedOutput  {
     return try  FfiConverterTypeCollectedOutput_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
         uniffiCallStatus in
     uniffi_clankerd_ffi_fn_method_machineexecstream_collect(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func next()async throws  -> OutputChunk?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_clankerd_ffi_fn_method_machineexecstream_next(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_clankerd_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_clankerd_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_clankerd_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeOutputChunk.lift,
+            errorHandler: FfiConverterTypeClankerdError_lift
+        )
+}
+    
+open func stdinWriter() -> ExecStdinWriter?  {
+    return try!  FfiConverterOptionTypeExecStdinWriter.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_machineexecstream_stdin_writer(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -749,17 +1222,23 @@ public func FfiConverterTypeMachineExecStream_lift(_ handle: UInt64) throws -> M
 
 
 /**
- * Stream returned by `machine logs`; `collect()` is its only method.
- * Ticket 15 adds `async next()`.
+ * Stream returned by `machine logs`. `next()` returns chunks of the
+ * console output, then `None` at end of file. The protocol loads the
+ * whole console file (`MachineHandle::logs` is a `fs::read`), so
+ * `next()` chunks the loaded bytes instead of re-reading per chunk.
  */
 public protocol MachineLogsStreamProtocol: AnyObject, Sendable {
     
     func collect() throws  -> CollectedOutput
     
+    func next() async throws  -> Data?
+    
 }
 /**
- * Stream returned by `machine logs`; `collect()` is its only method.
- * Ticket 15 adds `async next()`.
+ * Stream returned by `machine logs`. `next()` returns chunks of the
+ * console output, then `None` at end of file. The protocol loads the
+ * whole console file (`MachineHandle::logs` is a `fs::read`), so
+ * `next()` chunks the loaded bytes instead of re-reading per chunk.
  */
 open class MachineLogsStream: MachineLogsStreamProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -823,6 +1302,22 @@ open func collect()throws  -> CollectedOutput  {
 })
 }
     
+open func next()async throws  -> Data?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_clankerd_ffi_fn_method_machinelogsstream_next(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_clankerd_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_clankerd_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_clankerd_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionData.lift,
+            errorHandler: FfiConverterTypeClankerdError_lift
+        )
+}
+    
 
     
 }
@@ -874,19 +1369,28 @@ public func FfiConverterTypeMachineLogsStream_lift(_ handle: UInt64) throws -> M
 
 
 /**
- * Stream returned by a foreground `machine run`; `collect()` is its only
- * method and removes the machine, as the CLI does. Ticket 15 adds
- * `async next()` and stdin.
+ * Stream returned by a foreground `machine run`. Like `machine exec`,
+ * plus the machine is stopped and removed when the run exits (or the
+ * stream is dropped first), as the CLI does.
  */
 public protocol MachineRunStreamProtocol: AnyObject, Sendable {
     
+    /**
+     * Stops and removes the machine now, as dropping the stream does.
+     */
+    func cancel() 
+    
     func collect() throws  -> CollectedOutput
+    
+    func next() async throws  -> OutputChunk?
+    
+    func stdinWriter()  -> ExecStdinWriter?
     
 }
 /**
- * Stream returned by a foreground `machine run`; `collect()` is its only
- * method and removes the machine, as the CLI does. Ticket 15 adds
- * `async next()` and stdin.
+ * Stream returned by a foreground `machine run`. Like `machine exec`,
+ * plus the machine is stopped and removed when the run exits (or the
+ * stream is dropped first), as the CLI does.
  */
 open class MachineRunStream: MachineRunStreamProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -941,10 +1445,46 @@ open class MachineRunStream: MachineRunStreamProtocol, @unchecked Sendable {
     
 
     
+    /**
+     * Stops and removes the machine now, as dropping the stream does.
+     */
+open func cancel()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_machinerunstream_cancel(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
 open func collect()throws  -> CollectedOutput  {
     return try  FfiConverterTypeCollectedOutput_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
         uniffiCallStatus in
     uniffi_clankerd_ffi_fn_method_machinerunstream_collect(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func next()async throws  -> OutputChunk?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_clankerd_ffi_fn_method_machinerunstream_next(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_clankerd_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_clankerd_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_clankerd_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeOutputChunk.lift,
+            errorHandler: FfiConverterTypeClankerdError_lift
+        )
+}
+    
+open func stdinWriter() -> ExecStdinWriter?  {
+    return try!  FfiConverterOptionTypeExecStdinWriter.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_machinerunstream_stdin_writer(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -996,6 +1536,85 @@ public func FfiConverterTypeMachineRunStream_lift(_ handle: UInt64) throws -> Ma
 }
 
 
+
+
+/**
+ * Hand-written, outside the contract: engine open. The same options
+ * the CLI takes; omitted fields keep the environment value, then the
+ * channel defaults from `EngineOptions::config`.
+ */
+public struct BridgeEngineOptions: Equatable, Hashable {
+    public var stateDir: String?
+    public var cacheDir: String?
+    public var runtimeDir: String?
+    public var insecureRegistries: [String]?
+    public var internalLocalGuestd: String?
+    public var internalVmspawn: String?
+    public var internalGuestManagementEnvironmentSource: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(stateDir: String?, cacheDir: String?, runtimeDir: String?, insecureRegistries: [String]?, internalLocalGuestd: String?, internalVmspawn: String?, internalGuestManagementEnvironmentSource: String?) {
+        self.stateDir = stateDir
+        self.cacheDir = cacheDir
+        self.runtimeDir = runtimeDir
+        self.insecureRegistries = insecureRegistries
+        self.internalLocalGuestd = internalLocalGuestd
+        self.internalVmspawn = internalVmspawn
+        self.internalGuestManagementEnvironmentSource = internalGuestManagementEnvironmentSource
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BridgeEngineOptions: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBridgeEngineOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BridgeEngineOptions {
+        return
+            try BridgeEngineOptions(
+                stateDir: FfiConverterOptionString.read(from: &buf), 
+                cacheDir: FfiConverterOptionString.read(from: &buf), 
+                runtimeDir: FfiConverterOptionString.read(from: &buf), 
+                insecureRegistries: FfiConverterOptionSequenceString.read(from: &buf), 
+                internalLocalGuestd: FfiConverterOptionString.read(from: &buf), 
+                internalVmspawn: FfiConverterOptionString.read(from: &buf), 
+                internalGuestManagementEnvironmentSource: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BridgeEngineOptions, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.stateDir, into: &buf)
+        FfiConverterOptionString.write(value.cacheDir, into: &buf)
+        FfiConverterOptionString.write(value.runtimeDir, into: &buf)
+        FfiConverterOptionSequenceString.write(value.insecureRegistries, into: &buf)
+        FfiConverterOptionString.write(value.internalLocalGuestd, into: &buf)
+        FfiConverterOptionString.write(value.internalVmspawn, into: &buf)
+        FfiConverterOptionString.write(value.internalGuestManagementEnvironmentSource, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBridgeEngineOptions_lift(_ buf: RustBuffer) throws -> BridgeEngineOptions {
+    return try FfiConverterTypeBridgeEngineOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeBridgeEngineOptions_lower(_ value: BridgeEngineOptions) -> RustBuffer {
+    return FfiConverterTypeBridgeEngineOptions.lower(value)
+}
 
 
 /**
@@ -1057,6 +1676,145 @@ public func FfiConverterTypeCollectedOutput_lift(_ buf: RustBuffer) throws -> Co
 #endif
 @Sendable public func FfiConverterTypeCollectedOutput_lower(_ value: CollectedOutput) -> RustBuffer {
     return FfiConverterTypeCollectedOutput.lower(value)
+}
+
+
+/**
+ * One machine state change, as seen by [`EngineEventsStream`].
+ */
+public struct EngineEvent: Equatable, Hashable {
+    public var action: String
+    public var machineId: String
+    public var machineName: String
+    public var exitCode: Int32?
+    public var timeMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(action: String, machineId: String, machineName: String, exitCode: Int32?, timeMs: UInt64) {
+        self.action = action
+        self.machineId = machineId
+        self.machineName = machineName
+        self.exitCode = exitCode
+        self.timeMs = timeMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EngineEvent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEngineEvent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EngineEvent {
+        return
+            try EngineEvent(
+                action: FfiConverterString.read(from: &buf), 
+                machineId: FfiConverterString.read(from: &buf), 
+                machineName: FfiConverterString.read(from: &buf), 
+                exitCode: FfiConverterOptionInt32.read(from: &buf), 
+                timeMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EngineEvent, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.action, into: &buf)
+        FfiConverterString.write(value.machineId, into: &buf)
+        FfiConverterString.write(value.machineName, into: &buf)
+        FfiConverterOptionInt32.write(value.exitCode, into: &buf)
+        FfiConverterUInt64.write(value.timeMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEngineEvent_lift(_ buf: RustBuffer) throws -> EngineEvent {
+    return try FfiConverterTypeEngineEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEngineEvent_lower(_ value: EngineEvent) -> RustBuffer {
+    return FfiConverterTypeEngineEvent.lower(value)
+}
+
+
+/**
+ * Hand-written, outside the contract: the channel's network helper.
+ * The same five fields as `vmctl helper status --output json`.
+ */
+public struct HelperStatus: Equatable, Hashable {
+    public var installed: Bool
+    public var running: Bool
+    public var installedVersion: String?
+    public var version: String
+    public var matches: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(installed: Bool, running: Bool, installedVersion: String?, version: String, matches: Bool) {
+        self.installed = installed
+        self.running = running
+        self.installedVersion = installedVersion
+        self.version = version
+        self.matches = matches
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HelperStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHelperStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HelperStatus {
+        return
+            try HelperStatus(
+                installed: FfiConverterBool.read(from: &buf), 
+                running: FfiConverterBool.read(from: &buf), 
+                installedVersion: FfiConverterOptionString.read(from: &buf), 
+                version: FfiConverterString.read(from: &buf), 
+                matches: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HelperStatus, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.installed, into: &buf)
+        FfiConverterBool.write(value.running, into: &buf)
+        FfiConverterOptionString.write(value.installedVersion, into: &buf)
+        FfiConverterString.write(value.version, into: &buf)
+        FfiConverterBool.write(value.matches, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHelperStatus_lift(_ buf: RustBuffer) throws -> HelperStatus {
+    return try FfiConverterTypeHelperStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHelperStatus_lower(_ value: HelperStatus) -> RustBuffer {
+    return FfiConverterTypeHelperStatus.lower(value)
 }
 
 
@@ -2760,6 +3518,91 @@ public func FfiConverterTypeNetworkMode_lift(_ buf: RustBuffer) throws -> Networ
 
 
 /**
+ * One chunk of an exec or foreground-run stream.
+ */
+
+public enum OutputChunk: Equatable, Hashable {
+    
+    case stdout(Data
+    )
+    case stderr(Data
+    )
+    case exit(Int32
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension OutputChunk: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOutputChunk: FfiConverterRustBuffer {
+    typealias SwiftType = OutputChunk
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OutputChunk {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .stdout(try FfiConverterData.read(from: &buf)
+        )
+        
+        case 2: return .stderr(try FfiConverterData.read(from: &buf)
+        )
+        
+        case 3: return .exit(try FfiConverterInt32.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: OutputChunk, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .stdout(v1):
+            writeInt(&buf, Int32(1))
+            FfiConverterData.write(v1, into: &buf)
+            
+        
+        case let .stderr(v1):
+            writeInt(&buf, Int32(2))
+            FfiConverterData.write(v1, into: &buf)
+            
+        
+        case let .exit(v1):
+            writeInt(&buf, Int32(3))
+            FfiConverterInt32.write(v1, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOutputChunk_lift(_ buf: RustBuffer) throws -> OutputChunk {
+    return try FfiConverterTypeOutputChunk.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOutputChunk_lower(_ value: OutputChunk) -> RustBuffer {
+    return FfiConverterTypeOutputChunk.lower(value)
+}
+
+
+
+/**
  * OCI image pull policy, as a contract `pull` argument.
  */
 
@@ -2933,6 +3776,54 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
+    typealias SwiftType = Data?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeExecStdinWriter: FfiConverterRustBuffer {
+    typealias SwiftType = ExecStdinWriter?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeExecStdinWriter.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeExecStdinWriter.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeNetworkMode: FfiConverterRustBuffer {
     typealias SwiftType = NetworkMode?
 
@@ -2957,6 +3848,30 @@ fileprivate struct FfiConverterOptionTypeNetworkMode: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeOutputChunk: FfiConverterRustBuffer {
+    typealias SwiftType = OutputChunk?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeOutputChunk.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeOutputChunk.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypePullPolicy: FfiConverterRustBuffer {
     typealias SwiftType = PullPolicy?
 
@@ -2973,6 +3888,30 @@ fileprivate struct FfiConverterOptionTypePullPolicy: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypePullPolicy.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceString.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -3151,6 +4090,69 @@ fileprivate struct FfiConverterSequenceTypeVolumeRecord: FfiConverterRustBuffer 
         }
         return seq
     }
+}
+private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
+private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
+
+fileprivate let uniffiContinuationHandleMap = UniffiHandleMap<UnsafeContinuation<Int8, Never>>()
+
+fileprivate func uniffiRustCallAsync<F, T>(
+    rustFutureFunc: () -> UInt64,
+    pollFunc: (UInt64, @escaping UniffiRustFutureContinuationCallback, UInt64) -> (),
+    completeFunc: (UInt64, UnsafeMutablePointer<RustCallStatus>) -> F,
+    freeFunc: (UInt64) -> (),
+    liftFunc: (F) throws -> T,
+    errorHandler: ((RustBuffer) throws -> Swift.Error)?
+) async throws -> T {
+    // Make sure to call the ensure init function since future creation doesn't have a
+    // RustCallStatus param, so doesn't use makeRustCall()
+    uniffiEnsureClankerdFfiInitialized()
+    let rustFuture = rustFutureFunc()
+    defer {
+        freeFunc(rustFuture)
+    }
+    var pollResult: Int8;
+    repeat {
+        pollResult = await withUnsafeContinuation {
+            pollFunc(
+                rustFuture,
+                { handle, pollResult in
+                    uniffiFutureContinuationCallback(handle: handle, pollResult: pollResult)
+                },
+                uniffiContinuationHandleMap.insert(obj: $0)
+            )
+        }
+    } while pollResult != UNIFFI_RUST_FUTURE_POLL_READY
+
+    return try liftFunc(makeRustCall(
+        { completeFunc(rustFuture, $0) },
+        errorHandler: errorHandler
+    ))
+}
+
+// Callback handlers for an async calls.  These are invoked by Rust when the future is ready.  They
+// lift the return value or error and resume the suspended function.
+fileprivate func uniffiFutureContinuationCallback(handle: UInt64, pollResult: Int8) {
+    if let continuation = try? uniffiContinuationHandleMap.remove(handle: handle) {
+        continuation.resume(returning: pollResult)
+    } else {
+        print("uniffiFutureContinuationCallback invalid handle")
+    }
+}
+public func engineOpen(options: BridgeEngineOptions)throws  -> ClankerdEngine  {
+    return try  FfiConverterTypeClankerdEngine_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_func_engine_open(
+        FfiConverterTypeBridgeEngineOptions_lower(options),uniffiCallStatus
+    )
+})
+}
+public func helperStatus()throws  -> HelperStatus  {
+    return try  FfiConverterTypeHelperStatus_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_func_helper_status(uniffiCallStatus
+    )
+})
 }
 /**
  * List cached OCI images
@@ -3421,6 +4423,12 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_clankerd_ffi_checksum_func_engine_open() != 14073) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_func_helper_status() != 53071) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_clankerd_ffi_checksum_func_image_ls() != 2140) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3490,13 +4498,52 @@ private let initializationResult: InitializationResult = {
     if (uniffi_clankerd_ffi_checksum_func_volume_rm() != 49179) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_events() != 36630) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_ls() != 15578) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_refresh() != 18228) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_engineeventsstream_next() != 16858) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_execstdinwriter_close() != 46886) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_execstdinwriter_write() != 41858) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_machineexecstream_cancel() != 29020) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_clankerd_ffi_checksum_method_machineexecstream_collect() != 746) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_machineexecstream_next() != 51504) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_machineexecstream_stdin_writer() != 4320) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_method_machinelogsstream_collect() != 33257) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_clankerd_ffi_checksum_method_machinelogsstream_next() != 63125) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_machinerunstream_cancel() != 33795) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_clankerd_ffi_checksum_method_machinerunstream_collect() != 43149) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_machinerunstream_next() != 55405) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_machinerunstream_stdin_writer() != 1745) {
         return InitializationResult.apiChecksumMismatch
     }
 

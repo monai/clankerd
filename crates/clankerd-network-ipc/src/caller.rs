@@ -7,27 +7,22 @@
 //! Team ID path is testable on Linux.
 
 use crate::channel::signing_identifier;
-use crate::channel::{CLI_PROGRAM, MCP_PROGRAM, ROGER_ROGER_BUNDLE_ID, SIGNING_PREFIX};
+use crate::channel::{CLI_PROGRAM, MCP_PROGRAM, ROGER_ROGER_BUNDLE_ID};
 
 /// The channel's exact signing-identifier list for helper callers:
-/// the channel prefix plus `vmctl`, `clankerd-mcp` and
-/// `clankerd-vmspawn` (as published, e.g. `io.clankerd.dev.vmctl-dev`,
-/// and in the base form the ticket names, e.g. `io.clankerd.dev.vmctl`),
-/// plus the channel's Roger Roger bundle ID, which calls the library
-/// in-process. Membership is exact; a prefix match is not enough.
+/// the channel prefix plus the published `vmctl`, `clankerd-mcp` and
+/// `clankerd-vmspawn` names (e.g. `io.clankerd.dev.vmctl-dev`), plus
+/// the channel's Roger Roger bundle ID, which calls the library
+/// in-process. Exactly four: Publish signs only the published names,
+/// so no base-form aliases exist. Membership is exact; a prefix match
+/// is not enough.
 pub fn allowed_identifiers() -> Vec<String> {
-    let mut identifiers = vec![
+    vec![
         signing_identifier(CLI_PROGRAM),
         signing_identifier(MCP_PROGRAM),
         signing_identifier("clankerd-vmspawn"),
-        format!("{SIGNING_PREFIX}vmctl"),
-        format!("{SIGNING_PREFIX}clankerd-mcp"),
-        format!("{SIGNING_PREFIX}clankerd-vmspawn"),
         ROGER_ROGER_BUNDLE_ID.to_owned(),
-    ];
-    identifiers.sort();
-    identifiers.dedup();
-    identifiers
+    ]
 }
 
 /// Accept a peer iff its signing identifier is in `allowed_identifiers`
@@ -51,7 +46,6 @@ pub fn peer_accepted(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::channel::{CLI_PROGRAM, MCP_PROGRAM, ROGER_ROGER_BUNDLE_ID, SIGNING_PREFIX};
 
     const STABLE: &[&str] = &[
         "io.clankerd.vmctl",
@@ -60,11 +54,9 @@ mod tests {
         "io.clankerd.rogerroger",
     ];
     const DEV: &[&str] = &[
-        "io.clankerd.dev.vmctl",
-        "io.clankerd.dev.clankerd-mcp",
-        "io.clankerd.dev.clankerd-vmspawn",
         "io.clankerd.dev.vmctl-dev",
         "io.clankerd.dev.clankerd-mcp-dev",
+        "io.clankerd.dev.clankerd-vmspawn",
         "io.clankerd.rogerroger.dev",
     ];
 
@@ -143,31 +135,12 @@ mod tests {
     }
 
     #[test]
-    fn channel_allowed_identifiers_cover_published_and_base_forms() {
-        let allowed = allowed_identifiers();
-        for expected in [
-            signing_identifier(CLI_PROGRAM),
-            signing_identifier(MCP_PROGRAM),
-            signing_identifier("clankerd-vmspawn"),
-            format!("{SIGNING_PREFIX}vmctl"),
-            format!("{SIGNING_PREFIX}clankerd-mcp"),
-            format!("{SIGNING_PREFIX}clankerd-vmspawn"),
-            ROGER_ROGER_BUNDLE_ID.to_owned(),
-        ] {
-            assert!(
-                allowed.contains(&expected),
-                "missing {expected} in {allowed:?}"
-            );
-        }
-        let mut sorted = allowed.clone();
-        sorted.sort();
-        sorted.dedup();
-        assert_eq!(allowed, sorted, "allowed identifiers are sorted and unique");
-        if crate::channel::CHANNEL == "stable" {
-            assert!(!allowed.iter().any(|id| id.starts_with("io.clankerd.dev.")));
-        } else {
-            assert!(!allowed.iter().any(|id| *id == "io.clankerd.vmctl"));
-            assert!(!allowed.iter().any(|id| *id == "io.clankerd.rogerroger"));
-        }
+    fn channel_allowed_identifiers_are_exactly_the_published_four() {
+        let expected: Vec<String> = match crate::channel::CHANNEL {
+            "stable" => STABLE.iter().map(|id| id.to_string()).collect(),
+            "dev" => DEV.iter().map(|id| id.to_string()).collect(),
+            other => panic!("unexpected channel {other}"),
+        };
+        assert_eq!(allowed_identifiers(), expected);
     }
 }

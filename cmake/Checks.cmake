@@ -57,8 +57,12 @@ add_custom_target(lint-c-format
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 add_custom_target(check-generated
     COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
+    COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/generated/swift"
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" run --locked -q -p clankerd-ffi-gen -- --output-dir "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
     COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-generated.py "${CLANKERD_SOURCE_DIR}/crates/clankerd-ffi/src" "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" build --locked -q -p clankerd-ffi -p clankerd-uniffi-bindgen
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_TARGET_DIR}/debug/uniffi-bindgen" generate --language swift --no-format --out-dir "${CMAKE_BINARY_DIR}/generated/swift" "${CLANKERD_CARGO_TARGET_DIR}/debug/libclankerd_ffi.a"
+    COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-swift.py "${CMAKE_BINARY_DIR}/generated/swift" "${CLANKERD_SOURCE_DIR}/swift/ClankerdFFI"
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 add_custom_target(lint
     DEPENDS lint-c-format check-generated
@@ -102,6 +106,7 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/swift/generated"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CLANKERD_SOURCE_DIR}/swift/ClankerdFFI" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI"
         COMMAND "${CLANKERD_CARGO_TARGET_DIR}/release/uniffi-bindgen" generate --language swift --no-format --out-dir "${CMAKE_BINARY_DIR}/swift/generated" "${CLANKERD_CARGO_TARGET_DIR}/release/libclankerd_ffi.a"
+        COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-swift.py "${CMAKE_BINARY_DIR}/swift/generated" "${CLANKERD_SOURCE_DIR}/swift/ClankerdFFI"
         COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_ffi.swift" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFI/"
         COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_commands.swift" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFI/"
         COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_BINARY_DIR}/swift/generated/clankerd_ffiFFI.h" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI/Sources/ClankerdFFIFFI/include/"

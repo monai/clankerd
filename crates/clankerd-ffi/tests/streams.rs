@@ -75,7 +75,6 @@ fn engine_open_refresh_events_and_helper_status() {
     let (_scratch, state, _runtime, _cache, _guest) = setup();
     std::fs::create_dir_all(&state).expect("state dir");
 
-    // engine_open with an explicit state dir: no env state dir needed.
     let engine = engine_open(BridgeEngineOptions {
         state_dir: Some(state.to_string_lossy().into_owned()),
         cache_dir: None,
@@ -93,8 +92,6 @@ fn engine_open_refresh_events_and_helper_status() {
             .is_empty()
     );
 
-    // A machine created through a second engine is listed by this
-    // engine after an explicit refresh.
     let created = machine_run(run_args("ev-stream", &["sleep", "600"])).expect("detached run");
     assert!(matches!(created, MachineRunResult::Detached(_)));
     engine.refresh().expect("refresh");
@@ -107,15 +104,11 @@ fn engine_open_refresh_events_and_helper_status() {
         "refresh must list the machine created by another engine"
     );
 
-    // Events: the stream sees the start of a machine created by another
-    // engine, then its exit after a kill.
     let events = engine.events().expect("events stream");
     let _ = machine_kill(MachineKillArgs {
         machines: vec!["ev-stream".to_owned()],
     })
     .expect("kill");
-    // Drain until an exited/killed event for ev-stream arrives; a started
-    // event may precede it if the initial snapshot predates the start.
     let mut saw_exit = false;
     for _ in 0..4 {
         let event = block_on(events.next()).expect("event");
@@ -137,7 +130,6 @@ fn engine_open_refresh_events_and_helper_status() {
         .all(|op| op.success)
     );
 
-    // Helper status: the same five fields the CLI prints as JSON.
     let status = helper_status().expect("helper_status");
     assert_eq!(status.version, env!("CARGO_PKG_VERSION"));
     if !status.installed {
@@ -160,7 +152,6 @@ fn exec_next_chunks_stdin_and_logs_next() {
         MachineRunResult::Detached(_)
     ));
 
-    // exec: stdout chunks arrive in order, then the exit code.
     let exec = machine_exec(MachineExecArgs {
         interactive: false,
         tty: false,
@@ -192,7 +183,6 @@ fn exec_next_chunks_stdin_and_logs_next() {
             .is_none()
     );
 
-    // exec stdin: write, close, read the echo back, exit 0.
     let exec = machine_exec(MachineExecArgs {
         interactive: true,
         tty: false,
@@ -220,7 +210,6 @@ fn exec_next_chunks_stdin_and_logs_next() {
     assert_eq!(stdout, b"hello\n");
     assert_eq!(exit_code, Some(0));
 
-    // logs: next() chunks concatenate to the CLI's bytes.
     let logs = machine_logs(MachineLogsArgs {
         machine: "s1".to_owned(),
     })
@@ -241,7 +230,6 @@ fn exec_next_chunks_stdin_and_logs_next() {
     assert!(cli.status.success());
     assert_eq!(bytes, cli.stdout, "logs chunks must equal CLI bytes");
 
-    // Foreground run: next() chunks and exit, machine removed on exit.
     let stream = match machine_run(MachineRunArgs {
         detach: false,
         name: Some("fg-stream".to_owned()),

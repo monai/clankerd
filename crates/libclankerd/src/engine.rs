@@ -86,7 +86,7 @@ impl EngineConfig {
     }
 
     /// Per-user default locations, all named after the channel.
-    pub fn for_user() -> Self {
+    pub fn for_user() -> Result<Self> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_default();
@@ -101,8 +101,9 @@ impl EngineConfig {
         };
         let runtime = if cfg!(target_os = "macos") {
             // Fixed per channel under the user's own temporary area, not
-            // TMPDIR or XDG_RUNTIME_DIR, so every process agrees.
-            darwin_user_temp_dir().join(crate::channel::DIRECTORY_NAME)
+            // TMPDIR or XDG_RUNTIME_DIR, so every process agrees. A
+            // confstr failure is an error, not a $TMPDIR fallback.
+            darwin_user_temp_dir()?.join(crate::channel::DIRECTORY_NAME)
         } else {
             std::env::var_os("XDG_RUNTIME_DIR")
                 .map(|d| PathBuf::from(d).join(crate::channel::DIRECTORY_NAME))
@@ -114,20 +115,22 @@ impl EngineConfig {
                     ))
                 })
         };
-        Self::new(state, runtime)
+        Ok(Self::new(state, runtime))
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn darwin_user_temp_dir() -> PathBuf {
-    std::env::temp_dir()
+fn darwin_user_temp_dir() -> Result<PathBuf> {
+    Ok(std::env::temp_dir())
 }
 
 #[cfg(target_os = "macos")]
-fn darwin_user_temp_dir() -> PathBuf {
+fn darwin_user_temp_dir() -> Result<PathBuf> {
     let needed = unsafe { libc::confstr(libc::_CS_DARWIN_USER_TEMP_DIR, std::ptr::null_mut(), 0) };
     if needed == 0 {
-        return std::env::temp_dir();
+        return Err(Error::unavailable(
+            "confstr(_CS_DARWIN_USER_TEMP_DIR) returned no size",
+        ));
     }
     let mut buffer = vec![0u8; needed];
     let written = unsafe {
@@ -138,13 +141,15 @@ fn darwin_user_temp_dir() -> PathBuf {
         )
     };
     if written == 0 || written > needed {
-        return std::env::temp_dir();
+        return Err(Error::unavailable(format!(
+            "confstr(_CS_DARWIN_USER_TEMP_DIR) returned {written} bytes for a {needed}-byte buffer"
+        )));
     }
     // confstr NUL-terminates when the buffer is large enough.
     while matches!(buffer.last(), Some(0)) {
         buffer.pop();
     }
-    PathBuf::from(String::from_utf8_lossy(&buffer).into_owned())
+    Ok(PathBuf::from(String::from_utf8_lossy(&buffer).into_owned()))
 }
 
 /// State shared by `Engine` and every `MachineHandle` (and monitor threads).
@@ -431,9 +436,8 @@ impl Engine {
     /// made by other processes.
     pub fn refresh(&self) -> Result<()> {
         for id in self.inner.store.ids()? {
-            if let Ok(state) = self.inner.store.load_state(&id) {
-                crate::machine::reconcile_dead(&self.inner, &id, &state);
-            }
+            let state = self.inner.store.load_state(&id)?;
+            crate::machine::reconcile_dead(&self.inner, &id, &state);
         }
         Ok(())
     }

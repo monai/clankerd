@@ -2,6 +2,6 @@ Contents/Frameworks/libkrun.1.dylib
 Contents/Frameworks/libkrunfw.5.dylib
 Contents/Helpers/__CLI__
 Contents/Helpers/__MCP__
-Contents/Helpers/clankerd-network
+Contents/Helpers/__HELPER__
 Contents/Helpers/clankerd-vmspawn
 Contents/Resources/launchd/__LABEL__.plist

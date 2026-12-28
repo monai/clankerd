@@ -6,7 +6,7 @@
     <string>@CLANKERD_HELPER_LABEL@</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Library/PrivilegedHelperTools/clankerd-network</string>
+        <string>/Library/PrivilegedHelperTools/@CLANKERD_HELPER_PROGRAM@</string>
     </array>
     <key>StandardErrorPath</key>
     <string>/var/log/@CLANKERD_HELPER_LOG@</string>

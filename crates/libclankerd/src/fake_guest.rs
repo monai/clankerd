@@ -101,6 +101,8 @@ fn params<T: serde::de::DeserializeOwned>(call: &Call) -> Result<T, (&'static st
         .map_err(|e| (varlink::ERROR_INVALID_PARAMETER, e.to_string()))
 }
 
+/// Internal: for clankerd's own tests. Not supported.
+///
 /// Runs the fake guest. Arguments follow `--internal-fake-guest`:
 /// `--config WORKLOAD.json --exit-file PATH --scratch DIR`, with the guest
 /// socket inherited on fd 3 via `LISTEN_FDS=1`.

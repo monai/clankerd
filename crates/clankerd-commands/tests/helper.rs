@@ -1,8 +1,10 @@
 use clankerd_commands::helper::{
-    HelperStatus, helper_plist, in_use_names, installed_helper_path, installed_plist_path,
-    parse_helper_version, uses_networking,
+    helper_plist, in_use_names, installed_helper_path, installed_plist_path, parse_helper_version,
+    status, uses_networking,
 };
-use libclankerd::channel::{HELPER_LABEL, HELPER_LOG, HELPER_PROGRAM, ROGER_ROGER_BUNDLE_ID};
+use libclankerd::channel::{
+    CHANNEL, HELPER_LABEL, HELPER_LOG, HELPER_PROGRAM, ROGER_ROGER_BUNDLE_ID,
+};
 use libclankerd::{
     HostConfig, MachineConfig, MachineState, MachineStatus, MachineSummary, NetworkSelection,
 };
@@ -63,14 +65,19 @@ fn plist_names_channel_label_program_log_and_roger_roger() {
 
 #[test]
 fn installed_paths_are_channel_specific() {
-    assert_eq!(
-        installed_helper_path(),
-        std::path::PathBuf::from(format!("/Library/PrivilegedHelperTools/{HELPER_PROGRAM}"))
-    );
-    assert_eq!(
-        installed_plist_path(),
-        std::path::PathBuf::from(format!("/Library/LaunchDaemons/{HELPER_LABEL}.plist"))
-    );
+    let (helper, plist) = match CHANNEL {
+        "stable" => (
+            "/Library/PrivilegedHelperTools/clankerd-network",
+            "/Library/LaunchDaemons/io.clankerd.network.plist",
+        ),
+        "dev" => (
+            "/Library/PrivilegedHelperTools/clankerd-network-dev",
+            "/Library/LaunchDaemons/io.clankerd.network.dev.plist",
+        ),
+        other => panic!("unexpected channel {other}"),
+    };
+    assert_eq!(installed_helper_path(), std::path::PathBuf::from(helper));
+    assert_eq!(installed_plist_path(), std::path::PathBuf::from(plist));
 }
 
 #[test]
@@ -113,35 +120,30 @@ fn only_running_machines_with_a_network_block_install() {
 }
 
 #[test]
-fn status_json_has_exactly_the_five_fields() {
-    let status = HelperStatus {
-        installed: true,
-        running: true,
-        installed_version: Some("0.1.0".to_owned()),
-        version: "0.1.0".to_owned(),
-        matches: true,
-    };
-    let value = serde_json::to_value(&status).unwrap();
+fn status_reports_this_binary_and_exactly_the_five_fields() {
+    let status = status().expect("helper status");
+    assert_eq!(status.version, env!("CARGO_PKG_VERSION"));
     assert_eq!(
-        value,
-        serde_json::json!({
-            "installed": true,
-            "running": true,
-            "installed_version": "0.1.0",
-            "version": "0.1.0",
-            "matches": true
-        })
+        status.matches,
+        status.installed_version.as_deref() == Some(status.version.as_str())
     );
-    let not_installed = HelperStatus {
-        installed: false,
-        running: false,
-        installed_version: None,
-        version: "0.1.0".to_owned(),
-        matches: false,
-    };
+    let value = serde_json::to_value(&status).unwrap();
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
     assert_eq!(
-        serde_json::to_value(&not_installed).unwrap()["installed_version"],
-        serde_json::Value::Null
+        keys,
+        [
+            "installed",
+            "installed_version",
+            "matches",
+            "running",
+            "version"
+        ]
     );
 }
 

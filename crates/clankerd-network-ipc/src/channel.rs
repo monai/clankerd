@@ -1,10 +1,12 @@
-//! Compile-time channel: the only source of channel-dependent names.
+//! Compile-time channel: the only source of channel-dependent names in
+//! the Rust crates.
 //!
 //! `CLANKERD_INTERNAL_CHANNEL=stable|dev` at build time (see `build.rs`,
 //! which sets `cfg(clankerd_stable)`); dev is the default. Every crate
 //! takes program, helper, directory, pool and signing names from here,
-//! never from literals. Only the selected channel's branch is compiled,
-//! so a build carries only its own channel's strings.
+//! never from literals. CMakeLists.txt and `verify-package.py` duplicate
+//! the same table in their own languages. Only the selected channel's
+//! branch is compiled, so a build carries only its own channel's strings.
 
 macro_rules! channel_const {
     ($name:ident : $ty:ty, stable => $stable:expr, dev => $dev:expr) => {
@@ -21,6 +23,7 @@ channel_const!(CLI_PROGRAM: &str, stable => "vmctl", dev => concat!("vmctl", "-d
 channel_const!(MCP_PROGRAM: &str, stable => "clankerd-mcp", dev => concat!("clankerd-mcp", "-dev"));
 channel_const!(HELPER_LABEL: &str, stable => "io.clankerd.network", dev => concat!("io.clankerd.network", ".dev"));
 channel_const!(HELPER_PROGRAM: &str, stable => "clankerd-network", dev => concat!("clankerd-network", "-dev"));
+// HELPER_LOG is HELPER_PROGRAM plus `.log` (not derived from HELPER_LABEL).
 channel_const!(HELPER_LOG: &str, stable => "clankerd-network.log", dev => concat!("clankerd-network", "-dev.log"));
 channel_const!(DIRECTORY_NAME: &str, stable => "clankerd", dev => concat!("clankerd", "-dev"));
 channel_const!(SIGNING_PREFIX: &str, stable => "io.clankerd.", dev => concat!("io.clankerd.", "dev."));

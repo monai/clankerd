@@ -17,7 +17,12 @@ fn network_ls_lists_networks_created_through_the_engine() {
             .is_empty(),
         "fresh state must list no networks"
     );
-    let engine = libclankerd::Engine::new(EngineOptions::from_env().config(false)).expect("engine");
+    let engine = libclankerd::Engine::new(
+        EngineOptions::from_env()
+            .config(false)
+            .expect("engine config"),
+    )
+    .expect("engine");
     for name in ["a1", "a2"] {
         let result = execute(
             &engine,

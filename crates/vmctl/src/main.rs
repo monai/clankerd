@@ -164,7 +164,7 @@ fn run(options: EngineOptions, command: Command, output: Output) -> Result<u8, E
                 Ok(0)
             }
             clankerd_commands::HelperCommand::Status { .. } => {
-                let status = clankerd_commands::helper::status();
+                let status = clankerd_commands::helper::status()?;
                 if output == Output::Json {
                     println!(
                         "{}",
@@ -187,7 +187,7 @@ fn run(options: EngineOptions, command: Command, output: Output) -> Result<u8, E
             }
         };
     }
-    let engine = Engine::new(options.config(matches!(command, Command::Image(_))))?;
+    let engine = Engine::new(options.config(matches!(command, Command::Image(_)))?)?;
     match command {
         Command::Machine(machine) => match *machine {
             MachineCommand::Exec(args) => exec::run(&engine, args),

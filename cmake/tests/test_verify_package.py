@@ -47,10 +47,10 @@ class AssetNaming(unittest.TestCase):
 
 class ExpectedList(unittest.TestCase):
     def test_substitution_uses_channel_names(self):
-        template = "bin/__CLI__\nlibexec/__DIR__/clankerd-vmspawn\nshare/__DIR__/launchd/__LABEL__.plist\n"
+        template = "bin/__CLI__\nlibexec/__DIR__/__HELPER__\nshare/__DIR__/launchd/__LABEL__.plist\n"
         self.assertEqual(
             vp.substitute_expected(template, "dev"),
-            "bin/vmctl-dev\nlibexec/clankerd-dev/clankerd-vmspawn\n"
+            "bin/vmctl-dev\nlibexec/clankerd-dev/clankerd-network-dev\n"
             "share/clankerd-dev/launchd/io.clankerd.network.dev.plist\n",
         )
         self.assertEqual(
@@ -125,7 +125,7 @@ class BundleNaming(unittest.TestCase):
                 "Contents/Frameworks/libkrun.1.dylib",
                 "Contents/Frameworks/libkrunfw.5.dylib",
                 "Contents/Helpers/clankerd-mcp-dev",
-                "Contents/Helpers/clankerd-network",
+                "Contents/Helpers/clankerd-network-dev",
                 "Contents/Helpers/clankerd-vmspawn",
                 "Contents/Helpers/vmctl-dev",
                 "Contents/Resources/launchd/io.clankerd.network.dev.plist",
@@ -174,6 +174,18 @@ class ChannelIdentities(unittest.TestCase):
         self.assertTrue(vp.version_output_ok("vmctl-dev 0.1.0 (dev)\n", "dev", "0.1.0"))
         self.assertFalse(vp.version_output_ok("vmctl-dev 0.1.0 (dev)\n", "stable", "0.1.0"))
         self.assertFalse(vp.version_output_ok("vmctl 9.9.9 (stable)\n", "stable", "0.1.0"))
+
+    def test_weak_check_count(self):
+        self.assertEqual(vp.count_weak_check_lines("weak caller check: x\nrejected\n"), 1)
+        self.assertEqual(vp.count_weak_check_lines("weak caller check\nweak caller check\n"), 2)
+        self.assertEqual(vp.count_weak_check_lines(""), 0)
+
+    def test_default_state_dir_is_channel_named_under_home(self):
+        from pathlib import Path
+        self.assertEqual(
+            vp.default_state_dir(Path("/home/test"), "clankerd-dev"),
+            Path("/home/test/Library/Application Support/clankerd-dev"),
+        )
 
     def test_names_from_json_list(self):
         self.assertEqual(

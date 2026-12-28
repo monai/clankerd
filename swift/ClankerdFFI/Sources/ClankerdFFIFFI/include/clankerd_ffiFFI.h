@@ -243,6 +243,66 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_CLANKERDENGINE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_CLANKERDENGINE
+uint64_t uniffi_clankerd_ffi_fn_clone_clankerdengine(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_CLANKERDENGINE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_CLANKERDENGINE
+void uniffi_clankerd_ffi_fn_free_clankerdengine(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_CLANKERDENGINE_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_CLANKERDENGINE_EVENTS
+uint64_t uniffi_clankerd_ffi_fn_method_clankerdengine_events(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_CLANKERDENGINE_MACHINE_LS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_CLANKERDENGINE_MACHINE_LS
+RustBuffer uniffi_clankerd_ffi_fn_method_clankerdengine_machine_ls(uint64_t ptr, int8_t all, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_CLANKERDENGINE_REFRESH
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_CLANKERDENGINE_REFRESH
+void uniffi_clankerd_ffi_fn_method_clankerdengine_refresh(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_ENGINEEVENTSSTREAM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_ENGINEEVENTSSTREAM
+uint64_t uniffi_clankerd_ffi_fn_clone_engineeventsstream(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_ENGINEEVENTSSTREAM
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_ENGINEEVENTSSTREAM
+void uniffi_clankerd_ffi_fn_free_engineeventsstream(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_ENGINEEVENTSSTREAM_NEXT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_ENGINEEVENTSSTREAM_NEXT
+uint64_t uniffi_clankerd_ffi_fn_method_engineeventsstream_next(uint64_t ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_EXECSTDINWRITER
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_EXECSTDINWRITER
+uint64_t uniffi_clankerd_ffi_fn_clone_execstdinwriter(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_EXECSTDINWRITER
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_EXECSTDINWRITER
+void uniffi_clankerd_ffi_fn_free_execstdinwriter(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_EXECSTDINWRITER_CLOSE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_EXECSTDINWRITER_CLOSE
+void uniffi_clankerd_ffi_fn_method_execstdinwriter_close(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_EXECSTDINWRITER_WRITE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_EXECSTDINWRITER_WRITE
+void uniffi_clankerd_ffi_fn_method_execstdinwriter_write(uint64_t ptr, RustBuffer data, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINEEXECSTREAM
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINEEXECSTREAM
 uint64_t uniffi_clankerd_ffi_fn_clone_machineexecstream(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -253,9 +313,24 @@ uint64_t uniffi_clankerd_ffi_fn_clone_machineexecstream(uint64_t handle, RustCal
 void uniffi_clankerd_ffi_fn_free_machineexecstream(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINEEXECSTREAM_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINEEXECSTREAM_CANCEL
+void uniffi_clankerd_ffi_fn_method_machineexecstream_cancel(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINEEXECSTREAM_COLLECT
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINEEXECSTREAM_COLLECT
 RustBuffer uniffi_clankerd_ffi_fn_method_machineexecstream_collect(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINEEXECSTREAM_NEXT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINEEXECSTREAM_NEXT
+uint64_t uniffi_clankerd_ffi_fn_method_machineexecstream_next(uint64_t ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINEEXECSTREAM_STDIN_WRITER
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINEEXECSTREAM_STDIN_WRITER
+RustBuffer uniffi_clankerd_ffi_fn_method_machineexecstream_stdin_writer(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINELOGSSTREAM
@@ -273,6 +348,11 @@ void uniffi_clankerd_ffi_fn_free_machinelogsstream(uint64_t handle, RustCallStat
 RustBuffer uniffi_clankerd_ffi_fn_method_machinelogsstream_collect(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINELOGSSTREAM_NEXT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINELOGSSTREAM_NEXT
+uint64_t uniffi_clankerd_ffi_fn_method_machinelogsstream_next(uint64_t ptr
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINERUNSTREAM
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_CLONE_MACHINERUNSTREAM
 uint64_t uniffi_clankerd_ffi_fn_clone_machinerunstream(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -283,9 +363,35 @@ uint64_t uniffi_clankerd_ffi_fn_clone_machinerunstream(uint64_t handle, RustCall
 void uniffi_clankerd_ffi_fn_free_machinerunstream(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_CANCEL
+void uniffi_clankerd_ffi_fn_method_machinerunstream_cancel(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_COLLECT
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_COLLECT
 RustBuffer uniffi_clankerd_ffi_fn_method_machinerunstream_collect(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_NEXT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_NEXT
+uint64_t uniffi_clankerd_ffi_fn_method_machinerunstream_next(uint64_t ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_STDIN_WRITER
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_STDIN_WRITER
+RustBuffer uniffi_clankerd_ffi_fn_method_machinerunstream_stdin_writer(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_ENGINE_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_ENGINE_OPEN
+uint64_t uniffi_clankerd_ffi_fn_func_engine_open(RustBuffer options, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_HELPER_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_HELPER_STATUS
+RustBuffer uniffi_clankerd_ffi_fn_func_helper_status(RustCallStatus *_Nonnull out_status
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_IMAGE_LS
@@ -663,6 +769,18 @@ void ffi_clankerd_ffi_rust_future_free_void(uint64_t handle
 void ffi_clankerd_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_ENGINE_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_ENGINE_OPEN
+uint16_t uniffi_clankerd_ffi_checksum_func_engine_open(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_HELPER_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_HELPER_STATUS
+uint16_t uniffi_clankerd_ffi_checksum_func_helper_status(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_IMAGE_LS
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_IMAGE_LS
 uint16_t uniffi_clankerd_ffi_checksum_func_image_ls(void
@@ -801,9 +919,63 @@ uint16_t uniffi_clankerd_ffi_checksum_func_volume_rm(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_CLANKERDENGINE_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_CLANKERDENGINE_EVENTS
+uint16_t uniffi_clankerd_ffi_checksum_method_clankerdengine_events(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_CLANKERDENGINE_MACHINE_LS
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_CLANKERDENGINE_MACHINE_LS
+uint16_t uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_ls(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_CLANKERDENGINE_REFRESH
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_CLANKERDENGINE_REFRESH
+uint16_t uniffi_clankerd_ffi_checksum_method_clankerdengine_refresh(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_ENGINEEVENTSSTREAM_NEXT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_ENGINEEVENTSSTREAM_NEXT
+uint16_t uniffi_clankerd_ffi_checksum_method_engineeventsstream_next(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_EXECSTDINWRITER_CLOSE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_EXECSTDINWRITER_CLOSE
+uint16_t uniffi_clankerd_ffi_checksum_method_execstdinwriter_close(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_EXECSTDINWRITER_WRITE
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_EXECSTDINWRITER_WRITE
+uint16_t uniffi_clankerd_ffi_checksum_method_execstdinwriter_write(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_CANCEL
+uint16_t uniffi_clankerd_ffi_checksum_method_machineexecstream_cancel(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_COLLECT
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_COLLECT
 uint16_t uniffi_clankerd_ffi_checksum_method_machineexecstream_collect(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_NEXT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_NEXT
+uint16_t uniffi_clankerd_ffi_checksum_method_machineexecstream_next(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_STDIN_WRITER
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_STDIN_WRITER
+uint16_t uniffi_clankerd_ffi_checksum_method_machineexecstream_stdin_writer(void
     
 );
 #endif
@@ -813,9 +985,33 @@ uint16_t uniffi_clankerd_ffi_checksum_method_machinelogsstream_collect(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINELOGSSTREAM_NEXT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINELOGSSTREAM_NEXT
+uint16_t uniffi_clankerd_ffi_checksum_method_machinelogsstream_next(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_CANCEL
+uint16_t uniffi_clankerd_ffi_checksum_method_machinerunstream_cancel(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_COLLECT
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_COLLECT
 uint16_t uniffi_clankerd_ffi_checksum_method_machinerunstream_collect(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_NEXT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_NEXT
+uint16_t uniffi_clankerd_ffi_checksum_method_machinerunstream_next(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_STDIN_WRITER
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_STDIN_WRITER
+uint16_t uniffi_clankerd_ffi_checksum_method_machinerunstream_stdin_writer(void
     
 );
 #endif

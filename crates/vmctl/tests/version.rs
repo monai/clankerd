@@ -40,13 +40,23 @@ fn help_uses_channel_program_as_usage_name() {
         .expect("run vmctl");
     assert!(out.status.success(), "exit status: {:?}", out.status);
     let stdout = String::from_utf8(out.stdout).unwrap();
-    let head: String = stdout.lines().take(3).collect::<Vec<_>>().join("\n");
     let expected = match std::env::var("CLANKERD_INTERNAL_CHANNEL").as_deref() {
         Ok("stable") => "vmctl",
         _ => "vmctl-dev",
     };
-    assert!(
-        head.contains(expected),
-        "first 3 help lines must show {expected} as usage name: {head:?}"
+    let usage = stdout
+        .lines()
+        .find(|line| line.starts_with("Usage:"))
+        .unwrap_or_else(|| panic!("no Usage line: {stdout:?}"));
+    assert_eq!(
+        usage,
+        format!("Usage: {expected} [OPTIONS] <COMMAND>"),
+        "Usage line must name exactly {expected}: {usage:?}"
     );
+    if expected == "vmctl" {
+        assert!(
+            !usage.contains("vmctl-dev"),
+            "stable Usage must not be dev: {usage:?}"
+        );
+    }
 }

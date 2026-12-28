@@ -36,12 +36,11 @@ impl EngineOptions {
         }
     }
 
-    pub fn config(&self, wants_cache: bool) -> EngineConfig {
-        let mut cfg = self
-            .common
-            .state_dir
-            .as_ref()
-            .map_or_else(EngineConfig::for_user, EngineConfig::scoped);
+    pub fn config(&self, wants_cache: bool) -> Result<EngineConfig, libclankerd::Error> {
+        let mut cfg = match &self.common.state_dir {
+            None => EngineConfig::for_user()?,
+            Some(state_dir) => EngineConfig::scoped(state_dir),
+        };
         if let Some(runtime) = &self.runtime_dir {
             cfg.runtime_dir = runtime.clone();
         }
@@ -108,6 +107,6 @@ impl EngineOptions {
                     Some(Arc::new(NetworkAttachmentManager::default()));
             }
         }
-        cfg
+        Ok(cfg)
     }
 }

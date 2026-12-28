@@ -115,7 +115,6 @@ fn bridge_drives_every_command_through_generated_functions() {
     let mut called: Vec<(&str, &str)> = Vec::new();
     let mut mark = |resource: &'static str, action: &'static str| called.push((resource, action));
 
-    // Volumes: ls (empty), create, inspect, ls.
     mark("volume", "ls");
     assert!(
         volume_ls(VolumeLsArgs::default())
@@ -171,7 +170,6 @@ fn bridge_drives_every_command_through_generated_functions() {
     .expect_err("unknown volume inspect");
     assert_eq!(err.kind(), "NotFound", "{err:?}");
 
-    // Networks: ls (empty), create with a chosen subnet, inspect, ls.
     mark("network", "ls");
     assert!(
         network_ls(NetworkLsArgs::default())
@@ -221,7 +219,6 @@ fn bridge_drives_every_command_through_generated_functions() {
     .expect_err("unknown network inspect");
     assert_eq!(err.kind(), "NotFound", "{err:?}");
 
-    // Images: ls (empty), pull, ls.
     mark("image", "ls");
     assert!(
         image_ls(ImageLsArgs { no_trunc: false })
@@ -259,7 +256,6 @@ fn bridge_drives_every_command_through_generated_functions() {
     .collect();
     assert_eq!(cli_ids, [image.id]);
 
-    // Machines: ls (empty), create, inspect, ls --all.
     mark("machine", "ls");
     assert!(
         machine_ls(MachineLsArgs { all: false })
@@ -331,7 +327,6 @@ fn bridge_drives_every_command_through_generated_functions() {
         ["b1"]
     );
 
-    // Update a stopped machine.
     mark("machine", "update");
     let updated = machine_update(MachineUpdateArgs {
         network: None,
@@ -353,7 +348,6 @@ fn bridge_drives_every_command_through_generated_functions() {
     .expect("machine inspect after update");
     assert_eq!(inspected[0].summary.host_config.cpus, Some(3));
 
-    // Start, then exec and logs.
     mark("machine", "start");
     let started = machine_start(MachineStartArgs {
         machines: vec!["b1".to_owned()],
@@ -402,7 +396,6 @@ fn bridge_drives_every_command_through_generated_functions() {
     );
     assert_eq!(collected.stdout, cli_logs.stdout);
 
-    // Stop as a batch: one success, one NotFound.
     mark("machine", "stop");
     let stopped = machine_stop(MachineStopArgs {
         time: Some(10),
@@ -420,7 +413,6 @@ fn bridge_drives_every_command_through_generated_functions() {
             .is_empty()
     );
 
-    // Start again and kill.
     mark("machine", "start");
     assert!(
         machine_start(MachineStartArgs {
@@ -442,7 +434,6 @@ fn bridge_drives_every_command_through_generated_functions() {
     .expect("machine inspect after kill");
     assert_eq!(inspected[0].summary.state.exit_code, 137);
 
-    // Reimage a stopped machine.
     mark("machine", "reimage");
     let reimaged = machine_reimage(MachineReimageArgs {
         machine: "b1".to_owned(),
@@ -451,7 +442,6 @@ fn bridge_drives_every_command_through_generated_functions() {
     .expect("machine reimage");
     assert!(reimaged[0].success, "{reimaged:?}");
 
-    // Detached run, then stop it.
     mark("machine", "run");
     let detached = match machine_run(MachineRunArgs {
         detach: true,
@@ -495,7 +485,6 @@ fn bridge_drives_every_command_through_generated_functions() {
             .success
     );
 
-    // Foreground run returns a stream; collecting removes the machine.
     mark("machine", "run");
     let stream = match machine_run(MachineRunArgs {
         detach: false,
@@ -536,7 +525,6 @@ fn bridge_drives_every_command_through_generated_functions() {
     .expect_err("foreground machine is removed after collect");
     assert_eq!(err.kind(), "NotFound", "{err:?}");
 
-    // Typed error: machine_inspect for an unknown name, same message as CLI.
     mark("machine", "inspect");
     let name = "no-such-machine";
     let err = machine_inspect(MachineInspectArgs {
@@ -567,7 +555,6 @@ fn bridge_drives_every_command_through_generated_functions() {
             .expect("CLI diagnostic message")
     );
 
-    // Remove everything the test created.
     mark("machine", "rm");
     assert!(
         machine_rm(MachineRmArgs {
@@ -604,7 +591,6 @@ fn bridge_drives_every_command_through_generated_functions() {
             .success
     );
 
-    // Nothing left.
     assert!(
         machine_ls(MachineLsArgs { all: true })
             .expect("final machine ls")
@@ -626,7 +612,6 @@ fn bridge_drives_every_command_through_generated_functions() {
             .is_empty()
     );
 
-    // Coverage: every contract command was called through a generated function.
     for (resource, action) in expected_commands() {
         assert!(
             called.iter().any(|(r, a)| *r == resource && *a == action),

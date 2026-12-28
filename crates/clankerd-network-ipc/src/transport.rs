@@ -113,10 +113,12 @@ static HELPER_TEAM_ID: std::sync::LazyLock<Option<String>> = std::sync::LazyLock
     if raw.is_null() {
         None
     } else {
+        // Lossy, never dropped: a non-UTF-8 Team ID must not read as
+        // ad hoc (no Team ID) and weaken the check.
         unsafe { std::ffi::CString::from_raw(raw) }
-            .to_str()
-            .ok()
-            .map(str::to_owned)
+            .to_string_lossy()
+            .into_owned()
+            .into()
     }
 });
 static WEAK_CHECK_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -129,22 +131,30 @@ extern "C" fn peer(
     team_id: *const std::ffi::c_char,
     _context: ffi::Raw,
 ) -> bool {
+    // peer() returns only bool, so non-UTF-8 values cannot propagate:
+    // they become a lossy string that matches no allowed identifier
+    // (identifier) or no Team ID (team_id) -- fail-closed either way.
     let identifier = if identifier.is_null() {
-        ""
+        String::new()
     } else {
         unsafe { std::ffi::CStr::from_ptr(identifier) }
-            .to_str()
-            .unwrap_or("")
+            .to_string_lossy()
+            .into_owned()
     };
     let peer_team_id = if team_id.is_null() {
         None
     } else {
-        unsafe { std::ffi::CStr::from_ptr(team_id) }.to_str().ok()
+        Some(
+            unsafe { std::ffi::CStr::from_ptr(team_id) }
+                .to_string_lossy()
+                .into_owned(),
+        )
     };
+    let peer_team_id = peer_team_id.as_deref();
     let helper_team_id = HELPER_TEAM_ID.as_deref();
     let allowed = caller::allowed_identifiers();
     let allowed_refs: Vec<&str> = allowed.iter().map(String::as_str).collect();
-    let accepted = caller::peer_accepted(helper_team_id, &allowed_refs, peer_team_id, identifier);
+    let accepted = caller::peer_accepted(helper_team_id, &allowed_refs, peer_team_id, &identifier);
     if accepted {
         if helper_team_id.is_none()
             && !WEAK_CHECK_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed)

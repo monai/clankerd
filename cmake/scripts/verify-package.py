@@ -1,24 +1,12 @@
 #!/usr/bin/env python3
-"""Check both channels' headless release archives and bundle payloads, quietly on success.
+"""Check both channels' headless release archives and bundle payloads.
 
 Usage: verify-package.py --source-dir DIR --channel stable|dev
     --release-dir DIR --bundle-dir DIR
     --other-channel stable|dev --other-release-dir DIR --other-bundle-dir DIR
 
-Builds the other channel's release and bundle payload, extracts both
-archives into one prefix, and checks the ticket-07 acceptance list:
-asset names, checksums, the checked-in expected listing, disjoint
-channels, fake and real hypervisor lookup (including through a
-/usr/local/bin symlink), signatures, entitlements, rpaths, README, a
-bad signing identity, and `notarize` without credentials. It then
-checks the ticket-08 bundle payloads the same way: the checked-in
-expected listing, guest environment and plist, bundle rpaths and
-signatures, fake and real hypervisor lookup (including through a
-/usr/local/bin symlink), and stable archive/bundle sharing one state.
-On failure it prints
-`FAIL <check>: expected …, got …` for each failed check and exits 1.
-Only what it created (a temp prefix and the /usr/local/bin links) is
-removed.
+On failure prints `FAIL <check>: expected ..., got ...` and exits 1.
+Quiet on success.
 """
 
 import argparse
@@ -41,7 +29,6 @@ CHANNELS = {
         "signing_prefix": "io.clankerd.",
         "helper_label": "io.clankerd.network",
         "helper_program": "clankerd-network",
-        "helper_log": "clankerd-network.log",
         "roger_roger_bundle_id": "io.clankerd.rogerroger",
         "pool_first": 65,
         "pool_last": 127,
@@ -54,7 +41,6 @@ CHANNELS = {
         "signing_prefix": "io.clankerd.dev.",
         "helper_label": "io.clankerd.network.dev",
         "helper_program": "clankerd-network-dev",
-        "helper_log": "clankerd-network-dev.log",
         "roger_roger_bundle_id": "io.clankerd.rogerroger.dev",
         "pool_first": 160,
         "pool_last": 223,
@@ -68,7 +54,16 @@ def helper_program(channel: str) -> str:
 
 
 def helper_log(channel: str) -> str:
-    return CHANNELS[channel]["helper_log"]
+    # The helper log is the helper program name plus `.log`.
+    return f"{helper_program(channel)}.log"
+
+
+def count_weak_check_lines(log_text: str) -> int:
+    return sum(1 for line in log_text.splitlines() if "weak caller check" in line)
+
+
+def default_state_dir(home: Path, directory: str) -> Path:
+    return home / "Library" / "Application Support" / directory
 
 
 def roger_roger_bundle_id(channel: str) -> str:
@@ -121,8 +116,6 @@ def app_bundle_name(channel: str) -> str:
 
 
 def bundle_file_listing(app: Path) -> list[str]:
-    # Same shape as the ticket's `find ... -type f -not -path
-    # '*/guest-management-environment/*' | sort`, relative to the bundle.
     contents = app / "Contents"
     listing = []
     for path in sorted(contents.rglob("*")):
@@ -175,11 +168,11 @@ def substitute_expected(template: str, channel: str) -> str:
         .replace("__CLI__", info["cli"])
         .replace("__MCP__", info["mcp"])
         .replace("__LABEL__", info["helper_label"])
+        .replace("__HELPER__", info["helper_program"])
     )
 
 
 def file_only(entries: list[str]) -> list[str]:
-    # The top-directory entry strips to ""; it is not a file either.
     return [entry for entry in entries if entry and not entry.endswith("/")]
 
 
@@ -246,6 +239,29 @@ def check_version(cli, channel, version, fail, label="version"):
     result = run([cli, "--version"], timeout=60)
     if result.returncode != 0 or not version_output_ok(result.stdout + result.stderr, channel, version):
         fail(label, f"{CHANNELS[channel]['cli']} {version} ({channel})", f"exit {result.returncode}: {result.stdout} {result.stderr}")
+
+
+def check_default_state(cli, channel, fail):
+    other = "dev" if channel == "stable" else "stable"
+    with tempfile.TemporaryDirectory(prefix="ck-default-") as temp:
+        home = Path(temp)
+        runtime = home / "runtime"
+        env = {**os.environ, "HOME": str(home), "CLANKERD_RUNTIME_DIR": str(runtime)}
+        for var in ("CLANKERD_STATE_DIR", "CLANKERD_CACHE_DIR",
+                    "CLANKERD_INTERNAL_HYPERVISOR", "CLANKERD_INTERNAL_FAKE_GUEST",
+                    "CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
+                    "CLANKERD_INTERNAL_LOCAL_GUESTD"):
+            env.pop(var, None)
+        result = run([cli, "machine", "ls", "--all", "--output", "json"], env=env, timeout=120)
+        if result.returncode != 0:
+            fail(f"{channel}-default-state", "machine ls with default state dir exits 0",
+                 f"exit {result.returncode}: {result.stdout} {result.stderr}")
+            return
+        if not default_state_dir(home, CHANNELS[channel]["directory"]).is_dir():
+            fail(f"{channel}-default-state", f"default state dir {CHANNELS[channel]['directory']} created",
+                 f"missing under {home}")
+        if default_state_dir(home, CHANNELS[other]["directory"]).exists():
+            fail(f"{channel}-default-state", f"only {CHANNELS[channel]['directory']} created", "other channel dir present")
 
 
 def tar_listing(archive: Path) -> list[str]:
@@ -493,6 +509,22 @@ def check_helper(prefix, channel, info, base_env, fake_env, fail):
         finally:
             run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
         real_env = {k: v for k, v in base_env.items() if k != "CLANKERD_INTERNAL_HYPERVISOR"}
+        weak_name = "ck-helper-weak"
+        run([cli, "machine", "rm", "-f", weak_name], env=fake_env, timeout=120)
+        try:
+            created = run([cli, "machine", "create", "--name", weak_name, "alpine:3.20", "true"], env=fake_env, timeout=600)
+            if created.returncode != 0:
+                fail(f"{channel}-helper-weak-create", "fake create exits 0", f"exit {created.returncode}: {created.stdout} {created.stderr}")
+            else:
+                sudo_run("truncate", "-s", "0", f"/var/log/{helper_log(channel)}")
+                for _ in range(3):
+                    run([cli, "machine", "start", weak_name], env=real_env, timeout=300)
+                log_path = Path(f"/var/log/{helper_log(channel)}")
+                log_text = log_path.read_text(errors="replace") if log_path.is_file() else ""
+                if count_weak_check_lines(log_text) != 1:
+                    fail(f"{channel}-helper-weak-check-once", "weak caller check logged exactly once for 3 accepted connections", f"count={count_weak_check_lines(log_text)} in {log_text[-400:]}")
+        finally:
+            run([cli, "machine", "rm", "-f", weak_name], env=fake_env, timeout=120)
         foreign_name = "ck-helper-foreign"
         run([cli, "machine", "rm", "-f", foreign_name], env=fake_env, timeout=120)
         created = run([cli, "machine", "create", "--name", foreign_name, "alpine:3.20", "true"], env=fake_env, timeout=600)
@@ -634,8 +666,6 @@ def main(argv=None) -> int:
         args.channel: args.bundle_dir,
         args.other_channel: args.other_bundle_dir,
     }
-    # Build the other channel first; this channel's `release` and
-    # `bundle-payload` are dependencies of the verify-package target itself.
     for target in ("release", "bundle-payload"):
         built = run(
             ["cmake", "--build", "--preset", args.other_channel, "--target", target],
@@ -689,7 +719,6 @@ def main(argv=None) -> int:
             fail("tar-xattrs", "no AppleDouble (._*) entries",
                  f"{[e for e in listing if '._' in e][:3]}")
 
-    # Both archives extract into one prefix with nothing shared.
     created_links = []
     with tempfile.TemporaryDirectory(prefix="ck-verify-") as temp:
         root = Path(temp)
@@ -723,7 +752,7 @@ def main(argv=None) -> int:
                 (f"bin/{info['cli']}", f"@executable_path/../lib/{info['directory']}"),
                 (f"bin/{info['mcp']}", f"@executable_path/../lib/{info['directory']}"),
                 (f"libexec/{info['directory']}/clankerd-vmspawn", f"@executable_path/../../lib/{info['directory']}"),
-                (f"libexec/{info['directory']}/clankerd-network", f"@executable_path/../../lib/{info['directory']}"),
+                (f"libexec/{info['directory']}/{info['helper_program']}", f"@executable_path/../../lib/{info['directory']}"),
                 (f"lib/{info['directory']}/libkrun.1.dylib", None),
                 (f"lib/{info['directory']}/libkrunfw.5.dylib", None),
             ]:
@@ -749,6 +778,7 @@ def main(argv=None) -> int:
             archive_cli = str(prefix / f"bin/{info['cli']}")
             archive_mcp = str(prefix / f"bin/{info['mcp']}")
             check_version(archive_cli, channel, version, fail, f"{channel}-archive-version")
+            check_default_state(archive_cli, channel, fail)
             mcp_version = run([archive_mcp, "--version"], timeout=60)
             if mcp_version.returncode != 0 or version not in mcp_version.stdout or channel not in mcp_version.stdout:
                 fail(f"{channel}-archive-mcp-version", f"mcp --version contains {version} and {channel}", f"exit {mcp_version.returncode}: {mcp_version.stdout} {mcp_version.stderr}")
@@ -810,7 +840,7 @@ def main(argv=None) -> int:
                     f"Contents/Helpers/{info['cli']}",
                     f"Contents/Helpers/{info['mcp']}",
                     "Contents/Helpers/clankerd-vmspawn",
-                    "Contents/Helpers/clankerd-network",
+                    f"Contents/Helpers/{info['helper_program']}",
                     "Contents/Frameworks/libkrun.1.dylib",
                     "Contents/Frameworks/libkrunfw.5.dylib",
                 ]:
@@ -884,8 +914,6 @@ def main(argv=None) -> int:
         for link, target in reversed(created_links):
             remove_local_link(link, target)
 
-    # Side by side: separate state, separate helpers. Build-tree artifacts
-    # are the same binaries the release/bundle targets just published.
     def artifact_cli(channel):
         return str(source / f"build/artifact-{channel}/darwin-arm64/{CHANNELS[channel]['cli']}")
     with tempfile.TemporaryDirectory(prefix="ck-side-") as side_temp:
@@ -936,8 +964,6 @@ def main(argv=None) -> int:
                 fail(f"store-version-{recorded}", f"mismatch naming store {recorded} and binary 1", f"exit {mismatch.returncode}: {output[-300:]}")
         version_file.write_text("1\n")
 
-    # Protocol mismatch: install this channel's helper, then rebuild only
-    # the client side with PROTOCOL_VERSION raised by one (as ticket 10).
     protocol_file = source / "crates" / "clankerd-network-ipc" / "src" / "lib.rs"
     original_protocol = protocol_file.read_text()
     protocol_state = None
@@ -989,7 +1015,6 @@ def main(argv=None) -> int:
         if protocol_state is not None:
             protocol_state.cleanup()
 
-    # A bad signing identity must fail the release with codesign's error.
     bad = run(["cmake", "--preset", args.channel,
                "-DCLANKERD_INTERNAL_SIGNING_IDENTITY=Developer ID Application: Nobody"],
               cwd=source, timeout=300)
@@ -1009,8 +1034,6 @@ def main(argv=None) -> int:
         fail("bad-identity-restore", "release succeeds again with ad hoc identity",
              f"configure {restored.returncode}, build {rebuilt.returncode}")
 
-    # Notarize without credentials: non-zero, names the variables, and the
-    # zip has exactly the archive's entry count.
     env = {k: v for k, v in os.environ.items() if k not in NOTARIZE_VARS}
     notarized = run(["cmake", "--build", "--preset", args.channel, "--target", "notarize"],
                     cwd=source, env=env, timeout=600)
