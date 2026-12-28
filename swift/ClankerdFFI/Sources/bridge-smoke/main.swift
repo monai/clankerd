@@ -1,31 +1,164 @@
 import ClankerdFFI
 import Foundation
 
-// Each generated function opens the engine itself with default options,
-// honouring the same `CLANKERD_*` environment variables as the CLI (such
-// as `CLANKERD_STATE_DIR`). Print one virtual network name per line, then
-// one count per resource, for comparison with `vmctl` JSON.
-do {
-    for record in try networkLs(args: NetworkLsArgs()) {
-        print(record.name)
-    }
-    let machines = try machineLs(args: MachineLsArgs(all: true))
-    print("machines: \(machines.count)")
-    print("images: \(try imageLs(args: ImageLsArgs(noTrunc: false)).count)")
-    print("volumes: \(try volumeLs(args: VolumeLsArgs()).count)")
-    if let first = machines.first {
-        let inspected = try machineInspect(args: MachineInspectArgs(machines: [first.name]))
-        print("machine-inspect: \(inspected.count)")
-    } else {
-        // Still exercise machineInspect: an unknown name must be NotFound.
-        do {
-            _ = try machineInspect(args: MachineInspectArgs(machines: ["no-such-machine"]))
-            print("machine-inspect: 0")
-        } catch let error as ClankerdError where error == .NotFound(message: "not found: no such machine: no-such-machine") {
-            print("machine-inspect: 0")
-        }
-    }
-} catch {
+// bridge-smoke: exercises the typed bridge the way the tickets ask.
+// No subcommand: the original resource counts (tickets 13/14).
+// Subcommands: events, exec, exec-stdin, exec-cancel, logs, refresh,
+// helper-status, open.
+
+func fail(_ error: Error) -> Never {
     FileHandle.standardError.write(Data("bridge-smoke: \(error)\n".utf8))
     exit(1)
+}
+
+func printMachines(_ machines: [MachineSummaryRecord]) {
+    for machine in machines {
+        print(machine.name)
+    }
+}
+
+func timestamp(_ timeMs: UInt64) -> String {
+    ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: TimeInterval(timeMs) / 1000))
+}
+
+func printChunk(_ chunk: OutputChunk) {
+    switch chunk {
+    case .stdout(let bytes):
+        FileHandle.standardOutput.write(Data(bytes))
+    case .stderr(let bytes):
+        FileHandle.standardError.write(Data(bytes))
+    case .exit(let code):
+        print("exit \(code)")
+    }
+}
+
+func defaultOptions() -> BridgeEngineOptions {
+    BridgeEngineOptions(
+        stateDir: nil, cacheDir: nil, runtimeDir: nil,
+        insecureRegistries: nil, internalLocalGuestd: nil,
+        internalVmspawn: nil, internalGuestManagementEnvironmentSource: nil
+    )
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+do {
+    switch args.first {
+    case nil:
+        for record in try networkLs(args: NetworkLsArgs()) {
+            print(record.name)
+        }
+        let machines = try machineLs(args: MachineLsArgs(all: true))
+        print("machines: \(machines.count)")
+        print("images: \(try imageLs(args: ImageLsArgs(noTrunc: false)).count)")
+        print("volumes: \(try volumeLs(args: VolumeLsArgs()).count)")
+        if let first = machines.first {
+            let inspected = try machineInspect(args: MachineInspectArgs(machines: [first.name]))
+            print("machine-inspect: \(inspected.count)")
+        } else {
+            do {
+                _ = try machineInspect(args: MachineInspectArgs(machines: ["no-such-machine"]))
+                print("machine-inspect: 0")
+            } catch let error as ClankerdError
+                where error == .NotFound(message: "not found: no such machine: no-such-machine") {
+                print("machine-inspect: 0")
+            }
+        }
+
+    case "events":
+        let engine = try engineOpen(options: defaultOptions())
+        let events = try engine.events()
+        for await event in events.stream() {
+            if let code = event.exitCode {
+                print("\(timestamp(event.timeMs)) \(event.action) \(event.machineName) exit \(code)")
+            } else {
+                print("\(timestamp(event.timeMs)) \(event.action) \(event.machineName)")
+            }
+        }
+
+    case "exec", "exec-cancel":
+        guard args.count >= 3 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke exec <machine> <cmd...>")) }
+        let stream = try machineExec(args: MachineExecArgs(
+            interactive: false, tty: false, user: nil, workdir: nil,
+            env: [], machine: args[1], cmd: Array(args.dropFirst(2))))
+        if args.first == "exec-cancel" {
+            let task = Task {
+                do {
+                    for await chunk in stream.chunks() { printChunk(chunk) }
+                } catch { fail(error) }
+            }
+            try await Task.sleep(for: .seconds(1))
+            task.cancel()
+            _ = await task.value
+            print("cancelled")
+        } else {
+            for await chunk in stream.chunks() {
+                printChunk(chunk)
+            }
+        }
+
+    case "exec-stdin":
+        guard args.count >= 3 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke exec-stdin <machine> <cmd...>")) }
+        let stream = try machineExec(args: MachineExecArgs(
+            interactive: true, tty: false, user: nil, workdir: nil,
+            env: [], machine: args[1], cmd: Array(args.dropFirst(2))))
+        guard let stdin = stream.stdinWriter() else {
+            fail(ClankerdError.InvalidParameter(message: "exec-stdin: no stdin writer"))
+        }
+        try stdin.write(data: Array("hello\n".utf8))
+        stdin.close()
+        for await chunk in stream.chunks() {
+            printChunk(chunk)
+        }
+
+    case "logs":
+        guard args.count == 2 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke logs <machine>")) }
+        let stream = try machineLogs(args: MachineLogsArgs(machine: args[1]))
+        for await chunk in stream.chunks() {
+            FileHandle.standardOutput.write(Data(chunk))
+        }
+
+    case "refresh":
+        let engine = try engineOpen(options: defaultOptions())
+        printMachines(try engine.machineLs(all: true))
+        _ = readLine()
+        try engine.refresh()
+        printMachines(try engine.machineLs(all: true))
+
+    case "helper-status":
+        let status = try helperStatus()
+        var fields: [String: Any] = [
+            "installed": status.installed,
+            "running": status.running,
+            "version": status.version,
+            "matches": status.matches,
+        ]
+        if let installedVersion = status.installedVersion {
+            fields["installed_version"] = installedVersion
+        } else {
+            fields["installed_version"] = NSNull()
+        }
+        let data = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .prettyPrinted])
+        print(String(data: data, encoding: .utf8)!)
+
+    case "open":
+        var options = defaultOptions()
+        var rest = Array(args.dropFirst())
+        while let index = rest.firstIndex(of: "--state-dir") {
+            guard index + 1 < rest.count else {
+                fail(ClankerdError.InvalidParameter(message: "open: --state-dir needs a value"))
+            }
+            options.stateDir = rest[index + 1]
+            rest.removeSubrange(index...index + 1)
+        }
+        guard rest.isEmpty else {
+            fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke open [--state-dir <dir>]"))
+        }
+        let engine = try engineOpen(options: options)
+        printMachines(try engine.machineLs(all: true))
+
+    default:
+        fail(ClankerdError.InvalidParameter(message: "unknown subcommand: \(args[0])"))
+    }
+} catch {
+    fail(error)
 }
