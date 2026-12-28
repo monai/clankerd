@@ -149,5 +149,39 @@ class MachOHelpers(unittest.TestCase):
         )
 
 
+class ChannelIdentities(unittest.TestCase):
+    def test_helper_program_log_and_bundle_id_follow_channel(self):
+        self.assertEqual(vp.helper_program("stable"), "clankerd-network")
+        self.assertEqual(vp.helper_program("dev"), "clankerd-network-dev")
+        self.assertEqual(vp.helper_log("stable"), "clankerd-network.log")
+        self.assertEqual(vp.helper_log("dev"), "clankerd-network-dev.log")
+        self.assertEqual(vp.roger_roger_bundle_id("stable"), "io.clankerd.rogerroger")
+        self.assertEqual(vp.roger_roger_bundle_id("dev"), "io.clankerd.rogerroger.dev")
+
+    def test_first_pool_subnet_and_range_are_disjoint_per_channel(self):
+        self.assertEqual(vp.first_pool_subnet("stable"), "192.168.65.0/24")
+        self.assertEqual(vp.first_pool_subnet("dev"), "192.168.160.0/24")
+        self.assertEqual(vp.pool_range("stable"), (65, 127))
+        self.assertEqual(vp.pool_range("dev"), (160, 223))
+        self.assertTrue(vp.subnet_in_pool("192.168.65.0/24", "stable"))
+        self.assertTrue(vp.subnet_in_pool("192.168.223.0/24", "dev"))
+        self.assertFalse(vp.subnet_in_pool("192.168.160.0/24", "stable"))
+        self.assertFalse(vp.subnet_in_pool("192.168.65.0/24", "dev"))
+        self.assertFalse(vp.subnet_in_pool("10.0.0.0/8", "stable"))
+
+    def test_version_output_names_program_version_and_channel(self):
+        self.assertTrue(vp.version_output_ok("vmctl 0.1.0 (stable)\n", "stable", "0.1.0"))
+        self.assertTrue(vp.version_output_ok("vmctl-dev 0.1.0 (dev)\n", "dev", "0.1.0"))
+        self.assertFalse(vp.version_output_ok("vmctl-dev 0.1.0 (dev)\n", "stable", "0.1.0"))
+        self.assertFalse(vp.version_output_ok("vmctl 9.9.9 (stable)\n", "stable", "0.1.0"))
+
+    def test_names_from_json_list(self):
+        self.assertEqual(
+            vp.names_from_json_list('[{"name": "a"}, {"name": "b"}]'), ["a", "b"]
+        )
+        self.assertEqual(vp.names_from_json_list("not json"), [])
+        self.assertEqual(vp.names_from_json_list('{"name": "a"}'), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,19 +8,24 @@ and connect machines through virtual networks.
 
 ## Build and install
 
-Requires **Apple Silicon macOS** and Homebrew. From the repo root:
+Requires **Apple Silicon macOS**, Apple's command-line tools, Python 3.12+
+and mise. The `dev` and `stable` presets do not require Homebrew: they build
+libkrun and libkrunfw from pinned, checksummed sources and bundle them with
+the programs. Homebrew is only one convenient way to install mise and
+Python; the `homebrew` preset is a development preset that discovers
+Homebrew libraries instead:
 
 ```sh
 # Skip if Apple's command-line tools are installed.
 xcode-select --install
 brew install mise python@3.12 xz
-brew tap slp/krun
-brew trust slp/krun
-brew install libkrun
 mise install
-mise exec -- cmake --preset homebrew
-mise exec -- cmake --build --preset homebrew --target build
+mise exec -- cmake --preset dev
+mise exec -- cmake --build --preset dev --target build
 ```
+
+For the stable channel, use the `stable` preset instead of `dev`. See
+[Channels](#channels) for artifact directories and release targets.
 
 Stop development VMs before installing the **network helper**, the system LaunchDaemon required for networking. Install it from the built `vmctl` (or `vmctl-dev`); it finds its helper next to itself, in a build tree, an extracted archive or an app bundle. Installation requires root and replaces any installed helper of the same channel:
 
@@ -30,11 +35,11 @@ build/artifact/darwin-arm64/vmctl helper status
 build/artifact/darwin-arm64/vmctl helper status --output json
 ```
 
-`helper status` reports whether the helper is installed and running, its installed version, this binary's version and whether they match. `sudo … helper uninstall` removes only this channel's helper. `verify-network-helper` (a CMake target) exercises the installed helper with native tests.
+`helper status` reports whether the helper is installed and running, its installed version, this binary's version and whether they match. `sudo … helper uninstall` removes only this channel's helper. `vmctl helper` is a `vmctl` command group (`install`, `status`, `uninstall`), outside the contract's resources and not exposed by MCP. `install` refuses while machines of the channel use networking, naming them; `uninstall` stops and removes only this channel's helper and plist.
 
-Keep `build/artifact/` together and Homebrew libraries installed. Host binaries
-retain runtime paths to those installed libraries. For a non-Homebrew setup, use
-the `default` preset and supply native linker and runtime library paths yourself.
+Keep a `homebrew` preset's `build/artifact/` together and its Homebrew
+libraries installed: those host binaries retain runtime paths to them. The
+`dev` and `stable` presets do not have that requirement.
 
 ### Channels
 
@@ -49,13 +54,45 @@ mise exec -- cmake --preset dev && mise exec -- cmake --build --preset dev --tar
 mise exec -- cmake --preset stable && mise exec -- cmake --build --preset stable --target build
 ```
 
-Artifact directories (VM-local, `/Users/agenttest/work/clankerd`):
+Artifact directories:
 
 - dev: `build/artifact-dev/darwin-arm64/` — `vmctl-dev`, `clankerd-mcp-dev`
 - stable: `build/artifact-stable/darwin-arm64/` — `vmctl`, `clankerd-mcp`
 - `default` (dev): `build/artifact/darwin-arm64/`
-Apple Silicon macOS, Python 3.12+, Apple's command-line SDK, libkrun, libkrunfw
-and liblzma are required.
+
+### Release, bundle and verification targets
+
+These CMake targets are macOS-only and use the `dev` or `stable` preset:
+
+- `release` builds one channel's headless archive tree, `.tar.gz`, `.sha256`
+  files and `sha256.sum` under `build/release-<channel>/`.
+- `bundle-payload` stages one channel's Roger Roger app-bundle payload
+  (`Contents/Helpers/`, `Contents/Frameworks/`, `Contents/Resources/`) under
+  `build/bundle-<channel>/`.
+- `verify-package` is one command for a full packaging check. From the
+  `stable` preset it builds both channels' `release` and `bundle-payload`
+  outputs, then checks both layouts of both channels — version/channel,
+  fake-hypervisor lifecycle, exec, volumes, networks and images, helper
+  install/status/reinstall/in-use/uninstall, foreign-caller, protocol and
+  store-version mismatches, MCP seeing CLI changes, signatures, entitlements,
+  checksums, no Homebrew paths and symlinked CLIs. It prints only
+  `verify-package: OK` on success and `FAIL <check>: expected …, got …` per
+  failed check otherwise, and leaves the helpers as it found them.
+- `check-generated` regenerates the `clankerd-ffi` source with the codemod
+  into a temporary directory and fails, naming the differing files, if the
+  committed generated code is stale. It runs as part of `lint` on Linux and
+  macOS.
+- `bridge-smoke` builds the typed `clankerd-ffi` static library, generates
+  the UniFFI Swift bindings and builds the `ClankerdFFI` Swift package with
+  `swift build` only (no `xcodebuild`).
+
+```sh
+mise exec -- cmake --build --preset stable --target release
+mise exec -- cmake --build --preset stable --target bundle-payload
+mise exec -- cmake --build --preset stable --target verify-package
+mise exec -- cmake --build --preset default --target check-generated
+mise exec -- cmake --build --preset stable --target bridge-smoke
+```
 
 Installing or uninstalling the network helper requires administrator access. Restarting, replacing, or crashing the helper interrupts networking for every running machine using it; stop/start those machines to restore networking.
 
@@ -319,7 +356,10 @@ For Linux coverage, run the `coverage` CMake target. Reports are written to
 `build/coverage/coverage.json` and `build/coverage/html/index.html`. This excludes
 macOS-only paths; unprivileged runs also omit mounted-filesystem tests.
 
-On a Mac, build the signed bundle and run `test-native` for bind semantics,
+On a Mac, run `verify-package` (from the `stable` preset) for the packaged
+binaries in both channels and layouts with the internal fake hypervisor, and
+`bridge-smoke` for the typed Swift bridge. For real Hypervisor.framework
+boots, build the signed bundle and run `test-native` for bind semantics,
 `verify-host-lifecycle` for lifecycle assertions, or `verify-host-networking`
 for the one-command networking check (starts and stops, subnet choice,
 address timing, traffic and isolation of `--network none`) through CMake. The
@@ -334,7 +374,7 @@ With the network helper running on the Mac, exercise the bundled MCP server
 with a fresh state directory, a real VM, an exec job and machine cleanup.
 
 ```sh
-mise exec -- cmake --build --preset homebrew --target verify-host-mcp
+mise exec -- cmake --build --preset stable --target verify-host-mcp
 ```
 
 For host-only networking, use the `verify-host-mcp-host-only` target if
@@ -346,7 +386,7 @@ run the script directly with `--image` and the reference of an
 ARM64 image containing `/bin/sh` and `/bin/sleep`.
 
 ```sh
-python3 cmake/scripts/smoke-mcp.py build/artifact/darwin-arm64/clankerd-mcp --image debian:trixie
+python3 cmake/scripts/smoke-mcp.py build/artifact-stable/darwin-arm64/clankerd-mcp --image debian:trixie
 ```
 
 For workloads that need Docker or Compose, see

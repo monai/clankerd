@@ -40,6 +40,11 @@ CHANNELS = {
         "mcp": "clankerd-mcp",
         "signing_prefix": "io.clankerd.",
         "helper_label": "io.clankerd.network",
+        "helper_program": "clankerd-network",
+        "helper_log": "clankerd-network.log",
+        "roger_roger_bundle_id": "io.clankerd.rogerroger",
+        "pool_first": 65,
+        "pool_last": 127,
         "bundle": "Roger Roger.app",
     },
     "dev": {
@@ -48,9 +53,67 @@ CHANNELS = {
         "mcp": "clankerd-mcp-dev",
         "signing_prefix": "io.clankerd.dev.",
         "helper_label": "io.clankerd.network.dev",
+        "helper_program": "clankerd-network-dev",
+        "helper_log": "clankerd-network-dev.log",
+        "roger_roger_bundle_id": "io.clankerd.rogerroger.dev",
+        "pool_first": 160,
+        "pool_last": 223,
         "bundle": "Roger Roger Dev.app",
     },
 }
+
+
+def helper_program(channel: str) -> str:
+    return CHANNELS[channel]["helper_program"]
+
+
+def helper_log(channel: str) -> str:
+    return CHANNELS[channel]["helper_log"]
+
+
+def roger_roger_bundle_id(channel: str) -> str:
+    return CHANNELS[channel]["roger_roger_bundle_id"]
+
+
+def pool_range(channel: str) -> tuple[int, int]:
+    return (CHANNELS[channel]["pool_first"], CHANNELS[channel]["pool_last"])
+
+
+def first_pool_subnet(channel: str) -> str:
+    return f"192.168.{pool_range(channel)[0]}.0/24"
+
+
+def subnet_in_pool(subnet: str, channel: str) -> bool:
+    try:
+        address, prefix = subnet.split("/", 1)
+        octets = address.split(".")
+        if len(octets) != 4 or prefix != "24":
+            return False
+        third = int(octets[2])
+    except (ValueError, IndexError):
+        return False
+    first, last = pool_range(channel)
+    return first <= third <= last and octets[0] == "192" and octets[1] == "168" and octets[3] == "0"
+
+
+def version_output_ok(output: str, channel: str, version: str) -> bool:
+    parts = output.split()
+    return (
+        len(parts) >= 2
+        and parts[0] == CHANNELS[channel]["cli"]
+        and parts[1] == version
+        and f"({channel})" in output
+    )
+
+
+def names_from_json_list(text: str) -> list[str]:
+    try:
+        records = json.loads(text)
+    except ValueError:
+        return []
+    if not isinstance(records, list):
+        return []
+    return [r["name"] for r in records if isinstance(r, dict) and isinstance(r.get("name"), str)]
 
 
 def app_bundle_name(channel: str) -> str:
@@ -148,6 +211,43 @@ def run(command, *, cwd=None, env=None, timeout=300):
     )
 
 
+def json_list(result, check, fail):
+    try:
+        records = json.loads(result.stdout)
+    except ValueError:
+        fail(check, "a JSON array", f"exit {result.returncode}: {result.stdout[:300]} {result.stderr[:300]}")
+        return []
+    if not isinstance(records, list):
+        fail(check, "a JSON array", f"got {type(records).__name__}: {result.stdout[:300]}")
+        return []
+    return records
+
+
+def expect_ok(result, check, expected, fail):
+    if result.returncode != 0:
+        fail(check, expected, f"exit {result.returncode}: {result.stdout[-300:]} {result.stderr[-300:]}")
+    return result.returncode == 0
+
+
+def machine_status(cli, name, env, check, fail):
+    result = run([cli, "machine", "inspect", name, "--output", "json"], env=env, timeout=120)
+    if result.returncode != 0:
+        fail(check, f"{name} inspect exits 0", f"exit {result.returncode}: {result.stdout[-200:]} {result.stderr[-200:]}")
+        return None
+    records = json_list(result, check, fail)
+    if not records or not isinstance(records[0], dict):
+        fail(check, f"{name} inspect returns one record", repr(records)[:300])
+        return None
+    state = records[0].get("state")
+    return state.get("status") if isinstance(state, dict) else None
+
+
+def check_version(cli, channel, version, fail, label="version"):
+    result = run([cli, "--version"], timeout=60)
+    if result.returncode != 0 or not version_output_ok(result.stdout + result.stderr, channel, version):
+        fail(label, f"{CHANNELS[channel]['cli']} {version} ({channel})", f"exit {result.returncode}: {result.stdout} {result.stderr}")
+
+
 def tar_listing(archive: Path) -> list[str]:
     result = run(["tar", "-tzf", str(archive)], timeout=120)
     if result.returncode != 0:
@@ -181,135 +281,268 @@ def sudo_env(args, env):
     return run(["sudo", "-n", "env", *forward, *args], env=env, timeout=300)
 
 
-def check_helper(prefix, info, base_env, fake_env, fail):
-    """Dev helper install/status/reinstall/in-use/uninstall, as root via sudo."""
-    import json as _json
-    cli = str(prefix / f"bin/{info['cli']}")
-    helper_file = Path("/Library/PrivilegedHelperTools/clankerd-network-dev")
-    plist = Path("/Library/LaunchDaemons/io.clankerd.network.dev.plist")
-    label = "system/io.clankerd.network.dev"
-
-    def status_json():
-        result = run([cli, "helper", "status", "--output", "json"], env=base_env, timeout=60)
-        if result.returncode != 0:
-            fail("helper-status", "status exits 0", f"exit {result.returncode}: {result.stdout} {result.stderr}")
-            return None
-        try:
-            return _json.loads(result.stdout)
-        except ValueError:
-            fail("helper-status-json", "status prints one JSON object", result.stdout[:400])
-            return None
-
-    as_user = run([cli, "helper", "install"], env=base_env, timeout=60)
-    if as_user.returncode == 0 or "sudo" not in as_user.stdout + as_user.stderr:
-        fail("helper-install-non-root", "non-root install fails mentioning sudo",
-             f"exit {as_user.returncode}: {as_user.stdout} {as_user.stderr}")
-    installed = sudo_env([cli, "helper", "install"], base_env)
-    if installed.returncode != 0:
-        fail("helper-install", "root install exits 0", f"exit {installed.returncode}: {installed.stdout} {installed.stderr}")
-    if not helper_file.is_file():
-        fail("helper-installed-file", "clankerd-network-dev in /Library/PrivilegedHelperTools", "missing")
-    elif (helper_file.stat().st_uid, helper_file.stat().st_gid) != (0, 0):
-        fail("helper-installed-owner", "helper owned by root:wheel",
-             f"uid={helper_file.stat().st_uid} gid={helper_file.stat().st_gid}")
-    if not plist.is_file():
-        fail("helper-installed-plist", "io.clankerd.network.dev.plist in /Library/LaunchDaemons", "missing")
-    else:
-        extracted = run(["plutil", "-extract", "AssociatedBundleIdentifiers", "json", "-o", "-", str(plist)], timeout=60)
-        if extracted.returncode != 0 or extracted.stdout.strip() != '["io.clankerd.rogerroger.dev"]':
-            fail("helper-plist-bundle", 'AssociatedBundleIdentifiers ["io.clankerd.rogerroger.dev"]',
-                 f"exit {extracted.returncode}: {extracted.stdout} {extracted.stderr}")
-    if run(["launchctl", "print", label], timeout=60).returncode != 0:
-        fail("helper-registered", f"launchctl print {label} exits 0", "non-zero")
-    status = status_json()
-    if status is not None and (
-        set(status) != {"installed", "running", "installed_version", "version", "matches"}
-        or status.get("installed") is not True or status.get("matches") is not True
-        or status.get("installed_version") != status.get("version")
-    ):
-        fail("helper-status", "installed and matches true, versions equal, exactly five fields", repr(status))
-    # Reinstall replaces the installed helper and still matches.
-    again = sudo_env([cli, "helper", "install"], base_env)
-    if again.returncode != 0:
-        fail("helper-reinstall", "second install exits 0", f"exit {again.returncode}: {again.stdout} {again.stderr}")
-    status = status_json()
-    if status is not None and (status.get("installed") is not True or status.get("matches") is not True):
-        fail("helper-reinstall-status", "status still installed and matches after reinstall", repr(status))
-    # In use: a running fake machine on the default network refuses install.
-    name = "ck-helper-in-use"
-    run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
+def check_fake_journey(cli, fake_env, channel, label, fail):
+    """Fake-hypervisor journey for one packaged CLI: image, network, volume,
+    lifecycle, logs, exec (plain, stdin, terminal), stop/kill/restart/remove.
+    Cleans up only what it created."""
+    name = "ck-life"
+    net = "ck-net"
+    vol = "ck-vol"
+    def c(check, *args, **kw):
+        return f"{label}-{check}"
     try:
-        started = run([cli, "machine", "run", "--detach", "--name", name, "alpine:3.20", "sleep", "600"], env=fake_env, timeout=600)
-        if started.returncode != 0:
-            fail("helper-in-use-start", "fake detached run exits 0", f"exit {started.returncode}: {started.stdout} {started.stderr}")
-        else:
-            refused = sudo_env([cli, "helper", "install"], fake_env)
-            if refused.returncode == 0 or name not in refused.stdout + refused.stderr:
-                fail("helper-in-use", f"install refused naming {name}", f"exit {refused.returncode}: {refused.stdout} {refused.stderr}")
+        pulled = run([cli, "image", "pull", "alpine:3.20"], env=fake_env, timeout=600)
+        expect_ok(pulled, c("image-pull"), "image pull exits 0", fail)
+        listed = run([cli, "image", "ls", "--output", "json"], env=fake_env, timeout=120)
+        records = json_list(listed, c("image-ls"), fail) if listed.returncode == 0 else []
+        if not any(isinstance(r, dict) and "alpine:3.20" in str(r.get("references", [])) for r in records):
+            fail(c("image-ls"), "image ls lists alpine:3.20", repr(records)[:400])
+        subnet = first_pool_subnet(channel)
+        created_net = run([cli, "network", "create", "--mode", "host-only", "--subnet", subnet, net], env=fake_env, timeout=120)
+        expect_ok(created_net, c("network-create"), f"network create with {subnet} exits 0", fail)
+        inspected = run([cli, "network", "inspect", net, "--output", "json"], env=fake_env, timeout=120)
+        nets = json_list(inspected, c("network-inspect"), fail) if inspected.returncode == 0 else []
+        ok = bool(nets) and isinstance(nets[0], dict) and nets[0].get("name") == net and nets[0].get("mode") == "host-only" and any(s.get("address") == subnet.split("/")[0] and s.get("prefix_len") == 24 for s in nets[0].get("ipv4", {}).get("subnets", []))
+        if not ok:
+            fail(c("network-inspect"), f"{net} host-only with {subnet} in pool {pool_range(channel)}", repr(nets)[:400])
+        auto = run([cli, "network", "create", "ck-auto"], env=fake_env, timeout=120)
+        expect_ok(auto, c("network-create-automatic"), "automatic network create exits 0", fail)
+        created_vol = run([cli, "volume", "create", "--size", "4M", vol], env=fake_env, timeout=120)
+        expect_ok(created_vol, c("volume-create"), "volume create exits 0", fail)
+        vols = run([cli, "volume", "ls", "--output", "json"], env=fake_env, timeout=120)
+        vol_records = json_list(vols, c("volume-ls"), fail) if vols.returncode == 0 else []
+        if vol not in names_from_json_list(vols.stdout):
+            fail(c("volume-ls"), f"volume ls lists {vol}", repr(vol_records)[:300])
+        created = run([cli, "machine", "create", "--name", name, "--network", net, "-v", f"{vol}:/data", "alpine:3.20", "sh", "-c", "echo ck-life-log; sleep 600"], env=fake_env, timeout=600)
+        expect_ok(created, c("machine-create"), "machine create exits 0", fail)
+        if machine_status(cli, name, fake_env, c("machine-created"), fail) != "created":
+            fail(c("machine-created"), "inspect status created", "other status")
+        started = run([cli, "machine", "start", name], env=fake_env, timeout=300)
+        expect_ok(started, c("machine-start"), "machine start exits 0", fail)
+        if machine_status(cli, name, fake_env, c("machine-running"), fail) != "running":
+            fail(c("machine-running"), "inspect status running", "other status")
+        logs = run([cli, "machine", "logs", name], env=fake_env, timeout=120)
+        if logs.returncode != 0 or "ck-life-log" not in logs.stdout:
+            fail(c("machine-logs"), "logs contain ck-life-log", f"exit {logs.returncode}: {logs.stdout[-200:]} {logs.stderr[-200:]}")
+        executed = run([cli, "machine", "exec", name, "sh", "-c", "echo out; echo err >&2; exit 4"], env=fake_env, timeout=120)
+        if executed.returncode != 4 or executed.stdout != "out\n" or executed.stderr != "err\n":
+            fail(c("exec"), "exec exits 4, stdout 'out', stderr 'err'", f"exit {executed.returncode}: stdout={executed.stdout!r} stderr={executed.stderr!r}")
+        piped = subprocess.run([cli, "machine", "exec", "-i", name, "cat"], env=fake_env, input="hello\n", capture_output=True, text=True, timeout=120)
+        if piped.returncode != 0 or piped.stdout != "hello\n":
+            fail(c("exec-stdin"), "exec -i cat echoes hello", f"exit {piped.returncode}: {piped.stdout!r} {piped.stderr!r}")
+        tty = run(["script", "-q", "/dev/null", cli, "machine", "exec", "-it", name, "sh", "-c", "tty; stty size"], env=fake_env, timeout=120)
+        tty_out = tty.stdout + tty.stderr
+        if tty.returncode != 0 or "/dev/ttys" not in tty_out or not re.search(r"\d+ \d+", tty_out):
+            fail(c("exec-tty"), "exec -it reports /dev/ttys and a size", f"exit {tty.returncode}: {tty_out[-300:]}")
+        stopped = run([cli, "machine", "stop", name], env=fake_env, timeout=120)
+        expect_ok(stopped, c("machine-stop"), "machine stop exits 0", fail)
+        if machine_status(cli, name, fake_env, c("machine-stopped"), fail) == "running":
+            fail(c("machine-stopped"), "inspect status not running after stop", "running")
+        restarted = run([cli, "machine", "start", name], env=fake_env, timeout=300)
+        expect_ok(restarted, c("machine-restart"), "machine start again exits 0", fail)
+        killed = run([cli, "machine", "kill", name], env=fake_env, timeout=120)
+        expect_ok(killed, c("machine-kill"), "machine kill exits 0", fail)
+        if machine_status(cli, name, fake_env, c("machine-killed"), fail) == "running":
+            fail(c("machine-killed"), "inspect status not running after kill", "running")
+        removed = run([cli, "machine", "rm", name], env=fake_env, timeout=120)
+        expect_ok(removed, c("machine-rm"), "machine rm exits 0", fail)
+        ls = run([cli, "machine", "ls", "--all", "--output", "json"], env=fake_env, timeout=120)
+        if name in names_from_json_list(ls.stdout):
+            fail(c("machine-removed"), f"machine ls --all without {name}", ls.stdout[:300])
     finally:
         run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
-    # Foreign identifier: a copied prefix re-signed as com.example.evil
-    # must be rejected by the helper (no Hypervisor.framework), and the
-    # helper log must name that identifier and a pid.
-    foreign_prefix = prefix.parent / "pfx-foreign"
-    shutil.rmtree(foreign_prefix, ignore_errors=True)
-    try:
-        shutil.copytree(prefix, foreign_prefix, symlinks=True)
-        foreign_cli = str(foreign_prefix / f"bin/{info['cli']}")
-        signed = run(["codesign", "-f", "-s", "-", "-i", "com.example.evil",
-                      "--options", "runtime", foreign_cli], timeout=120)
-        if signed.returncode != 0:
-            fail("helper-foreign-sign", "codesign com.example.evil exits 0",
-                 f"exit {signed.returncode}: {signed.stdout} {signed.stderr}")
-        else:
-            real_env = {k: v for k, v in base_env.items()
-                        if k != "CLANKERD_INTERNAL_HYPERVISOR"}
-            # A cold isolated state fails at population, before any helper
-            # contact, so create under the fake hypervisor first, then
-            # start: a real start reaches the helper via prepare_device.
-            name = "ck-helper-foreign"
-            run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
-            try:
-                created = run([cli, "machine", "create", "--name", name,
-                               "alpine:3.20", "true"], env=fake_env, timeout=600)
-                if created.returncode != 0:
-                    fail("helper-foreign-create", "fake create exits 0",
-                         f"exit {created.returncode}: {created.stdout} {created.stderr}")
-                warm = run([cli, "machine", "start", name], env=real_env, timeout=300)
-                if warm.returncode == 0 or "Hypervisor.framework" not in warm.stdout + warm.stderr:
-                    fail("helper-foreign-warmup", "good prefix reaches Hypervisor.framework",
-                         f"exit {warm.returncode}: {(warm.stdout + warm.stderr)[-400:]}")
-                sudo_run("truncate", "-s", "0", "/var/log/clankerd-network-dev.log")
-                foreign = run([foreign_cli, "machine", "start", name],
-                              env=real_env, timeout=30)
-                output = foreign.stdout + foreign.stderr
-                if foreign.returncode == 0 or "Hypervisor.framework" in output:
-                    fail("helper-foreign-rejected",
-                         "foreign identifier fails without Hypervisor.framework",
-                         f"exit {foreign.returncode}: {output[-400:]}")
-                elif not any(word in output for word in ("refused", "did not answer", "unavailable")):
-                    fail("helper-foreign-rejected",
-                         "foreign identifier fails saying the helper refused or did not answer",
-                         f"exit {foreign.returncode}: {output[-400:]}")
-            except subprocess.TimeoutExpired:
-                fail("helper-foreign-rejected", "foreign identifier fails within 30 s", "timed out")
-            log = Path("/var/log/clankerd-network-dev.log")
-            log_text = log.read_text(errors="replace") if log.is_file() else ""
-            if not re.search(r"pid \d+.*com\.example\.evil|com\.example\.evil.*pid \d+", log_text):
-                fail("helper-foreign-log", "helper log has pid and com.example.evil", log_text[-400:])
-    finally:
-        shutil.rmtree(foreign_prefix, ignore_errors=True)
-    removed = sudo_env([cli, "helper", "uninstall"], base_env)
-    if removed.returncode != 0:
-        fail("helper-uninstall", "root uninstall exits 0", f"exit {removed.returncode}: {removed.stdout} {removed.stderr}")
-    if run(["launchctl", "print", label], timeout=60).returncode == 0:
-        fail("helper-uninstalled", f"launchctl print {label} fails after uninstall", "exit 0")
-    if helper_file.exists() or plist.exists():
-        fail("helper-uninstalled-files", "helper file and plist removed", f"file={helper_file.exists()} plist={plist.exists()}")
-    status = status_json()
-    if status is not None and status.get("installed") is not False:
-        fail("helper-uninstalled-status", "status installed false after uninstall", repr(status))
+        run([cli, "network", "rm", "ck-auto"], env=fake_env, timeout=120)
+        run([cli, "network", "rm", net], env=fake_env, timeout=120)
+        run([cli, "volume", "rm", vol], env=fake_env, timeout=120)
 
+
+def check_mcp_sees_cli(cli, mcp, fake_env, label, fail):
+    name = "ck-mcp"
+    run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
+    proc = subprocess.Popen([mcp], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=fake_env)
+    try:
+        def request(req_id, method, params=None):
+            message = {"jsonrpc": "2.0", "id": req_id, "method": method}
+            if params is not None:
+                message["params"] = params
+            proc.stdin.write(json.dumps(message) + "\n"); proc.stdin.flush()
+            while line := proc.stdout.readline():
+                try:
+                    response = json.loads(line)
+                except ValueError:
+                    continue
+                if response.get("id") == req_id:
+                    return response
+            fail(f"{label}-mcp", f"MCP response id {req_id}", "stdout closed")
+            return {}
+        try:
+            init = request(1, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "verify-package", "version": "1"}})
+            expected_mcp = Path(mcp).name
+            if init.get("result", {}).get("serverInfo", {}).get("name") != expected_mcp:
+                fail(f"{label}-mcp-initialize", f"serverInfo name {expected_mcp}", repr(init)[:300])
+            proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n"); proc.stdin.flush()
+            first = request(2, "tools/call", {"name": "machine_ls", "arguments": {"all": True}})
+            if first.get("result", {}).get("structuredContent", {}).get("result") not in ([], None):
+                # Empty state for this layout: first call must not list ck-mcp.
+                if name in names_from_json_list(json.dumps(first.get("result", {}).get("structuredContent", {}).get("result", []))):
+                    fail(f"{label}-mcp-empty", f"machine_ls before CLI run without {name}", repr(first)[:300])
+            started = run([cli, "machine", "run", "--detach", "--name", name, "alpine:3.20", "sleep", "600"], env=fake_env, timeout=600)
+            expect_ok(started, f"{label}-mcp-cli-run", "CLI detached run exits 0", fail)
+            second = request(3, "tools/call", {"name": "machine_ls", "arguments": {"all": True}})
+            records = second.get("result", {}).get("structuredContent", {}).get("result", [])
+            if not isinstance(records, list) or not any(isinstance(r, dict) and r.get("name") == name for r in records):
+                fail(f"{label}-mcp-sees-cli", f"same MCP server lists {name} started by CLI", repr(records)[:400])
+            killed = run([cli, "machine", "kill", name], env=fake_env, timeout=120)
+            expect_ok(killed, f"{label}-mcp-cli-kill", "CLI kill exits 0", fail)
+            inspected = request(4, "tools/call", {"name": "machine_inspect", "arguments": {"machines": [name]}})
+            irecords = inspected.get("result", {}).get("structuredContent", {}).get("result", [])
+            status = None
+            if isinstance(irecords, list) and irecords and isinstance(irecords[0], dict):
+                status = irecords[0].get("state", {}).get("status")
+            if status == "running" or status is None:
+                fail(f"{label}-mcp-sees-kill", f"machine_inspect after CLI kill not running (got {status})", repr(irecords)[:400])
+        except Exception as error:
+            fail(f"{label}-mcp", "MCP journey completes", f"{type(error).__name__}: {error}")
+    finally:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill(); proc.wait(timeout=10)
+        run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
+
+
+def helper_registered(channel):
+    return run(["launchctl", "print", f"system/{CHANNELS[channel]['helper_label']}"], timeout=60).returncode == 0
+
+
+def restore_helper(cli, channel, was_registered, base_env, fail):
+    if was_registered:
+        installed = sudo_env([cli, "helper", "install"], base_env)
+        if installed.returncode != 0 or not helper_registered(channel):
+            fail(f"{channel}-helper-restore", "helper as found: registered", f"exit {installed.returncode}: {installed.stdout} {installed.stderr}")
+    else:
+        removed = sudo_env([cli, "helper", "uninstall"], base_env)
+        if removed.returncode != 0 or helper_registered(channel):
+            fail(f"{channel}-helper-restore", "helper as found: not registered", f"exit {removed.returncode}: {removed.stdout} {removed.stderr}")
+
+
+def check_helper(prefix, channel, info, base_env, fake_env, fail):
+    """Helper install/status/reinstall/in-use/uninstall + foreign callers, as root via sudo."""
+    other_channel = "dev" if channel == "stable" else "stable"
+    other_info = CHANNELS[other_channel]
+    cli = str(prefix / f"bin/{info['cli']}")
+    helper_file = Path("/Library/PrivilegedHelperTools") / helper_program(channel)
+    plist = Path("/Library/LaunchDaemons") / f"{info['helper_label']}.plist"
+    label = f"system/{info['helper_label']}"
+    was_registered = helper_registered(channel)
+
+    def status_json(check="helper-status"):
+        result = run([cli, "helper", "status", "--output", "json"], env=base_env, timeout=60)
+        if result.returncode != 0:
+            fail(f"{channel}-{check}", "status exits 0", f"exit {result.returncode}: {result.stdout} {result.stderr}")
+            return None
+        try:
+            return json.loads(result.stdout)
+        except ValueError:
+            fail(f"{channel}-{check}-json", "status prints one JSON object", result.stdout[:400])
+            return None
+
+    try:
+        as_user = run([cli, "helper", "install"], env=base_env, timeout=60)
+        if as_user.returncode == 0 or "sudo" not in as_user.stdout + as_user.stderr:
+            fail(f"{channel}-helper-install-non-root", "non-root install fails mentioning sudo", f"exit {as_user.returncode}: {as_user.stdout} {as_user.stderr}")
+        installed = sudo_env([cli, "helper", "install"], base_env)
+        if installed.returncode != 0:
+            fail(f"{channel}-helper-install", "root install exits 0", f"exit {installed.returncode}: {installed.stdout} {installed.stderr}")
+        if not helper_file.is_file():
+            fail(f"{channel}-helper-installed-file", f"{helper_program(channel)} in /Library/PrivilegedHelperTools", "missing")
+        elif (helper_file.stat().st_uid, helper_file.stat().st_gid) != (0, 0):
+            fail(f"{channel}-helper-installed-owner", "helper owned by root:wheel", f"uid={helper_file.stat().st_uid} gid={helper_file.stat().st_gid}")
+        if not plist.is_file():
+            fail(f"{channel}-helper-installed-plist", f"{info['helper_label']}.plist in /Library/LaunchDaemons", "missing")
+        else:
+            extracted = run(["plutil", "-extract", "AssociatedBundleIdentifiers", "json", "-o", "-", str(plist)], timeout=60)
+            expected_bundle = json.dumps([roger_roger_bundle_id(channel)])
+            if extracted.returncode != 0 or extracted.stdout.strip() != expected_bundle:
+                fail(f"{channel}-helper-plist-bundle", f"AssociatedBundleIdentifiers {expected_bundle}", f"exit {extracted.returncode}: {extracted.stdout} {extracted.stderr}")
+        if not helper_registered(channel):
+            fail(f"{channel}-helper-registered", f"launchctl print {label} exits 0", "non-zero")
+        status = status_json()
+        if status is not None and (set(status) != {"installed", "running", "installed_version", "version", "matches"} or status.get("installed") is not True or status.get("matches") is not True or status.get("installed_version") != status.get("version")):
+            fail(f"{channel}-helper-status", "installed and matches true, versions equal, exactly five fields", repr(status))
+        again = sudo_env([cli, "helper", "install"], base_env)
+        if again.returncode != 0:
+            fail(f"{channel}-helper-reinstall", "second install exits 0", f"exit {again.returncode}: {again.stdout} {again.stderr}")
+        status = status_json()
+        if status is not None and (status.get("installed") is not True or status.get("matches") is not True):
+            fail(f"{channel}-helper-reinstall-status", "status still installed and matches after reinstall", repr(status))
+        name = "ck-helper-in-use"
+        run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
+        try:
+            started = run([cli, "machine", "run", "--detach", "--name", name, "alpine:3.20", "sleep", "600"], env=fake_env, timeout=600)
+            if started.returncode != 0:
+                fail(f"{channel}-helper-in-use-start", "fake detached run exits 0", f"exit {started.returncode}: {started.stdout} {started.stderr}")
+            else:
+                refused = sudo_env([cli, "helper", "install"], fake_env)
+                if refused.returncode == 0 or name not in refused.stdout + refused.stderr:
+                    fail(f"{channel}-helper-in-use", f"install refused naming {name}", f"exit {refused.returncode}: {refused.stdout} {refused.stderr}")
+        finally:
+            run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
+        real_env = {k: v for k, v in base_env.items() if k != "CLANKERD_INTERNAL_HYPERVISOR"}
+        foreign_name = "ck-helper-foreign"
+        run([cli, "machine", "rm", "-f", foreign_name], env=fake_env, timeout=120)
+        created = run([cli, "machine", "create", "--name", foreign_name, "alpine:3.20", "true"], env=fake_env, timeout=600)
+        if created.returncode != 0:
+            fail(f"{channel}-helper-foreign-create", "fake create exits 0", f"exit {created.returncode}: {created.stdout} {created.stderr}")
+        else:
+            warm = run([cli, "machine", "start", foreign_name], env=real_env, timeout=300)
+            if warm.returncode == 0 or "Hypervisor.framework" not in warm.stdout + warm.stderr:
+                fail(f"{channel}-helper-foreign-warmup", "good prefix reaches Hypervisor.framework", f"exit {warm.returncode}: {(warm.stdout + warm.stderr)[-400:]}")
+            for identifier in ("com.example.evil", f"{other_info['signing_prefix']}{other_info['cli']}"):
+                foreign_prefix = prefix.parent / f"pfx-foreign-{channel}"
+                shutil.rmtree(foreign_prefix, ignore_errors=True)
+                try:
+                    shutil.copytree(prefix, foreign_prefix, symlinks=True)
+                    foreign_cli = str(foreign_prefix / f"bin/{info['cli']}")
+                    signed = run(["codesign", "-f", "-s", "-", "-i", identifier, "--options", "runtime", foreign_cli], timeout=120)
+                    if signed.returncode != 0:
+                        fail(f"{channel}-helper-foreign-sign", f"codesign {identifier} exits 0", f"exit {signed.returncode}: {signed.stdout} {signed.stderr}")
+                        continue
+                    sudo_run("truncate", "-s", "0", f"/var/log/{helper_log(channel)}")
+                    try:
+                        foreign = run([foreign_cli, "machine", "start", foreign_name], env=real_env, timeout=30)
+                    except subprocess.TimeoutExpired:
+                        fail(f"{channel}-helper-foreign-rejected", f"{identifier} fails within 30 s", "timed out")
+                        continue
+                    output = foreign.stdout + foreign.stderr
+                    if foreign.returncode == 0 or "Hypervisor.framework" in output:
+                        fail(f"{channel}-helper-foreign-rejected", f"{identifier} fails without Hypervisor.framework", f"exit {foreign.returncode}: {output[-400:]}")
+                    elif not any(word in output for word in ("refused", "did not answer", "unavailable")):
+                        fail(f"{channel}-helper-foreign-rejected", f"{identifier} fails saying the helper refused or did not answer", f"exit {foreign.returncode}: {output[-400:]}")
+                    log_path = Path(f"/var/log/{helper_log(channel)}")
+                    log_text = log_path.read_text(errors="replace") if log_path.is_file() else ""
+                    pattern = r"pid \d+.*" + re.escape(identifier) + r"|" + re.escape(identifier) + r".*pid \d+"
+                    if not re.search(pattern, log_text):
+                        fail(f"{channel}-helper-foreign-log", f"helper log has pid and {identifier}", log_text[-400:])
+                finally:
+                    shutil.rmtree(foreign_prefix, ignore_errors=True)
+        run([cli, "machine", "rm", "-f", foreign_name], env=fake_env, timeout=120)
+        removed = sudo_env([cli, "helper", "uninstall"], base_env)
+        if removed.returncode != 0:
+            fail(f"{channel}-helper-uninstall", "root uninstall exits 0", f"exit {removed.returncode}: {removed.stdout} {removed.stderr}")
+        if helper_registered(channel):
+            fail(f"{channel}-helper-uninstalled", f"launchctl print {label} fails after uninstall", "exit 0")
+        if helper_file.exists() or plist.exists():
+            fail(f"{channel}-helper-uninstalled-files", "helper file and plist removed", f"file={helper_file.exists()} plist={plist.exists()}")
+        status = status_json()
+        if status is not None and status.get("installed") is not False:
+            fail(f"{channel}-helper-uninstalled-status", "status installed false after uninstall", repr(status))
+    finally:
+        restore_helper(cli, channel, was_registered, base_env, fail)
 
 def sudo_run(*args):
     password = os.environ.get("CLANKERD_INTERNAL_VM_PASSWORD")
@@ -512,8 +745,13 @@ def main(argv=None) -> int:
             if f"libkrunfw {input_version(source, 'libkrunfw')}" not in readme:
                 fail("readme-libkrunfw-version", "libkrunfw version in README", "missing")
 
-            # Fake hypervisor run, then real hypervisor lookup, each with
-            # isolated state so only the layout is under test.
+            version = workspace_version(source)
+            archive_cli = str(prefix / f"bin/{info['cli']}")
+            archive_mcp = str(prefix / f"bin/{info['mcp']}")
+            check_version(archive_cli, channel, version, fail, f"{channel}-archive-version")
+            mcp_version = run([archive_mcp, "--version"], timeout=60)
+            if mcp_version.returncode != 0 or version not in mcp_version.stdout or channel not in mcp_version.stdout:
+                fail(f"{channel}-archive-mcp-version", f"mcp --version contains {version} and {channel}", f"exit {mcp_version.returncode}: {mcp_version.stdout} {mcp_version.stderr}")
             state = root / f"state-{channel}"
             runtime = root / f"run-{channel}"
             cache = root / "cache"
@@ -527,38 +765,22 @@ def main(argv=None) -> int:
                         "CLANKERD_INTERNAL_LOCAL_GUESTD"):
                 base_env.pop(var, None)
             fake_env = {**base_env, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
-            fake = run(
-                [str(prefix / f"bin/{info['cli']}"), "machine", "run", "alpine:3.20",
-                 "sh", "-c", "echo ok"],
-                env=fake_env, timeout=600,
-            )
-            if fake.returncode != 0 or fake.stdout.strip() != "ok":
-                fail("fake-run", "fake run prints ok and exits 0",
-                     f"exit {fake.returncode}: {fake.stdout} {fake.stderr}")
-            real_env = {k: v for k, v in base_env.items()
-                        if k != "CLANKERD_INTERNAL_HYPERVISOR"}
-            real = run(
-                [str(prefix / f"bin/{info['cli']}"), "machine", "run", "--network", "none",
-                 "alpine:3.20", "true"],
-                env=real_env, timeout=300,
-            )
+            check_fake_journey(archive_cli, fake_env, channel, f"{channel}-archive", fail)
+            check_mcp_sees_cli(archive_cli, archive_mcp, fake_env, f"{channel}-archive", fail)
+            real_env = {k: v for k, v in base_env.items() if k != "CLANKERD_INTERNAL_HYPERVISOR"}
+            real = run([archive_cli, "machine", "run", "--network", "none", "alpine:3.20", "true"], env=real_env, timeout=300)
             check_real(channel, info, real, fail)
-            # Through a /usr/local/bin symlink, as a user would place it.
-            # /usr/local/bin is root-owned, so fall back to sudo: without
-            # -n a password is needed, which the caller may supply as
-            # CLANKERD_INTERNAL_VM_PASSWORD (never stored in the repo).
+            check_helper(prefix, channel, info, base_env, fake_env, fail)
             link = Path("/usr/local/bin") / info["cli"]
             target = prefix / f"bin/{info['cli']}"
-            if channel == "dev":
-                check_helper(prefix, info, base_env, fake_env, fail)
             if not make_local_link(link, target, fail):
                 continue
             created_links.append((link, target))
-            via_link = run(
-                [str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"],
-                env=real_env, timeout=300,
-            )
+            via_link = run([str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=real_env, timeout=300)
             check_real(f"{channel}-symlink", info, via_link, fail)
+            link_version = run([str(link), "--version"], timeout=60)
+            if link_version.returncode != 0 or not version_output_ok(link_version.stdout, channel, version):
+                fail(f"{channel}-symlink-version", f"symlinked --version {version} ({channel})", f"exit {link_version.returncode}: {link_version.stdout} {link_version.stderr}")
             remove_local_link(link, target)
             created_links.pop()
 
@@ -593,6 +815,11 @@ def main(argv=None) -> int:
                     "Contents/Frameworks/libkrunfw.5.dylib",
                 ]:
                     check_macho(app / relative, info, "@executable_path/../Frameworks", fail)
+                check_version(str(bundle_cli), channel, version, fail, f"{channel}-bundle-version")
+                bundle_mcp = app / "Contents/Helpers" / info["mcp"]
+                mcp_version = run([str(bundle_mcp), "--version"], timeout=60)
+                if mcp_version.returncode != 0 or version not in mcp_version.stdout or channel not in mcp_version.stdout:
+                    fail(f"{channel}-bundle-mcp-version", f"mcp --version contains {version} and {channel}", f"exit {mcp_version.returncode}: {mcp_version.stdout} {mcp_version.stderr}")
                 bundle_state = root / f"state-bundle-{channel}"
                 bundle_runtime = root / f"run-bundle-{channel}"
                 bundle_base = {
@@ -605,31 +832,23 @@ def main(argv=None) -> int:
                             "CLANKERD_INTERNAL_LOCAL_GUESTD"):
                     bundle_base.pop(var, None)
                 bundle_fake = {**bundle_base, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
-                bundle_fake_run = run(
-                    [str(bundle_cli), "machine", "run", "alpine:3.20", "sh", "-c", "echo ok"],
-                    env=bundle_fake, timeout=600,
-                )
-                if bundle_fake_run.returncode != 0 or bundle_fake_run.stdout.strip() != "ok":
-                    fail("bundle-fake-run", "bundle fake run prints ok and exits 0",
-                         f"exit {bundle_fake_run.returncode}: {bundle_fake_run.stdout} {bundle_fake_run.stderr}")
-                bundle_real = run(
-                    [str(bundle_cli), "machine", "run", "--network", "none", "alpine:3.20", "true"],
-                    env=bundle_base, timeout=300,
-                )
+                check_fake_journey(str(bundle_cli), bundle_fake, channel, f"{channel}-bundle", fail)
+                check_mcp_sees_cli(str(bundle_cli), str(bundle_mcp), bundle_fake, f"{channel}-bundle", fail)
+                bundle_real = run([str(bundle_cli), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=bundle_base, timeout=300)
                 check_real(f"bundle-{channel}", info, bundle_real, fail)
                 if make_local_link(link, bundle_cli, fail):
                     try:
-                        via_bundle_link = run(
-                            [str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"],
-                            env=bundle_base, timeout=300,
-                        )
+                        via_bundle_link = run([str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=bundle_base, timeout=300)
                         check_real(f"bundle-{channel}-symlink", info, via_bundle_link, fail)
+                        link_version = run([str(link), "--version"], timeout=60)
+                        if link_version.returncode != 0 or not version_output_ok(link_version.stdout, channel, version):
+                            fail(f"{channel}-bundle-symlink-version", f"symlinked --version {version} ({channel})", f"exit {link_version.returncode}: {link_version.stdout} {link_version.stderr}")
                     finally:
                         remove_local_link(link, bundle_cli)
-                if channel == "stable":
-                    # A stable archive and a stable bundle share one state.
-                    shared_state = root / "state-bundle-shared-stable"
-                    shared_runtime = root / "run-bundle-shared-stable"
+                if True:
+                    # An archive and its channel's bundle share one state.
+                    shared_state = root / f"state-bundle-shared-{channel}"
+                    shared_runtime = root / f"run-bundle-shared-{channel}"
                     shared_base = {
                         **os.environ,
                         "CLANKERD_STATE_DIR": str(shared_state),
@@ -641,14 +860,14 @@ def main(argv=None) -> int:
                         shared_base.pop(var, None)
                     shared_fake = {**shared_base, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
                     shared_name = "ck-bundle-shared"
-                    run([str(prefix / "bin/vmctl"), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
+                    run([str(prefix / f"bin/{info['cli']}"), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
                     try:
                         created_machine = run(
-                            [str(prefix / "bin/vmctl"), "machine", "create", "--name", shared_name, "alpine:3.20", "true"],
+                            [str(prefix / f"bin/{info['cli']}"), "machine", "create", "--name", shared_name, "alpine:3.20", "true"],
                             env=shared_fake, timeout=600,
                         )
                         if created_machine.returncode != 0:
-                            fail("bundle-shared-create", "archive vmctl creates a machine under the fake",
+                            fail(f"{channel}-bundle-shared-create", "archive vmctl creates a machine under the fake",
                                  f"exit {created_machine.returncode}: {created_machine.stdout} {created_machine.stderr}")
                         else:
                             listed = run([str(bundle_cli), "machine", "ls", "--all", "--output", "json"], env=shared_fake, timeout=300)
@@ -658,12 +877,117 @@ def main(argv=None) -> int:
                             except ValueError:
                                 names = []
                             if listed.returncode != 0 or shared_name not in names:
-                                fail("bundle-shared-state", f"bundle vmctl ls lists {shared_name} created by the archive",
+                                fail(f"{channel}-bundle-shared-state", f"bundle vmctl ls lists {shared_name} created by the archive",
                                      f"exit {listed.returncode}: {listed.stdout} {listed.stderr}")
                     finally:
                         run([str(bundle_cli), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
         for link, target in reversed(created_links):
             remove_local_link(link, target)
+
+    # Side by side: separate state, separate helpers. Build-tree artifacts
+    # are the same binaries the release/bundle targets just published.
+    def artifact_cli(channel):
+        return str(source / f"build/artifact-{channel}/darwin-arm64/{CHANNELS[channel]['cli']}")
+    with tempfile.TemporaryDirectory(prefix="ck-side-") as side_temp:
+        side_root = Path(side_temp)
+        side_envs = {}
+        for channel in ("stable", "dev"):
+            side_envs[channel] = {**os.environ, "CLANKERD_STATE_DIR": str(side_root / f"state-{channel}"), "CLANKERD_RUNTIME_DIR": str(side_root / f"run-{channel}"), "CLANKERD_CACHE_DIR": str(side_root / "cache"), "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
+        was = {channel: helper_registered(channel) for channel in ("stable", "dev")}
+        try:
+            for channel in ("stable", "dev"):
+                installed = sudo_env([artifact_cli(channel), "helper", "install"], side_envs[channel])
+                if installed.returncode != 0 or not helper_registered(channel):
+                    fail(f"side-by-side-helper-{channel}", f"{channel} helper registered", f"exit {installed.returncode}: {installed.stdout} {installed.stderr}")
+            if not (helper_registered("stable") and helper_registered("dev")):
+                fail("side-by-side-helpers", "both helpers registered at once", f"stable={helper_registered('stable')} dev={helper_registered('dev')}")
+            removed = sudo_env([artifact_cli("stable"), "helper", "uninstall"], side_envs["stable"])
+            if removed.returncode != 0 or helper_registered("stable") or not helper_registered("dev"):
+                fail("side-by-side-helper-uninstall", "stable uninstall leaves dev registered", f"exit {removed.returncode}: stable={helper_registered('stable')} dev={helper_registered('dev')}")
+            created = run([artifact_cli("stable"), "machine", "create", "--name", "ck-side-stable", "alpine:3.20", "true"], env=side_envs["stable"], timeout=600)
+            if created.returncode != 0:
+                fail("side-by-side-state-create", "stable create exits 0", f"exit {created.returncode}: {created.stdout} {created.stderr}")
+            else:
+                dev_ls = run([artifact_cli("dev"), "machine", "ls", "--all", "--output", "json"], env=side_envs["dev"], timeout=120)
+                if "ck-side-stable" in names_from_json_list(dev_ls.stdout):
+                    fail("side-by-side-state", "dev ls does not list stable machine", dev_ls.stdout[:300])
+                stable_ls = run([artifact_cli("stable"), "machine", "ls", "--all", "--output", "json"], env=side_envs["stable"], timeout=120)
+                if "ck-side-stable" not in names_from_json_list(stable_ls.stdout):
+                    fail("side-by-side-state", "stable ls lists ck-side-stable", stable_ls.stdout[:300])
+        finally:
+            run([artifact_cli("stable"), "machine", "rm", "-f", "ck-side-stable"], env=side_envs["stable"], timeout=120)
+            for channel in ("stable", "dev"):
+                restore_helper(artifact_cli(channel), channel, was[channel], side_envs[channel], fail)
+        # Store version mismatch: rewrite <state>/store-version, expect both numbers.
+        store_state = side_root / "store-state"; store_runtime = side_root / "store-run"
+        store_env = {**os.environ, "CLANKERD_STATE_DIR": str(store_state), "CLANKERD_RUNTIME_DIR": str(store_runtime), "CLANKERD_CACHE_DIR": str(side_root / "cache")}
+        cli = artifact_cli(args.channel)
+        first = run([cli, "machine", "ls", "--all", "--output", "json"], env=store_env, timeout=120)
+        expect_ok(first, "store-version-init", "first ls creates a store", fail)
+        version_file = store_state / "store-version"
+        current = version_file.read_text().strip() if version_file.is_file() else ""
+        if current != "1":
+            fail("store-version-init", "recorded store version 1", repr(current))
+        for recorded in ("2", "0"):
+            version_file.write_text(recorded + "\n")
+            mismatch = run([cli, "machine", "ls", "--all", "--output", "json"], env=store_env, timeout=120)
+            output = mismatch.stdout + mismatch.stderr
+            if mismatch.returncode == 0 or f"store is version {recorded}" not in output or "requires version 1" not in output:
+                fail(f"store-version-{recorded}", f"mismatch naming store {recorded} and binary 1", f"exit {mismatch.returncode}: {output[-300:]}")
+        version_file.write_text("1\n")
+
+    # Protocol mismatch: install this channel's helper, then rebuild only
+    # the client side with PROTOCOL_VERSION raised by one (as ticket 10).
+    protocol_file = source / "crates" / "clankerd-network-ipc" / "src" / "lib.rs"
+    original_protocol = protocol_file.read_text()
+    protocol_state = None
+    try:
+        protocol_state = tempfile.TemporaryDirectory(prefix="ck-protocol-")
+        protocol_root = Path(protocol_state.name)
+        protocol_env = {**os.environ, "CLANKERD_STATE_DIR": str(protocol_root / "state"), "CLANKERD_RUNTIME_DIR": str(protocol_root / "run"), "CLANKERD_CACHE_DIR": str(protocol_root / "cache")}
+        cli = artifact_cli(args.channel)
+        was_protocol = helper_registered(args.channel)
+        installed = sudo_env([cli, "helper", "install"], protocol_env)
+        if installed.returncode != 0:
+            fail("protocol-install", "helper install for protocol check exits 0", f"exit {installed.returncode}: {installed.stdout} {installed.stderr}")
+        match = re.search(r"pub const PROTOCOL_VERSION: u64 = (\d+);", original_protocol)
+        if not match:
+            fail("protocol-source", "PROTOCOL_VERSION constant in source", "constant not found")
+        else:
+            current_version = int(match.group(1)); bumped_version = current_version + 1
+            protocol_file.write_text(original_protocol.replace(f"pub const PROTOCOL_VERSION: u64 = {current_version};", f"pub const PROTOCOL_VERSION: u64 = {bumped_version};", 1))
+            configured = run(["cmake", "--preset", args.channel], cwd=source, timeout=300)
+            rebuilt = run(["cmake", "--build", "--preset", args.channel, "--target", "release"], cwd=source, timeout=1800)
+            if configured.returncode != 0 or rebuilt.returncode != 0:
+                fail("protocol-rebuild", f"release rebuild with protocol {bumped_version} exits 0", f"configure {configured.returncode}, build {rebuilt.returncode}")
+            else:
+                # Warm the image under the fake first: a cold run fails at
+                # the population boot, before the helper handshake.
+                fake_protocol_env = {**protocol_env, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
+                warmed = run([cli, "machine", "create", "--name", "ck-protocol", "alpine:3.20", "true"], env=fake_protocol_env, timeout=600)
+                expect_ok(warmed, "protocol-warm", "fake create exits 0", fail)
+                sudo_run("truncate", "-s", "0", f"/var/log/{helper_log(args.channel)}")
+                mismatch = run([cli, "machine", "start", "ck-protocol"], env=protocol_env, timeout=300)
+                run([cli, "machine", "rm", "-f", "ck-protocol"], env=fake_protocol_env, timeout=120)
+                output = mismatch.stdout + mismatch.stderr
+                if mismatch.returncode == 0 or "protocol version mismatch" not in output or f"client {bumped_version}" not in output or f"helper {current_version}" not in output or f"sudo {CHANNELS[args.channel]['cli']} helper install" not in output or "Hypervisor.framework" in output:
+                    fail("protocol-mismatch", f"client {bumped_version} helper {current_version} mismatch naming both and sudo remedy, no Hypervisor.framework", f"exit {mismatch.returncode}: {output[-400:]}")
+                log_path = Path(f"/var/log/{helper_log(args.channel)}")
+                log_text = log_path.read_text(errors="replace") if log_path.is_file() else ""
+                if "protocol version mismatch" not in log_text or f"client {bumped_version}" not in log_text or f"helper {current_version}" not in log_text:
+                    fail("protocol-mismatch-log", f"helper log names client {bumped_version} and helper {current_version}", log_text[-400:])
+        # Restore source and the ad hoc release, then the helper as found.
+        protocol_file.write_text(original_protocol)
+        configured = run(["cmake", "--preset", args.channel, "-DCLANKERD_INTERNAL_SIGNING_IDENTITY=-"], cwd=source, timeout=300)
+        rebuilt = run(["cmake", "--build", "--preset", args.channel, "--target", "release"], cwd=source, timeout=1800)
+        if configured.returncode != 0 or rebuilt.returncode != 0:
+            fail("protocol-restore", f"release rebuild with protocol {current_version} exits 0", f"configure {configured.returncode}, build {rebuilt.returncode}")
+        restore_helper(cli, args.channel, was_protocol, protocol_env, fail)
+    finally:
+        if protocol_file.read_text() != original_protocol:
+            protocol_file.write_text(original_protocol)
+        if protocol_state is not None:
+            protocol_state.cleanup()
 
     # A bad signing identity must fail the release with codesign's error.
     bad = run(["cmake", "--preset", args.channel,
@@ -709,9 +1033,12 @@ def main(argv=None) -> int:
                  f"zip {len(counted.stdout.splitlines())}, "
                  f"archive {len(tar_listing(args.release_dir / f'{bases[args.channel]}.tar.gz'))}")
 
-    for failure in failures:
-        print(failure)
-    return 1 if failures else 0
+    if failures:
+        for failure in failures:
+            print(failure)
+        return 1
+    print("verify-package: OK")
+    return 0
 
 
 def check_real(check, info, result, fail):

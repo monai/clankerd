@@ -20,6 +20,10 @@ Write *moon lantern* as `MoonLantern`, `moon_lantern`, or `moon-lantern`. Use `M
 The name of this product. Write it in lowercase everywhere, also at the start of a sentence and in headings. Change its case only where an identifier requires it, as in `CLANKERD_STATE_DIR`.
 _Avoid_: Clankerd
 
+**Channel**:
+A build-time identity, `stable` or `dev` (dev by default), that decides program names, helper label, Mach service and log, state/cache/runtime directory names, automatic IPv4 pool and signing identifiers. Stable and dev share nothing, so both can be installed and used at once.
+_Avoid_: Flavor, edition, or build type when the channel identities are meant.
+
 ### Resources and operations
 
 **Resource**:
@@ -52,6 +56,10 @@ _Avoid_: Server when referring to the host's role in machine networking.
 
 **Guest**:
 The operating system and software running inside a machine.
+
+**Internal fake hypervisor**:
+An internal, unsupported stand-in for Hypervisor.framework selected by `CLANKERD_INTERNAL_HYPERVISOR=fake`. It runs workloads and exec as local host processes in a per-machine scratch directory, with the root disk as a plain directory, no network attachment and no IP address, so machine flows can be proved on a Mac without nested virtualization. Hidden from `--help`, `--describe-contract` and MCP tools.
+_Avoid_: Fake VM, mock hypervisor, or a supported backend.
 
 ### Networking
 

@@ -21,8 +21,9 @@ fn root_help_lists_resources_before_their_shortcuts() {
     assert_eq!(
         names,
         [
-            "machine", "image", "network", "volume", "run", "create", "start", "update", "reimage",
-            "stop", "kill", "ps", "inspect", "logs", "exec", "rm", "pull", "images", "rmi", "help",
+            "machine", "image", "network", "volume", "helper", "run", "create", "start", "update",
+            "reimage", "stop", "kill", "ps", "inspect", "logs", "exec", "rm", "pull", "images",
+            "rmi", "help",
         ]
     );
 }

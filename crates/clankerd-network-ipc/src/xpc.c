@@ -18,8 +18,7 @@ typedef bool (*peer_t)(int64_t, const char*, const char*, void*);
 
 static char* utf8_from_cfstring(CFStringRef value) {
   if (!value) return NULL;
-  CFIndex size = CFStringGetMaximumSizeForEncoding(CFStringGetLength(value),
-                                                   kCFStringEncodingUTF8);
+  CFIndex size = CFStringGetMaximumSizeForEncoding(CFStringGetLength(value), kCFStringEncodingUTF8);
   char* buffer = malloc((size_t)size);
   if (!buffer) return NULL;
   if (!CFStringGetCString(value, buffer, size, kCFStringEncodingUTF8)) {
@@ -38,24 +37,18 @@ static void signing_info(pid_t pid, char** identifier_out, char** team_out) {
   if (!pid_number) return;
   const void* keys[] = {(const void*)kSecGuestAttributePid};
   const void* values[] = {(const void*)pid_number};
-  CFDictionaryRef attributes = CFDictionaryCreate(
-      kCFAllocatorDefault, keys, values, 1, &kCFTypeDictionaryKeyCallBacks,
-      &kCFTypeDictionaryValueCallBacks);
+  CFDictionaryRef attributes = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 1, &kCFTypeDictionaryKeyCallBacks,
+                                                  &kCFTypeDictionaryValueCallBacks);
   CFRelease(pid_number);
   if (!attributes) return;
   SecCodeRef code = NULL;
-  OSStatus status =
-      SecCodeCopyGuestWithAttributes(NULL, attributes, kSecCSDefaultFlags, &code);
+  OSStatus status = SecCodeCopyGuestWithAttributes(NULL, attributes, kSecCSDefaultFlags, &code);
   CFRelease(attributes);
   if (status != errSecSuccess || !code) return;
   CFDictionaryRef info = NULL;
-  if (SecCodeCopySigningInformation((SecStaticCodeRef)code, kSecCSSigningInformation, &info) ==
-          errSecSuccess &&
-      info) {
-    *identifier_out = utf8_from_cfstring(
-        (CFStringRef)CFDictionaryGetValue(info, kSecCodeInfoIdentifier));
-    *team_out = utf8_from_cfstring(
-        (CFStringRef)CFDictionaryGetValue(info, kSecCodeInfoTeamIdentifier));
+  if (SecCodeCopySigningInformation((SecStaticCodeRef)code, kSecCSSigningInformation, &info) == errSecSuccess && info) {
+    *identifier_out = utf8_from_cfstring((CFStringRef)CFDictionaryGetValue(info, kSecCodeInfoIdentifier));
+    *team_out = utf8_from_cfstring((CFStringRef)CFDictionaryGetValue(info, kSecCodeInfoTeamIdentifier));
     CFRelease(info);
   }
   CFRelease(code);
@@ -79,8 +72,7 @@ void* clankerd_xpc_connect(void) {
   xpc_connection_resume(connection);
   return connection;
 }
-void clankerd_xpc_serve(void* context, handler_t handler, disconnect_t disconnected,
-                        peer_t peer) {
+void clankerd_xpc_serve(void* context, handler_t handler, disconnect_t disconnected, peer_t peer) {
   signal(SIGTERM, SIG_IGN);
   dispatch_source_t termination = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0,
                                                          dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0));

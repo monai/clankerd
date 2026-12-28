@@ -41,6 +41,45 @@ Unverified: The existing native target covers bind semantics only. Named-volume 
 
 Use exact revision identifiers and actual results in a real handoff. Read the checked-in verification scaffold before requesting its group commands. Do not invent a command for a planned group.
 
+## Packaging check and internal fake hypervisor
+
+`verify-package` is the one command that proves the packaged binaries. From
+the `stable` preset it builds both channels' `release` and `bundle-payload`
+outputs and checks both layouts of both channels: version/channel, the
+fake-hypervisor lifecycle, exec with and without a terminal, volumes,
+networks and images, side-by-side state and helpers, helper
+install/status/reinstall/in-use refusal/uninstall, foreign-caller rejection,
+protocol and store-version mismatches, MCP seeing CLI changes, archive
+contents and signatures, checksums, no Homebrew paths, and symlinked CLIs:
+
+```sh
+mise exec -- cmake --build --preset stable --target verify-package
+```
+
+It needs administrator authorization for `sudo … helper install` (the
+password may be supplied as `CLANKERD_INTERNAL_VM_PASSWORD`; never store it
+in the repo) and registry access for `alpine:3.20`. On success it prints
+only `verify-package: OK`; on failure one `FAIL <check>: expected …, got …`
+line per failed check. It uses isolated state/cache/runtime directories,
+removes only what it created, and leaves the helpers as it found them.
+Run it twice when checking idempotence: the second run must leave no extra
+`/tmp` files and no machines, networks or volumes in either channel's
+default state. The `dev` and `stable` presets do not require Homebrew.
+
+Machine flows on a Mac without nested virtualization (for example the
+packaging VM, where real boots fail with a `Hypervisor.framework` error) are
+proved with the **internal fake hypervisor**, selected by
+`CLANKERD_INTERNAL_HYPERVISOR=fake`. The fake runs workloads and exec as
+local host processes in a per-machine scratch directory, uses a plain
+directory as the root disk, attaches no network and reports no IP address.
+It is internal and unsupported: hidden from `--help`,
+`--describe-contract` and MCP tools. `verify-package` and the Rust
+`clankerd-ffi` `bridge` test use it. Keep the real-hypervisor host journeys
+below (`verify-host-lifecycle`, `verify-host-networking`, `verify-host-mcp`,
+`test-native`) for real Macs with nested virtualization, where guest boots,
+network traffic and signing identities are actually exercised. A fake pass
+is not proof of a real boot.
+
 ## Networking check
 
 `verify-host-networking` is the one command for the networking journey. It builds the signed bundle and runs the ignored `networking_check_reports_address_timing_reuse_and_idle_silence` test in `crates/vmctl/tests/native_verification.rs`, using a fresh evidence/state directory and removing only the machines and networks it created:
