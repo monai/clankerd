@@ -68,11 +68,12 @@ do {
         let engine = try engineOpen(options: defaultOptions())
         let events = try engine.events()
         for try await event in events.stream() {
-            if let code = event.exitCode {
-                print("\(timestamp(event.timeMs)) \(event.action) \(event.machineName) exit \(code)")
+            let line = if let code = event.exitCode {
+                "\(timestamp(event.timeMs)) \(event.action) \(event.machineName) exit \(code)\n"
             } else {
-                print("\(timestamp(event.timeMs)) \(event.action) \(event.machineName)")
+                "\(timestamp(event.timeMs)) \(event.action) \(event.machineName)\n"
             }
+            FileHandle.standardOutput.write(Data(line.utf8))
         }
 
     case "exec", "exec-cancel":
