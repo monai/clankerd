@@ -73,7 +73,7 @@ These CMake targets are macOS-only and use the `dev` or `stable` preset:
   `stable` preset it builds both channels' `release` and `bundle-payload`
   outputs, then checks both layouts of both channels — version/channel,
   fake-hypervisor lifecycle, exec, volumes, networks and images, helper
-  install/status/reinstall/uninstall, store-version mismatches, MCP seeing
+  install/status/reinstall/uninstall, MCP seeing
   CLI changes, signatures, entitlements,
   checksums, no Homebrew paths and symlinked CLIs. It prints only
   `verify-package: OK` on success and `FAIL <check>: expected …, got …` per

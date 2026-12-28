@@ -846,24 +846,6 @@ def main(argv=None) -> int:
             run([artifact_cli("stable"), "machine", "rm", "-f", "ck-side-stable"], env=side_envs["stable"], timeout=120)
             for channel in ("stable", "dev"):
                 restore_helper(artifact_cli(channel), channel, was[channel], side_envs[channel], fail)
-        # Store version mismatch: rewrite <state>/store-version, expect both numbers.
-        store_state = side_root / "store-state"; store_runtime = side_root / "store-run"
-        store_env = {**os.environ, "CLANKERD_STATE_DIR": str(store_state), "CLANKERD_RUNTIME_DIR": str(store_runtime), "CLANKERD_CACHE_DIR": str(side_root / "cache")}
-        cli = artifact_cli(args.channel)
-        first = run([cli, "machine", "ls", "--all", "--output", "json"], env=store_env, timeout=120)
-        expect_ok(first, "store-version-init", "first ls creates a store", fail)
-        version_file = store_state / "store-version"
-        current = version_file.read_text().strip() if version_file.is_file() else ""
-        if current != "1":
-            fail("store-version-init", "recorded store version 1", repr(current))
-        for recorded in ("2", "0"):
-            version_file.write_text(recorded + "\n")
-            mismatch = run([cli, "machine", "ls", "--all", "--output", "json"], env=store_env, timeout=120)
-            output = mismatch.stdout + mismatch.stderr
-            if mismatch.returncode == 0 or f"store is version {recorded}" not in output or "requires version 1" not in output:
-                fail(f"store-version-{recorded}", f"mismatch naming store {recorded} and binary 1", f"exit {mismatch.returncode}: {output[-300:]}")
-        version_file.write_text("1\n")
-
     bad = run(["cmake", "--preset", args.channel,
                "-DCKBUILD_SIGNING_IDENTITY=Developer ID Application: Nobody"],
               cwd=source, timeout=300)

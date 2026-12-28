@@ -101,10 +101,6 @@ impl From<HostConfig> for StoredHostConfig {
     }
 }
 
-/// Store version written to `<state-dir>/store-version` by [`Store::open`].
-/// A binary opens only a store of exactly this version; there is no migration.
-pub const STORE_VERSION: u32 = 1;
-
 #[derive(Debug, Clone)]
 pub struct Store {
     machines: PathBuf,
@@ -148,28 +144,6 @@ impl Store {
     pub fn open(state_dir: &Path) -> Result<Self> {
         let machines = state_dir.join("machines");
         fs::create_dir_all(&machines)?;
-        let version_path = state_dir.join("store-version");
-        match fs::read_to_string(&version_path) {
-            Ok(text) => {
-                let recorded: u32 = text.trim().parse().map_err(|_| {
-                    Error::system(format!(
-                        "{}: invalid store version: {:?}",
-                        version_path.display(),
-                        text.trim()
-                    ))
-                })?;
-                if recorded != STORE_VERSION {
-                    return Err(Error::system(format!(
-                        "store version mismatch: store is version {recorded}, \
-                         this binary requires version {STORE_VERSION}"
-                    )));
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                write_atomic(&version_path, format!("{STORE_VERSION}\n").as_bytes())?;
-            }
-            Err(error) => return Err(error.into()),
-        }
         Ok(Store {
             machines,
             volumes: state_dir.join("volumes"),
@@ -288,26 +262,6 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-
-    #[test]
-    fn store_version_mismatch_names_both_versions_higher_and_lower() {
-        let dir = tempfile::tempdir().unwrap();
-        Store::open(dir.path()).unwrap();
-        let version_path = dir.path().join("store-version");
-        assert_eq!(
-            fs::read_to_string(&version_path).unwrap().trim(),
-            STORE_VERSION.to_string()
-        );
-        for recorded in [STORE_VERSION + 1, STORE_VERSION - 1] {
-            fs::write(&version_path, format!("{recorded}\n")).unwrap();
-            let error = Store::open(dir.path()).unwrap_err();
-            assert!(
-                error.message().contains(&recorded.to_string())
-                    && error.message().contains(&STORE_VERSION.to_string()),
-                "error {error:?} should name recorded {recorded} and binary {STORE_VERSION}"
-            );
-        }
-    }
 
     #[test]
     fn state_reads_never_see_a_torn_write_from_concurrent_writers() {
