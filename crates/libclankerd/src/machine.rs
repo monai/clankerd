@@ -914,20 +914,19 @@ fn start_tunnels(inner: &Inner, id: &str, bindings: &[SocketBinding]) -> Result<
     Ok(())
 }
 
-/// Records a running machine whose guest has reported an exit or whose
-/// VMM process is gone. A live VMM with no exit report stays running.
+/// Records a running machine whose VMM process is gone. A live VMM stays
+/// running, even when the workload has already exited.
 pub(crate) fn reconcile_dead(inner: &Arc<Inner>, id: &str, state: &MachineState) {
     if state.status != MachineStatus::Running {
         return;
     }
-    let code = read_exit_file(&inner.store.machine_dir(id).join("exit"));
-    if code.is_none()
-        && state
-            .pid
-            .is_some_and(|pid| inner.vmm.is_alive(&crate::vmm::BootHandle { pid }))
+    if state
+        .pid
+        .is_some_and(|pid| inner.vmm.is_alive(&crate::vmm::BootHandle { pid }))
     {
         return;
     }
+    let code = read_exit_file(&inner.store.machine_dir(id).join("exit"));
     record_exit(inner, id, code, state.pid);
 }
 
@@ -959,7 +958,15 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
         );
         return;
     }
-    reconcile_dead(inner, id, &state);
+    let code = read_exit_file(&inner.store.machine_dir(id).join("exit"));
+    if code.is_none()
+        && state
+            .pid
+            .is_some_and(|pid| inner.vmm.is_alive(&crate::vmm::BootHandle { pid }))
+    {
+        return;
+    }
+    record_exit(inner, id, code, state.pid);
 }
 
 fn guest_network_config(spec: &crate::network::NetworkAttachmentSpec) -> NetworkConfig {

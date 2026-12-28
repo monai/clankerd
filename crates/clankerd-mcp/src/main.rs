@@ -79,13 +79,6 @@ impl Server {
             },
             other => other,
         };
-        if matches!(
-            &command,
-            Command::Machine(machine)
-                if matches!(**machine, MachineCommand::Ls { .. } | MachineCommand::Inspect { .. })
-        ) {
-            self.engine.refresh()?;
-        }
         let result = execute(&self.engine, command)?;
         if let CommandResult::Logs(bytes) = result {
             let mut output = jobs::Output::default();

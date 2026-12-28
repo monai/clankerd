@@ -351,65 +351,6 @@ def check_fake_journey(cli, fake_env, channel, label, fail):
         run([cli, "volume", "rm", vol], env=fake_env, timeout=120)
 
 
-def check_mcp_sees_cli(cli, mcp, fake_env, label, fail):
-    name = "ck-mcp"
-    run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
-    proc = subprocess.Popen([mcp], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=fake_env)
-    try:
-        def request(req_id, method, params=None):
-            message = {"jsonrpc": "2.0", "id": req_id, "method": method}
-            if params is not None:
-                message["params"] = params
-            proc.stdin.write(json.dumps(message) + "\n"); proc.stdin.flush()
-            while line := proc.stdout.readline():
-                try:
-                    response = json.loads(line)
-                except ValueError:
-                    continue
-                if response.get("id") == req_id:
-                    return response
-            fail(f"{label}-mcp", f"MCP response id {req_id}", "stdout closed")
-            return {}
-        try:
-            init = request(1, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "verify-package", "version": "1"}})
-            expected_mcp = Path(mcp).name
-            if init.get("result", {}).get("serverInfo", {}).get("name") != expected_mcp:
-                fail(f"{label}-mcp-initialize", f"serverInfo name {expected_mcp}", repr(init)[:300])
-            proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n"); proc.stdin.flush()
-            first = request(2, "tools/call", {"name": "machine_ls", "arguments": {"all": True}})
-            if first.get("result", {}).get("structuredContent", {}).get("result") not in ([], None):
-                # Empty state for this layout: first call must not list ck-mcp.
-                if name in names_from_json_list(json.dumps(first.get("result", {}).get("structuredContent", {}).get("result", []))):
-                    fail(f"{label}-mcp-empty", f"machine_ls before CLI run without {name}", repr(first)[:300])
-            started = run([cli, "machine", "run", "--detach", "--name", name, "alpine:3.20", "sleep", "600"], env=fake_env, timeout=600)
-            expect_ok(started, f"{label}-mcp-cli-run", "CLI detached run exits 0", fail)
-            second = request(3, "tools/call", {"name": "machine_ls", "arguments": {"all": True}})
-            records = second.get("result", {}).get("structuredContent", {}).get("result", [])
-            if not isinstance(records, list) or not any(isinstance(r, dict) and r.get("name") == name for r in records):
-                fail(f"{label}-mcp-sees-cli", f"same MCP server lists {name} started by CLI", repr(records)[:400])
-            killed = run([cli, "machine", "kill", name], env=fake_env, timeout=120)
-            expect_ok(killed, f"{label}-mcp-cli-kill", "CLI kill exits 0", fail)
-            inspected = request(4, "tools/call", {"name": "machine_inspect", "arguments": {"machines": [name]}})
-            irecords = inspected.get("result", {}).get("structuredContent", {}).get("result", [])
-            status = None
-            if isinstance(irecords, list) and irecords and isinstance(irecords[0], dict):
-                status = irecords[0].get("state", {}).get("status")
-            if status == "running" or status is None:
-                fail(f"{label}-mcp-sees-kill", f"machine_inspect after CLI kill not running (got {status})", repr(irecords)[:400])
-        except Exception as error:
-            fail(f"{label}-mcp", "MCP journey completes", f"{type(error).__name__}: {error}")
-    finally:
-        try:
-            proc.stdin.close()
-        except Exception:
-            pass
-        try:
-            proc.wait(timeout=10)
-        except Exception:
-            proc.kill(); proc.wait(timeout=10)
-        run([cli, "machine", "rm", "-f", name], env=fake_env, timeout=120)
-
-
 def helper_registered(channel):
     return run(["launchctl", "print", f"system/{CHANNELS[channel]['helper_label']}"], timeout=60).returncode == 0
 
@@ -696,7 +637,6 @@ def main(argv=None) -> int:
                 base_env.pop(var, None)
             fake_env = {**base_env, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
             check_fake_journey(archive_cli, fake_env, channel, f"{channel}-archive", fail)
-            check_mcp_sees_cli(archive_cli, archive_mcp, fake_env, f"{channel}-archive", fail)
             real_env = {k: v for k, v in base_env.items() if k != "CLANKERD_INTERNAL_HYPERVISOR"}
             real = run([archive_cli, "machine", "run", "--network", "none", "alpine:3.20", "true"], env=real_env, timeout=300)
             check_real(channel, info, real, fail)
@@ -763,7 +703,6 @@ def main(argv=None) -> int:
                     bundle_base.pop(var, None)
                 bundle_fake = {**bundle_base, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
                 check_fake_journey(str(bundle_cli), bundle_fake, channel, f"{channel}-bundle", fail)
-                check_mcp_sees_cli(str(bundle_cli), str(bundle_mcp), bundle_fake, f"{channel}-bundle", fail)
                 bundle_real = run([str(bundle_cli), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=bundle_base, timeout=300)
                 check_real(f"bundle-{channel}", info, bundle_real, fail)
                 if make_local_link(link, bundle_cli, fail):
