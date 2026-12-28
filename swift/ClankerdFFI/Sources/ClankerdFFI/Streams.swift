@@ -33,28 +33,28 @@ private func makeStream<Element>(
 }
 
 extension MachineExecStream {
-    func chunks() -> AsyncThrowingStream<OutputChunk, any Error> {
+    public func chunks() -> AsyncThrowingStream<OutputChunk, any Error> {
         let stream = self
         return makeStream(next: { try await stream.next() }, cancel: { stream.cancel() })
     }
 }
 
 extension MachineRunStream {
-    func chunks() -> AsyncThrowingStream<OutputChunk, any Error> {
+    public func chunks() -> AsyncThrowingStream<OutputChunk, any Error> {
         let stream = self
         return makeStream(next: { try await stream.next() }, cancel: { stream.cancel() })
     }
 }
 
 extension MachineLogsStream {
-    func chunks() -> AsyncThrowingStream<[UInt8], any Error> {
+    public func chunks() -> AsyncThrowingStream<[UInt8], any Error> {
         let stream = self
         return makeStream(next: { try await stream.next().map { Array($0) } }, cancel: {})
     }
 }
 
 extension EngineEventsStream {
-    func stream() -> AsyncThrowingStream<EngineEvent, any Error> {
+    public func stream() -> AsyncThrowingStream<EngineEvent, any Error> {
         let events = self
         return makeStream(next: { try await events.next() }, cancel: {})
     }

@@ -104,7 +104,7 @@ do {
         guard let stdin = stream.stdinWriter() else {
             fail(ClankerdError.InvalidParameter(message: "exec-stdin: no stdin writer"))
         }
-        try stdin.write(data: Array("hello\n".utf8))
+        try stdin.write(data: Data("hello\n".utf8))
         stdin.close()
         for await chunk in stream.chunks() {
             printChunk(chunk)
