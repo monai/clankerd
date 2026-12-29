@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 uniffi::setup_scaffolding!();
 
-/// Typed bridge error carrying the contract diagnostic kind and message.
+/// `clankerd-ffi` error carrying the contract diagnostic kind and message.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum ClankerdError {
     NotFound { message: String },
@@ -622,7 +622,7 @@ pub enum MachineRunResult {
 /// the CLI takes; omitted fields keep the environment value, then the
 /// channel defaults from `EngineOptions::config`.
 #[derive(Debug, Default, uniffi::Record)]
-pub struct BridgeEngineOptions {
+pub struct ClankerdEngineOptions {
     pub state_dir: Option<String>,
     pub cache_dir: Option<String>,
     pub runtime_dir: Option<String>,
@@ -639,7 +639,7 @@ pub struct ClankerdEngine {
 }
 
 #[uniffi::export]
-pub fn engine_open(options: BridgeEngineOptions) -> Result<Arc<ClankerdEngine>, ClankerdError> {
+pub fn engine_open(options: ClankerdEngineOptions) -> Result<Arc<ClankerdEngine>, ClankerdError> {
     let mut opts = EngineOptions::from_env();
     if let Some(value) = options.state_dir {
         opts.common.state_dir = Some(PathBuf::from(value));

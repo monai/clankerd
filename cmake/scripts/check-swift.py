@@ -6,7 +6,7 @@ Usage: check-swift.py <generated-dir> <checked-in-swift-dir>
 <generated-dir> is the flat `uniffi-bindgen generate --language swift`
 output; <checked-in-swift-dir> is `swift/ClankerdFFI`. Only the six
 generated files are compared; hand-written files (Streams.swift,
-bridge-smoke, Package.swift) are not generated. Prints each differing
+clankerd-ffi-smoke, Package.swift) are not generated. Prints each differing
 file and exits 1 when any differ. Quiet on success.
 """
 

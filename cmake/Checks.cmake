@@ -104,11 +104,11 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
         COMMAND "${Python3_EXECUTABLE}" cmake/scripts/smoke-mcp.py "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${CKBUILD_MCP_PROGRAM}"
             --host-only-subnet "${CLANKERD_MCP_HOST_ONLY_SUBNET}"
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
-    # Typed bridge tracer: static lib + UniFFI Swift generation + swift build
+    # clankerd-ffi smoke: static lib + UniFFI Swift generation + swift build
     # only (no XCFramework, no xcodebuild). The checked-in Swift package is
     # copied to a staging tree, regenerated from the freshly built library,
     # and built there so the source tree is never written by the target.
-    add_custom_target(bridge-smoke
+    add_custom_target(clankerd-ffi-smoke
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --release -p clankerd-ffi -p clankerd-uniffi-bindgen
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/swift/ClankerdFFI"
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/swift/generated"
@@ -128,5 +128,5 @@ else()
     add_custom_target(verify-host-networking COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     add_custom_target(verify-host-mcp COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     add_custom_target(verify-host-mcp-host-only COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
-    add_custom_target(bridge-smoke COMMAND "${CMAKE_COMMAND}" -E echo "bridge-smoke requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
+    add_custom_target(clankerd-ffi-smoke COMMAND "${CMAKE_COMMAND}" -E echo "clankerd-ffi-smoke requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 endif()

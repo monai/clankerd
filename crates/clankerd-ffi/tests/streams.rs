@@ -2,7 +2,7 @@
 //! the exec stdin writer, `engine_open` and `refresh`.
 //!
 //! Seam: the public `clankerd-ffi` engine against the internal fake,
-//! the same seam as `bridge.rs`. The async `next()` methods are driven
+//! the same seam as `contract.rs`. The async `next()` methods are driven
 //! with a tiny `block_on` that parks until the stream wakes it.
 
 #![cfg(not(clankerd_stable))]
@@ -94,7 +94,7 @@ fn engine_open_refresh_events_and_helper_status() {
     let (_scratch, state, _runtime, _cache, _vmctl, _fake_vmspawn) = setup();
     std::fs::create_dir_all(&state).expect("state dir");
 
-    let engine = engine_open(BridgeEngineOptions {
+    let engine = engine_open(ClankerdEngineOptions {
         state_dir: Some(state.to_string_lossy().into_owned()),
         cache_dir: None,
         runtime_dir: None,
@@ -161,7 +161,7 @@ fn exec_next_chunks_stdin_and_logs_next() {
     let _guard = TEST_LOCK.lock().unwrap();
     let (_scratch, state, runtime, cache, vmctl, fake_vmspawn) = setup();
     std::fs::create_dir_all(&state).expect("state dir");
-    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     assert!(matches!(
         engine
             .machine_run(run_args("s1", &["sleep", "600"]))
@@ -316,7 +316,7 @@ fn engine_options_apply_to_commands() {
     let _guard = TEST_LOCK.lock().unwrap();
     let (scratch, env_state, ..) = setup();
     let state = scratch.path().join("explicit-state");
-    let engine = engine_open(BridgeEngineOptions {
+    let engine = engine_open(ClankerdEngineOptions {
         state_dir: Some(state.to_string_lossy().into_owned()),
         ..Default::default()
     })
@@ -345,7 +345,7 @@ fn engine_options_apply_to_commands() {
 fn inspect_returns_records_and_diagnostics_together() {
     let _guard = TEST_LOCK.lock().unwrap();
     let _scratch = setup();
-    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     let created = engine
         .machine_create(MachineCreateArgs {
             name: Some("a".to_owned()),
@@ -378,7 +378,7 @@ fn inspect_returns_records_and_diagnostics_together() {
 fn failed_foreground_run_leaves_no_machine() {
     let _guard = TEST_LOCK.lock().unwrap();
     let _scratch = setup();
-    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     let mut args = run_args("fg-fail", &[]);
     args.detach = false;
     args.entrypoint = Some("/no/such/program".to_owned());
@@ -417,7 +417,7 @@ fn remove(engine: &ClankerdEngine, machines: Vec<String>) {
 fn exec_delivers_stderr_before_later_stdout() {
     let _guard = TEST_LOCK.lock().unwrap();
     let _scratch = setup();
-    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     engine
         .machine_run(run_args("o1", &["sleep", "600"]))
         .expect("detached run");
@@ -440,7 +440,7 @@ fn exec_delivers_stderr_before_later_stdout() {
 fn events_report_a_machine_that_ran_between_two_polls() {
     let _guard = TEST_LOCK.lock().unwrap();
     let _scratch = setup();
-    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     let events = engine.events().expect("events stream");
 
     // More unread events than the stream holds: its poller blocks, so it
@@ -458,7 +458,7 @@ fn events_report_a_machine_that_ran_between_two_polls() {
     }
     std::thread::sleep(Duration::from_millis(500));
 
-    let second = engine_open(BridgeEngineOptions::default()).expect("second engine");
+    let second = engine_open(ClankerdEngineOptions::default()).expect("second engine");
     second
         .machine_run(run_args("quick", &["true"]))
         .expect("detached run");

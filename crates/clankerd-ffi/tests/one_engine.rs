@@ -32,7 +32,7 @@ fn repeated_calls_add_no_threads_or_file_descriptors() {
         std::env::set_var("CLANKERD_RUNTIME_DIR", scratch.path().join("runtime"));
         std::env::set_var("CLANKERD_CACHE_DIR", scratch.path().join("cache"));
     }
-    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     let run = engine
         .machine_run(MachineRunArgs {
             detach: true,

@@ -76,7 +76,7 @@ local host processes in a per-machine scratch directory, uses a plain
 directory as the root disk, attaches no network and reports no IP address.
 It is internal and unsupported: hidden from `--help`,
 `--describe-contract` and MCP tools. `verify-package` and the Rust
-`clankerd-ffi` `bridge` test use it. Keep the real-hypervisor host journeys
+`clankerd-ffi` contract test (`crates/clankerd-ffi/tests/contract.rs`) use it. Keep the real-hypervisor host journeys
 below (`verify-host-lifecycle`, `verify-host-networking`, `verify-host-mcp`,
 `test-native`) for real Macs with nested virtualization, where guest boots,
 network traffic and signing identities are actually exercised. An internal

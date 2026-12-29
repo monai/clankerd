@@ -2039,7 +2039,7 @@ public func FfiConverterTypeMachineRunStream_lift(_ handle: UInt64) throws -> Ma
  * the CLI takes; omitted fields keep the environment value, then the
  * channel defaults from `EngineOptions::config`.
  */
-public struct BridgeEngineOptions: Equatable, Hashable {
+public struct ClankerdEngineOptions: Equatable, Hashable {
     public var stateDir: String?
     public var cacheDir: String?
     public var runtimeDir: String?
@@ -2066,16 +2066,16 @@ public struct BridgeEngineOptions: Equatable, Hashable {
 }
 
 #if compiler(>=6)
-extension BridgeEngineOptions: Sendable {}
+extension ClankerdEngineOptions: Sendable {}
 #endif
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeBridgeEngineOptions: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BridgeEngineOptions {
+public struct FfiConverterTypeClankerdEngineOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ClankerdEngineOptions {
         return
-            try BridgeEngineOptions(
+            try ClankerdEngineOptions(
                 stateDir: FfiConverterOptionString.read(from: &buf), 
                 cacheDir: FfiConverterOptionString.read(from: &buf), 
                 runtimeDir: FfiConverterOptionString.read(from: &buf), 
@@ -2086,7 +2086,7 @@ public struct FfiConverterTypeBridgeEngineOptions: FfiConverterRustBuffer {
         )
     }
 
-    public static func write(_ value: BridgeEngineOptions, into buf: inout [UInt8]) {
+    public static func write(_ value: ClankerdEngineOptions, into buf: inout [UInt8]) {
         FfiConverterOptionString.write(value.stateDir, into: &buf)
         FfiConverterOptionString.write(value.cacheDir, into: &buf)
         FfiConverterOptionString.write(value.runtimeDir, into: &buf)
@@ -2101,15 +2101,15 @@ public struct FfiConverterTypeBridgeEngineOptions: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeBridgeEngineOptions_lift(_ buf: RustBuffer) throws -> BridgeEngineOptions {
-    return try FfiConverterTypeBridgeEngineOptions.lift(buf)
+public func FfiConverterTypeClankerdEngineOptions_lift(_ buf: RustBuffer) throws -> ClankerdEngineOptions {
+    return try FfiConverterTypeClankerdEngineOptions.lift(buf)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeBridgeEngineOptions_lower(_ value: BridgeEngineOptions) -> RustBuffer {
-    return FfiConverterTypeBridgeEngineOptions.lower(value)
+@Sendable public func FfiConverterTypeClankerdEngineOptions_lower(_ value: ClankerdEngineOptions) -> RustBuffer {
+    return FfiConverterTypeClankerdEngineOptions.lower(value)
 }
 
 
@@ -3989,7 +3989,7 @@ public func FfiConverterTypeVolumeRmArgs_lift(_ buf: RustBuffer) throws -> Volum
 
 
 /**
- * Typed bridge error carrying the contract diagnostic kind and message.
+ * `clankerd-ffi` error carrying the contract diagnostic kind and message.
  */
 public 
 enum ClankerdError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
@@ -4929,11 +4929,11 @@ fileprivate func uniffiFutureContinuationCallback(handle: UInt64, pollResult: In
         print("uniffiFutureContinuationCallback invalid handle")
     }
 }
-public func engineOpen(options: BridgeEngineOptions)throws  -> ClankerdEngine  {
+public func engineOpen(options: ClankerdEngineOptions)throws  -> ClankerdEngine  {
     return try  FfiConverterTypeClankerdEngine_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
         uniffiCallStatus in
     uniffi_clankerd_ffi_fn_func_engine_open(
-        FfiConverterTypeBridgeEngineOptions_lower(options),uniffiCallStatus
+        FfiConverterTypeClankerdEngineOptions_lower(options),uniffiCallStatus
     )
 })
 }
@@ -4953,7 +4953,7 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_clankerd_ffi_checksum_func_engine_open() != 14073) {
+    if (uniffi_clankerd_ffi_checksum_func_engine_open() != 30276) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_method_clankerdengine_events() != 36630) {

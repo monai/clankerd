@@ -29,7 +29,7 @@ fn cancelled_streams_release_their_threads() {
         std::env::set_var("CLANKERD_RUNTIME_DIR", scratch.path().join("runtime"));
         std::env::set_var("CLANKERD_CACHE_DIR", scratch.path().join("cache"));
     }
-    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     engine
         .machine_run(MachineRunArgs {
             detach: true,

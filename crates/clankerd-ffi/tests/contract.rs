@@ -1,4 +1,4 @@
-//! Bridge test: drives every contract command through the generated
+//! Contract test: drives every contract command through the generated
 //! `clankerd-ffi` engine methods against the internal fake hypervisor.
 //!
 //! The one runtime conversion (typed record -> `parse_command` arguments)
@@ -79,7 +79,7 @@ fn mount_target(mount: &MountRecord) -> &str {
 }
 
 #[test]
-fn bridge_drives_every_command_through_generated_methods() {
+fn drives_every_command_through_generated_methods() {
     let scratch = tempfile::tempdir().expect("scratch dir");
     let runtime = scratch.path().join("runtime");
     let cache = scratch.path().join("cache");
@@ -103,7 +103,7 @@ fn bridge_drives_every_command_through_generated_methods() {
         }
     };
     std::fs::create_dir_all(&state).expect("state dir");
-    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     // Method name -> the arguments it was given a non-default value for.
     let mut called: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     // Every generated method is called through this, so coverage follows the call.
@@ -147,23 +147,23 @@ fn bridge_drives_every_command_through_generated_methods() {
     );
     let created = call!(engine.volume_create(VolumeCreateArgs {
         size: Some(1 << 20),
-        name: "bridge-vol".to_owned(),
+        name: "ffi-vol".to_owned(),
     }))
     .expect("volume create");
     assert_eq!(created.len(), 1, "{created:?}");
     assert!(created[0].success, "{created:?}");
-    assert_eq!(created[0].id.as_deref(), Some("bridge-vol"));
+    assert_eq!(created[0].id.as_deref(), Some("ffi-vol"));
     let inspected = call!(engine.volume_inspect(VolumeInspectArgs {
-        names: vec!["bridge-vol".to_owned()],
+        names: vec!["ffi-vol".to_owned()],
     }))
     .expect("volume inspect");
     assert_eq!(inspected.records.len(), 1);
-    assert_eq!(inspected.records[0].name, "bridge-vol");
+    assert_eq!(inspected.records[0].name, "ffi-vol");
     assert_eq!(inspected.records[0].disk_size, 1 << 20);
     let volumes = call!(engine.volume_ls(VolumeLsArgs::default())).expect("volume ls after create");
     assert_eq!(
         volumes.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(),
-        ["bridge-vol"]
+        ["ffi-vol"]
     );
     assert_eq!(
         names(&cli_json(
@@ -174,7 +174,7 @@ fn bridge_drives_every_command_through_generated_methods() {
             &fake_vmspawn,
             &["volume", "ls", "--output", "json"]
         )),
-        ["bridge-vol"]
+        ["ffi-vol"]
     );
     let err = call!(engine.volume_inspect(VolumeInspectArgs {
         names: vec!["no-such-volume".to_owned()],
@@ -188,7 +188,7 @@ fn bridge_drives_every_command_through_generated_methods() {
             .is_empty()
     );
     let created = call!(engine.network_create(NetworkCreateArgs {
-        name: "bridge-net".to_owned(),
+        name: "ffi-net".to_owned(),
         mode: Some(NetworkMode::HostOnly),
         bridge_interface: None,
         subnet: vec!["192.168.120.0/24".to_owned()],
@@ -197,11 +197,11 @@ fn bridge_drives_every_command_through_generated_methods() {
     assert!(created[0].success, "{created:?}");
     assert!(created[0].id.is_some());
     let inspected = call!(engine.network_inspect(NetworkInspectArgs {
-        names: vec!["bridge-net".to_owned()],
+        names: vec!["ffi-net".to_owned()],
     }))
     .expect("network inspect");
     assert_eq!(inspected.records.len(), 1);
-    assert_eq!(inspected.records[0].name, "bridge-net");
+    assert_eq!(inspected.records[0].name, "ffi-net");
     assert_eq!(inspected.records[0].mode, "host-only");
     assert_eq!(inspected.records[0].ipv4.subnets.len(), 1);
     assert_eq!(
@@ -213,7 +213,7 @@ fn bridge_drives_every_command_through_generated_methods() {
         call!(engine.network_ls(NetworkLsArgs::default())).expect("network ls after create");
     assert_eq!(
         networks.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(),
-        ["bridge-net"]
+        ["ffi-net"]
     );
     assert_eq!(
         names(&cli_json(
@@ -224,7 +224,7 @@ fn bridge_drives_every_command_through_generated_methods() {
             &fake_vmspawn,
             &["network", "ls", "--output", "json"]
         )),
-        ["bridge-net"]
+        ["ffi-net"]
     );
     let err = call!(engine.network_inspect(NetworkInspectArgs {
         names: vec!["no-such-network".to_owned()],
@@ -233,7 +233,7 @@ fn bridge_drives_every_command_through_generated_methods() {
     assert_eq!(err.kind(), "NotFound", "{err:?}");
     // The interface is only checked when a machine starts.
     let created = call!(engine.network_create(NetworkCreateArgs {
-        name: "bridge-lan".to_owned(),
+        name: "ffi-lan".to_owned(),
         mode: Some(NetworkMode::Bridged),
         bridge_interface: Some("en0".to_owned()),
         subnet: Vec::new(),
@@ -241,7 +241,7 @@ fn bridge_drives_every_command_through_generated_methods() {
     .expect("bridged network create");
     assert!(created[0].success, "{created:?}");
     let inspected = call!(engine.network_inspect(NetworkInspectArgs {
-        names: vec!["bridge-lan".to_owned()],
+        names: vec!["ffi-lan".to_owned()],
     }))
     .expect("bridged network inspect");
     assert_eq!(
@@ -297,7 +297,7 @@ fn bridge_drives_every_command_through_generated_methods() {
     );
     let created = call!(engine.machine_create(MachineCreateArgs {
         name: Some("b1".to_owned()),
-        env: vec!["BRIDGE=1".to_owned()],
+        env: vec!["FFI=1".to_owned()],
         user: Some("0".to_owned()),
         workdir: Some("/".to_owned()),
         entrypoint: Some("sleep".to_owned()),
@@ -308,7 +308,7 @@ fn bridge_drives_every_command_through_generated_methods() {
         cpus: Some(2),
         memory: Some(512 << 20),
         pull: Some(PullPolicy::Missing),
-        mount: vec!["type=volume,source=bridge-vol,target=/data".to_owned()],
+        mount: vec!["type=volume,source=ffi-vol,target=/data".to_owned()],
         volume: vec![format!("{share}:/share")],
         socket: vec![format!("host={host_socket},guest=/run/a.sock")],
         image: IMAGE.to_owned(),
@@ -331,7 +331,7 @@ fn bridge_drives_every_command_through_generated_methods() {
             .config
             .env
             .iter()
-            .any(|e| e == "BRIDGE=1"),
+            .any(|e| e == "FFI=1"),
         "{:?}",
         inspected.records[0].summary.config.env
     );
@@ -532,7 +532,7 @@ fn bridge_drives_every_command_through_generated_methods() {
     let detached = match call!(engine.machine_run(MachineRunArgs {
         detach: true,
         name: Some("b2".to_owned()),
-        env: vec!["BRIDGE=2".to_owned()],
+        env: vec!["FFI=2".to_owned()],
         user: Some("0".to_owned()),
         workdir: Some("/".to_owned()),
         entrypoint: Some("sleep".to_owned()),
@@ -680,7 +680,7 @@ fn bridge_drives_every_command_through_generated_methods() {
     );
     assert!(
         call!(engine.network_rm(NetworkRmArgs {
-            names: vec!["bridge-net".to_owned(), "bridge-lan".to_owned()],
+            names: vec!["ffi-net".to_owned(), "ffi-lan".to_owned()],
         }))
         .expect("network rm")
         .iter()
@@ -688,7 +688,7 @@ fn bridge_drives_every_command_through_generated_methods() {
     );
     assert!(
         call!(engine.volume_rm(VolumeRmArgs {
-            names: vec!["bridge-vol".to_owned()],
+            names: vec!["ffi-vol".to_owned()],
         }))
         .expect("volume rm")[0]
             .success
@@ -760,7 +760,7 @@ fn bridge_drives_every_command_through_generated_methods() {
     }
     assert!(
         gaps.is_empty(),
-        "bridge test misses generated commands or arguments:\n{}",
+        "contract test misses generated commands or arguments:\n{}",
         gaps.join("\n")
     );
 }

@@ -86,7 +86,7 @@ fn refresh_keeps_workload_exited_machine_running_and_reconciles_a_dead_vmm() {
     );
 }
 
-/// The bridge's events stream lists and refreshes in a loop; one error ends it.
+/// The `clankerd-ffi` events stream lists and refreshes in a loop; one error ends it.
 #[test]
 fn list_and_refresh_never_see_a_half_created_or_half_removed_machine() {
     let env = Env::new();

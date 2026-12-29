@@ -85,7 +85,7 @@ These CMake targets are macOS-only and use the `dev` or `stable` preset:
   into a temporary directory and fails, naming the differing files, if the
   committed generated code is stale. It runs as part of `lint` on Linux and
   macOS.
-- `bridge-smoke` builds the typed `clankerd-ffi` static library, generates
+- `clankerd-ffi-smoke` builds the typed `clankerd-ffi` static library, generates
   the UniFFI Swift bindings and builds the `ClankerdFFI` Swift package with
   `swift build` only (no `xcodebuild`).
 
@@ -94,7 +94,7 @@ mise exec -- cmake --build --preset stable --target release
 mise exec -- cmake --build --preset stable --target bundle-payload
 mise exec -- cmake --build --preset stable --target verify-package
 mise exec -- cmake --build --preset default --target check-generated
-mise exec -- cmake --build --preset stable --target bridge-smoke
+mise exec -- cmake --build --preset stable --target clankerd-ffi-smoke
 ```
 
 Installing or uninstalling the network helper requires administrator access. Restarting, replacing, or crashing the helper interrupts networking for every running machine using it; stop/start those machines to restore networking.
@@ -376,7 +376,7 @@ macOS-only paths; unprivileged runs also omit mounted-filesystem tests.
 
 On a Mac, run `verify-package` (from the `stable` preset) for the packaged
 binaries in both channels and layouts, with internal fake hypervisor machine
-flows only in dev, and `bridge-smoke` for the typed Swift bridge. For real Hypervisor.framework
+flows only in dev, and `clankerd-ffi-smoke` for the `clankerd-ffi` Swift package. For real Hypervisor.framework
 boots, build the signed bundle and run `test-native` for bind semantics,
 `verify-host-lifecycle` for lifecycle assertions, or `verify-host-networking`
 for the one-command networking check (starts and stops, subnet choice,

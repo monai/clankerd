@@ -1,13 +1,13 @@
 import ClankerdFFI
 import Foundation
 
-// bridge-smoke: exercises the typed bridge the way the tickets ask.
+// clankerd-ffi-smoke: exercises the `clankerd-ffi` Swift package the way the tickets ask.
 // No subcommand: the original resource counts (tickets 13/14).
 // Subcommands: events, events-cancel, exec, exec-stdin, exec-cancel, logs, refresh,
 // helper-status, open.
 
 func fail(_ error: Error) -> Never {
-    FileHandle.standardError.write(Data("bridge-smoke: \(error)\n".utf8))
+    FileHandle.standardError.write(Data("clankerd-ffi-smoke: \(error)\n".utf8))
     exit(1)
 }
 
@@ -32,8 +32,8 @@ func printChunk(_ chunk: OutputChunk) {
     }
 }
 
-func defaultOptions() -> BridgeEngineOptions {
-    BridgeEngineOptions(
+func defaultOptions() -> ClankerdEngineOptions {
+    ClankerdEngineOptions(
         stateDir: nil, cacheDir: nil, runtimeDir: nil,
         insecureRegistries: nil, internalLocalGuestd: nil,
         internalVmspawn: nil, internalGuestManagementEnvironmentSource: nil
@@ -93,7 +93,7 @@ do {
         print("cancelled")
 
     case "exec", "exec-cancel":
-        guard args.count >= 3 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke exec <machine> <cmd...>")) }
+        guard args.count >= 3 else { fail(ClankerdError.InvalidParameter(message: "usage: clankerd-ffi-smoke exec <machine> <cmd...>")) }
         let engine = try engineOpen(options: defaultOptions())
         let stream = try engine.machineExec(args: MachineExecArgs(
             interactive: false, tty: false, user: nil, workdir: nil,
@@ -115,7 +115,7 @@ do {
         }
 
     case "exec-stdin":
-        guard args.count >= 3 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke exec-stdin <machine> <cmd...>")) }
+        guard args.count >= 3 else { fail(ClankerdError.InvalidParameter(message: "usage: clankerd-ffi-smoke exec-stdin <machine> <cmd...>")) }
         let engine = try engineOpen(options: defaultOptions())
         let stream = try engine.machineExec(args: MachineExecArgs(
             interactive: true, tty: false, user: nil, workdir: nil,
@@ -130,7 +130,7 @@ do {
         }
 
     case "logs":
-        guard args.count == 2 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke logs <machine>")) }
+        guard args.count == 2 else { fail(ClankerdError.InvalidParameter(message: "usage: clankerd-ffi-smoke logs <machine>")) }
         let engine = try engineOpen(options: defaultOptions())
         let stream = try engine.machineLogs(args: MachineLogsArgs(machine: args[1]))
         for try await chunk in stream.chunks() {
@@ -172,7 +172,7 @@ do {
             rest.removeSubrange(index...index + 1)
         }
         guard rest.isEmpty else {
-            fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke open [--state-dir <dir>]"))
+            fail(ClankerdError.InvalidParameter(message: "usage: clankerd-ffi-smoke open [--state-dir <dir>]"))
         }
         let engine = try engineOpen(options: options)
         printMachines(try engine.machineLs(args: MachineLsArgs(all: true)))

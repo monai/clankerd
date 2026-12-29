@@ -11,7 +11,7 @@ use std::{path::PathBuf, sync::Arc};
 impl EngineOptions {
     /// Default engine options honouring the same `CLANKERD_*` environment
     /// variables the CLI reads through clap. Used by non-CLI callers such
-    /// as the typed bridge, which take no command-line arguments.
+    /// as `clankerd-ffi`, which take no command-line arguments.
     pub fn from_env() -> Self {
         let path = |name: &str| std::env::var_os(name).map(PathBuf::from);
         Self {

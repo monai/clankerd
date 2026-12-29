@@ -1,4 +1,4 @@
-//! Internal fake hypervisor cases that neither the bridge test nor
+//! Internal fake hypervisor cases that neither the `clankerd-ffi` contract test nor
 //! `verify-package` drives.
 
 #![cfg(not(clankerd_stable))]
