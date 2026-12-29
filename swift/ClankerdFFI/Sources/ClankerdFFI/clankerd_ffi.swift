@@ -2044,20 +2044,20 @@ public struct ClankerdEngineOptions: Equatable, Hashable {
     public var cacheDir: String?
     public var runtimeDir: String?
     public var insecureRegistries: [String]?
-    public var internalLocalGuestd: String?
-    public var internalVmspawn: String?
-    public var internalGuestManagementEnvironmentSource: String?
+    public var internalHypervisorGuestd: String?
+    public var internalHypervisorVmspawn: String?
+    public var internalHypervisorGuestManagementEnvironment: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(stateDir: String?, cacheDir: String?, runtimeDir: String?, insecureRegistries: [String]?, internalLocalGuestd: String?, internalVmspawn: String?, internalGuestManagementEnvironmentSource: String?) {
+    public init(stateDir: String?, cacheDir: String?, runtimeDir: String?, insecureRegistries: [String]?, internalHypervisorGuestd: String?, internalHypervisorVmspawn: String?, internalHypervisorGuestManagementEnvironment: String?) {
         self.stateDir = stateDir
         self.cacheDir = cacheDir
         self.runtimeDir = runtimeDir
         self.insecureRegistries = insecureRegistries
-        self.internalLocalGuestd = internalLocalGuestd
-        self.internalVmspawn = internalVmspawn
-        self.internalGuestManagementEnvironmentSource = internalGuestManagementEnvironmentSource
+        self.internalHypervisorGuestd = internalHypervisorGuestd
+        self.internalHypervisorVmspawn = internalHypervisorVmspawn
+        self.internalHypervisorGuestManagementEnvironment = internalHypervisorGuestManagementEnvironment
     }
 
     
@@ -2080,9 +2080,9 @@ public struct FfiConverterTypeClankerdEngineOptions: FfiConverterRustBuffer {
                 cacheDir: FfiConverterOptionString.read(from: &buf), 
                 runtimeDir: FfiConverterOptionString.read(from: &buf), 
                 insecureRegistries: FfiConverterOptionSequenceString.read(from: &buf), 
-                internalLocalGuestd: FfiConverterOptionString.read(from: &buf), 
-                internalVmspawn: FfiConverterOptionString.read(from: &buf), 
-                internalGuestManagementEnvironmentSource: FfiConverterOptionString.read(from: &buf)
+                internalHypervisorGuestd: FfiConverterOptionString.read(from: &buf), 
+                internalHypervisorVmspawn: FfiConverterOptionString.read(from: &buf), 
+                internalHypervisorGuestManagementEnvironment: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -2091,9 +2091,9 @@ public struct FfiConverterTypeClankerdEngineOptions: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.cacheDir, into: &buf)
         FfiConverterOptionString.write(value.runtimeDir, into: &buf)
         FfiConverterOptionSequenceString.write(value.insecureRegistries, into: &buf)
-        FfiConverterOptionString.write(value.internalLocalGuestd, into: &buf)
-        FfiConverterOptionString.write(value.internalVmspawn, into: &buf)
-        FfiConverterOptionString.write(value.internalGuestManagementEnvironmentSource, into: &buf)
+        FfiConverterOptionString.write(value.internalHypervisorGuestd, into: &buf)
+        FfiConverterOptionString.write(value.internalHypervisorVmspawn, into: &buf)
+        FfiConverterOptionString.write(value.internalHypervisorGuestManagementEnvironment, into: &buf)
     }
 }
 

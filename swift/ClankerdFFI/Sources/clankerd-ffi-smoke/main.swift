@@ -35,8 +35,8 @@ func printChunk(_ chunk: OutputChunk) {
 func defaultOptions() -> ClankerdEngineOptions {
     ClankerdEngineOptions(
         stateDir: nil, cacheDir: nil, runtimeDir: nil,
-        insecureRegistries: nil, internalLocalGuestd: nil,
-        internalVmspawn: nil, internalGuestManagementEnvironmentSource: nil
+        insecureRegistries: nil, internalHypervisorGuestd: nil,
+        internalHypervisorVmspawn: nil, internalHypervisorGuestManagementEnvironment: nil
     )
 }
 
