@@ -217,11 +217,10 @@ pub(crate) fn users_of(
     except: Option<&str>,
 ) -> Result<Vec<String>> {
     let mut names = Vec::new();
-    for id in inner.store.ids()? {
-        if Some(id.as_str()) == except {
+    for (record, _) in inner.store.machines()? {
+        if Some(record.id.as_str()) == except {
             continue;
         }
-        let (record, _) = inner.store.load(&id)?;
         if crate::mount::stored_volume_names(&record.host_config.mounts).any(|name| name == volume)
         {
             names.push(record.name);

@@ -540,17 +540,20 @@ struct RunCleanup {
 }
 
 impl RunCleanup {
-    /// A failure is reported on stderr, as the CLI does.
     fn run(&self) {
-        self.once.call_once(|| {
-            if let Err(error) = finish_foreground(&self.machine) {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "Error: {}: cleanup: {error}",
-                    self.machine.id()
-                );
-            }
-        });
+        self.once.call_once(|| finish_run(&self.machine));
+    }
+}
+
+/// Stops and removes a foreground run's machine. A failure is reported on
+/// stderr, as the CLI does.
+fn finish_run(machine: &libclankerd::MachineHandle) {
+    if let Err(error) = finish_foreground(machine) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "Error: {}: cleanup: {error}",
+            machine.id()
+        );
     }
 }
 
@@ -1214,8 +1217,8 @@ impl ClankerdEngine {
             MachineCommand::Run(run) => {
                 let machine = create(&self.engine, run.create).map_err(ClankerdError::from)?;
                 let streams = machine.start_attached(None).map_err(|error| {
-                    // The start error is the one to report, as in the CLI.
-                    let _ = finish_foreground(&machine);
+                    // The start error is the one to return, as in the CLI.
+                    finish_run(&machine);
                     ClankerdError::from(error)
                 })?;
                 Ok(MachineRunResult::Foreground(Arc::new(

@@ -1,6 +1,8 @@
 //! On-disk persistence: `<state>/machines/<id>/{config.json,state.json}`.
 //!
 //! Writes are atomic (temp file + rename) so a crash never leaves a torn record.
+//! A machine appears and disappears with one directory rename, so readers see
+//! it complete or not at all.
 //! Callers serialise read-modify-write cycles themselves.
 
 use std::fs;
@@ -174,23 +176,65 @@ impl Store {
         LifecycleLock::acquire(&self.machine_dir(id), false)
     }
 
+    /// Machines being created or removed are hidden (`.creating-<id>`,
+    /// `.removing-<id>`) and not listed.
     pub fn ids(&self) -> Result<Vec<String>> {
         let mut ids = Vec::new();
         for entry in fs::read_dir(&self.machines)? {
             let entry = entry?;
-            if entry.path().join("config.json").is_file() {
-                ids.push(entry.file_name().to_string_lossy().into_owned());
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with('.') && entry.path().join("config.json").is_file() {
+                ids.push(name);
             }
         }
         ids.sort();
         Ok(ids)
     }
 
-    pub fn create(&self, record: &MachineRecord, state: &MachineState) -> Result<()> {
-        let dir = self.machine_dir(&record.id);
-        fs::create_dir_all(&dir)?;
-        write_json(&dir.join("config.json"), record)?;
-        self.save_state(&record.id, state)
+    /// Every machine with its record and state.
+    pub fn machines(&self) -> Result<Vec<(MachineRecord, MachineState)>> {
+        self.read_each(|id| self.load(id))
+    }
+
+    /// Every machine's id and state.
+    pub fn states(&self) -> Result<Vec<(String, MachineState)>> {
+        self.read_each(|id| Ok((id.to_owned(), self.load_state(id)?)))
+    }
+
+    /// Skips machines removed between reading the directory and reading
+    /// the machine.
+    fn read_each<T>(&self, read: impl Fn(&str) -> Result<T>) -> Result<Vec<T>> {
+        let mut out = Vec::new();
+        for id in self.ids()? {
+            match read(&id) {
+                Ok(item) => out.push(item),
+                Err(error) if error.kind() == crate::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Builds the machine in a hidden directory (`populate` adds files such as
+    /// the root disk), then renames it into place.
+    pub fn create(
+        &self,
+        record: &MachineRecord,
+        state: &MachineState,
+        populate: impl FnOnce(&Path) -> Result<()>,
+    ) -> Result<()> {
+        let staging = self.machines.join(format!(".creating-{}", record.id));
+        let build = || -> Result<()> {
+            fs::create_dir(&staging)?;
+            write_json(&staging.join("config.json"), record)?;
+            write_json(&staging.join("state.json"), state)?;
+            populate(&staging)?;
+            fs::rename(&staging, self.machine_dir(&record.id))?;
+            Ok(())
+        };
+        build().inspect_err(|_| {
+            let _ = fs::remove_dir_all(&staging);
+        })
     }
 
     /// Replaces the machine's record (config.json) atomically.
@@ -214,8 +258,17 @@ impl Store {
         write_json(&self.machine_dir(id).join("state.json"), state)
     }
 
+    /// Renames the machine out of sight, then deletes its files.
     pub fn remove(&self, id: &str) -> Result<()> {
-        fs::remove_dir_all(self.machine_dir(id))?;
+        let trash = self.machines.join(format!(".removing-{id}"));
+        fs::rename(self.machine_dir(id), &trash).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                Error::not_found(format!("no such machine: {id}"))
+            } else {
+                error.into()
+            }
+        })?;
+        fs::remove_dir_all(&trash)?;
         Ok(())
     }
 }
@@ -277,7 +330,9 @@ mod tests {
             requested: MachineConfig::default(),
             image_config: None,
         };
-        store.create(&record, &MachineState::created()).unwrap();
+        store
+            .create(&record, &MachineState::created(), |_| Ok(()))
+            .unwrap();
 
         let stop = Arc::new(AtomicBool::new(false));
         let writers: Vec<_> = (0..2)

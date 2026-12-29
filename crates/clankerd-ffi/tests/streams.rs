@@ -1,5 +1,5 @@
 //! Streams and engine exports: `async next()` on events, logs and exec,
-//! the exec stdin writer, `engine_open` / `refresh` and `helper_status`.
+//! the exec stdin writer, `engine_open` and `refresh`.
 //!
 //! Seam: the public `clankerd-ffi` engine against the internal fake,
 //! the same seam as `bridge.rs`. The async `next()` methods are driven
@@ -153,19 +153,6 @@ fn engine_open_refresh_events_and_helper_status() {
             .expect("rm")
             .iter()
             .all(|op| op.success)
-    );
-
-    let status = engine
-        .helper_status(HelperStatusArgs::default())
-        .expect("helper_status");
-    assert_eq!(status.version, env!("CARGO_PKG_VERSION"));
-    if !status.installed {
-        assert_eq!(status.installed_version, None);
-        assert!(!status.matches);
-    }
-    assert_eq!(
-        status.matches,
-        status.installed_version.as_deref() == Some(status.version.as_str())
     );
 }
 

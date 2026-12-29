@@ -539,7 +539,7 @@ fn render_method(spec: &CommandSpec) -> String {
         }
         ("machine", "run") => {
             out.push_str(
-                "    // Foreground runs cannot go through execute(): it returns\n    // \"requires a streaming caller\" for a non-detached Run, as it\n    // does for Exec. The CLI and MCP use the same direct\n    // create + start_attached path, so this is the shared one.\n    let Command::Machine(machine) = command else { unreachable!() };\n    match *machine {\n        MachineCommand::Run(run) if run.detach => match execute(|| Ok(self.engine.clone()), Command::Machine(Box::new(MachineCommand::Run(run)))).map_err(ClankerdError::from)? {\n            clankerd_commands::CommandResult::Operations(operations) => Ok(MachineRunResult::Detached(operations)),\n            _ => unreachable!(),\n        },\n        MachineCommand::Run(run) => {\n            let machine = create(&self.engine, run.create).map_err(ClankerdError::from)?;\n            let streams = machine.start_attached(None).map_err(|error| {\n                // The start error is the one to report, as in the CLI.\n                let _ = finish_foreground(&machine);\n                ClankerdError::from(error)\n            })?;\n            Ok(MachineRunResult::Foreground(Arc::new(MachineRunStream::new(machine, streams))))\n        }\n        _ => unreachable!(),\n    }\n}\n",
+                "    // Foreground runs cannot go through execute(): it returns\n    // \"requires a streaming caller\" for a non-detached Run, as it\n    // does for Exec. The CLI and MCP use the same direct\n    // create + start_attached path, so this is the shared one.\n    let Command::Machine(machine) = command else { unreachable!() };\n    match *machine {\n        MachineCommand::Run(run) if run.detach => match execute(|| Ok(self.engine.clone()), Command::Machine(Box::new(MachineCommand::Run(run)))).map_err(ClankerdError::from)? {\n            clankerd_commands::CommandResult::Operations(operations) => Ok(MachineRunResult::Detached(operations)),\n            _ => unreachable!(),\n        },\n        MachineCommand::Run(run) => {\n            let machine = create(&self.engine, run.create).map_err(ClankerdError::from)?;\n            let streams = machine.start_attached(None).map_err(|error| {\n                // The start error is the one to return, as in the CLI.\n                finish_run(&machine);\n                ClankerdError::from(error)\n            })?;\n            Ok(MachineRunResult::Foreground(Arc::new(MachineRunStream::new(machine, streams))))\n        }\n        _ => unreachable!(),\n    }\n}\n",
             );
         }
         _ => {
@@ -1132,17 +1132,16 @@ struct RunCleanup {
 }
 
 impl RunCleanup {
-    /// A failure is reported on stderr, as the CLI does.
     fn run(&self) {
-        self.once.call_once(|| {
-            if let Err(error) = finish_foreground(&self.machine) {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "Error: {}: cleanup: {error}",
-                    self.machine.id()
-                );
-            }
-        });
+        self.once.call_once(|| finish_run(&self.machine));
+    }
+}
+
+/// Stops and removes a foreground run's machine. A failure is reported on
+/// stderr, as the CLI does.
+fn finish_run(machine: &libclankerd::MachineHandle) {
+    if let Err(error) = finish_foreground(machine) {
+        let _ = writeln!(std::io::stderr(), "Error: {}: cleanup: {error}", machine.id());
     }
 }
 

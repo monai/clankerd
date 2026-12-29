@@ -345,8 +345,7 @@ impl Engine {
     pub fn remove_virtual_network(&self, reference: &str) -> Result<String> {
         let networks = VirtualNetworkStore::lock(&self.inner.store)?;
         let network = networks.resolve(reference)?;
-        for id in self.inner.store.ids()? {
-            let (record, _) = self.inner.store.load(&id)?;
+        for (record, _) in self.inner.store.machines()? {
             if record.host_config.network_id.as_deref() == Some(network.id.as_str()) {
                 return Err(Error::conflict(format!(
                     "virtual network is in use by {}",

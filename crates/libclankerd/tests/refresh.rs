@@ -85,3 +85,28 @@ fn refresh_keeps_workload_exited_machine_running_and_reconciles_a_dead_vmm() {
         MachineStatus::Dead
     );
 }
+
+/// The bridge's events stream lists and refreshes in a loop; one error ends it.
+#[test]
+fn list_and_refresh_never_see_a_half_created_or_half_removed_machine() {
+    let env = Env::new();
+    let writer = env.engine();
+    let reader = env.engine();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let churn = {
+        let done = done.clone();
+        std::thread::spawn(move || {
+            for i in 0..200 {
+                create(&writer, &format!("churn-{i}"), "exit 0")
+                    .remove(false)
+                    .unwrap();
+            }
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+        })
+    };
+    while !done.load(std::sync::atomic::Ordering::Relaxed) {
+        reader.refresh().unwrap();
+        reader.list(true).unwrap();
+    }
+    churn.join().unwrap();
+}

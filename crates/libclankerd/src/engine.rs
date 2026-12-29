@@ -297,9 +297,9 @@ impl Inner {
         }
         let records = self
             .store
-            .ids()?
+            .machines()?
             .into_iter()
-            .map(|id| self.store.load(&id).map(|(record, _)| record));
+            .map(|(record, _)| Ok(record));
         crate::generated_id::resolve(records, key, "machine", |r| (&r.id, &r.name))
     }
 }
@@ -386,8 +386,7 @@ impl Engine {
         let new_volumes;
         {
             let _g = self.inner.lock();
-            for existing in self.inner.store.ids()? {
-                let (record, _) = self.inner.store.load(&existing)?;
+            for (record, _) in self.inner.store.machines()? {
                 if record.name == name {
                     return Err(Error::conflict(format!(
                         "machine name \"{name}\" is already in use by {}",
@@ -408,7 +407,14 @@ impl Engine {
                 image_id: base.as_ref().map(|(id, _)| id.clone()).unwrap_or_default(),
                 image_config,
             };
-            if let Err(e) = self.inner.store.create(&record, &MachineState::created()) {
+            let created = self
+                .inner
+                .store
+                .create(&record, &MachineState::created(), |dir| match &base {
+                    Some((_, base)) => clone_file(base, &dir.join(ROOT_DISK)),
+                    None => Ok(()),
+                });
+            if let Err(e) = created {
                 for v in &new_volumes {
                     let _ = volumes.remove(v);
                 }
@@ -416,16 +422,6 @@ impl Engine {
             }
         }
         drop(networks);
-        if let Some((_, base)) = base {
-            let disk = self.inner.store.machine_dir(&id).join(ROOT_DISK);
-            if let Err(e) = clone_file(&base, &disk) {
-                let _ = self.inner.store.remove(&id);
-                for v in &new_volumes {
-                    let _ = self.volume_store().remove(v);
-                }
-                return Err(e);
-            }
-        }
         self.inner.emit(&id, EventAction::Created, None);
         Ok(MachineHandle::new(self.inner.clone(), id))
     }
@@ -435,8 +431,7 @@ impl Engine {
     /// before listing or inspecting so a long-lived engine sees changes
     /// made by other processes.
     pub fn refresh(&self) -> Result<()> {
-        for id in self.inner.store.ids()? {
-            let state = self.inner.store.load_state(&id)?;
+        for (id, state) in self.inner.store.states()? {
             crate::machine::reconcile_dead(&self.inner, &id, &state);
         }
         Ok(())
@@ -519,8 +514,9 @@ impl Engine {
     /// Lists machines, newest first; only running ones unless `all`.
     pub fn list(&self, all: bool) -> Result<Vec<MachineSummary>> {
         let mut out = Vec::new();
-        for id in self.inner.store.ids()? {
-            let summary = MachineHandle::new(self.inner.clone(), id).summary()?;
+        for (record, state) in self.inner.store.machines()? {
+            let summary =
+                MachineHandle::new(self.inner.clone(), record.id.clone()).summarize(record, state);
             if all || summary.state.status == crate::MachineStatus::Running {
                 out.push(summary);
             }

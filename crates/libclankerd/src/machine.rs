@@ -125,6 +125,10 @@ impl MachineHandle {
 
     pub(crate) fn summary(&self) -> Result<MachineSummary> {
         let (record, state) = self.inner.store.load(&self.id)?;
+        Ok(self.summarize(record, state))
+    }
+
+    pub(crate) fn summarize(&self, record: MachineRecord, state: MachineState) -> MachineSummary {
         let attached = record.host_config.network_id.is_some();
         let mut network_status: Option<clankerd_proto::guest::NetworkStatus> = if state.status
             == MachineStatus::Running
@@ -152,7 +156,7 @@ impl MachineHandle {
             }
             network_status.diagnostic = "native Ethernet attachment is unavailable; restart the VM to restore networking; vsock management remains independent".into();
         }
-        Ok(MachineSummary {
+        MachineSummary {
             id: record.id,
             name: record.name,
             created: record.created,
@@ -162,7 +166,7 @@ impl MachineHandle {
             image_config: record.image_config,
             state,
             network_status,
-        })
+        }
     }
 
     fn recorded_workload(&self) -> Option<clankerd_proto::guest::WorkloadState> {
