@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// The executable of the program `name`, from the build that ran before the tests.
-pub fn build_binary(name: &str) -> PathBuf {
+pub fn prebuilt_binary(name: &str) -> PathBuf {
     let paths = std::env::var("CLANKERD_INTERNAL_TEST_BINARIES")
         .expect("run tests through CMake: CLANKERD_INTERNAL_TEST_BINARIES is unset");
     let paths: HashMap<String, PathBuf> = serde_json::from_str(&paths)

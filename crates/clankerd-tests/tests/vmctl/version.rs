@@ -2,7 +2,7 @@ use std::process::Command;
 
 #[test]
 fn version_flag_prints_name_and_semver() {
-    let out = Command::new(test_support::build_binary("vmctl"))
+    let out = Command::new(test_support::prebuilt_binary("vmctl"))
         .arg("--version")
         .output()
         .expect("run vmctl");

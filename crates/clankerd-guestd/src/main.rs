@@ -10,8 +10,6 @@
 //! tunnel endpoint is a unix socket (`--host-socket`) or a vsock port on the
 //! host (`--host-vsock-port`).
 //!
-//! Linux only: elsewhere this is an empty program.
-//!
 //! Population boot (`--populate`, no workload): serves only the root-disk
 //! methods (format, unpack tar, populate disk) with the packaged e2fsprogs from
 //! `--guest-management-environment-root` (required for local formatting); `--lenient-ownership` is a

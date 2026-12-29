@@ -31,7 +31,7 @@ fn every_shortcut_shares_help_and_invocation_errors_with_its_canonical_command()
         ("rmi", "image", "rm"),
     ] {
         let invoke = |args: &[&str]| {
-            std::process::Command::new(test_support::build_binary("vmctl"))
+            std::process::Command::new(test_support::prebuilt_binary("vmctl"))
                 .args(args)
                 .output()
                 .unwrap()

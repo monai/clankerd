@@ -29,7 +29,7 @@ fn state_directory_uses_per_user_defaults_then_environment_then_flag() {
     let flag_state = dir.path().join("flag-state");
 
     let start = |env_state: Option<&std::path::Path>, flag_state: Option<&std::path::Path>| {
-        let mut command = Command::new(test_support::build_binary("clankerd-mcp"));
+        let mut command = Command::new(test_support::prebuilt_binary("clankerd-mcp"));
         command
             .env("HOME", &home)
             .env("XDG_DATA_HOME", &data)
@@ -92,17 +92,17 @@ fn state_directory_uses_per_user_defaults_then_environment_then_flag() {
 
 #[cfg(target_os = "linux")]
 fn internal_local_guestd(command: &mut Command) {
-    let guestd = test_support::build_binary("clankerd-guestd");
+    let guestd = test_support::prebuilt_binary("clankerd-guestd");
     command.env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd).env(
         "CLANKERD_INTERNAL_VMSPAWN",
-        test_support::build_binary("clankerd-vmspawn"),
+        test_support::prebuilt_binary("clankerd-vmspawn"),
     );
 }
 
 #[test]
 fn tools_hide_cli_only_inputs_and_return_structured_results() {
     let dir = tempfile::tempdir().unwrap();
-    let mut command = Command::new(test_support::build_binary("clankerd-mcp"));
+    let mut command = Command::new(test_support::prebuilt_binary("clankerd-mcp"));
     command.arg("--state-dir").arg(dir.path());
     #[cfg(target_os = "linux")]
     internal_local_guestd(&mut command);

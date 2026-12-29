@@ -46,7 +46,7 @@ fn with_the_libkrun_backend_run_pulls_the_image_and_needs_the_guest_boot_directo
     let boot = cli.root().join("linux-arm64");
     std::fs::create_dir(&boot).unwrap();
     std::fs::copy(&cli.guestd, boot.join("clankerd-guestd")).unwrap();
-    let out = Command::new(test_support::build_binary("vmctl"))
+    let out = Command::new(test_support::prebuilt_binary("vmctl"))
         .args(["run", &format!("{}/test/app:v1", reg.addr), "true"])
         .env("CLANKERD_STATE_DIR", cli.root().join("state"))
         .env("CLANKERD_RUNTIME_DIR", cli.root().join("run"))

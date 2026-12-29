@@ -23,7 +23,6 @@ def run(command):
 
 
 def units(messages, debug):
-    """The unit hashes behind every file the messages name."""
     paths = []
     for message in messages:
         paths += message.get("filenames", [])
@@ -41,13 +40,14 @@ def units(messages, debug):
     return found
 
 
-def build(command):
-    """`run`, followed by the cleanup."""
-    messages = run(command)
-    debug = Path(os.environ["CARGO_TARGET_DIR"]).resolve() / "debug"
+def debug_folder():
+    return Path(os.environ["CARGO_TARGET_DIR"]).resolve() / "debug"
+
+
+def delete_stale(debug):
     records = debug / ".ckbuild-units"
-    records.mkdir(exist_ok=True)
-    (records / command[1]).write_text("\n".join(sorted(units(messages, debug))))
+    if not records.is_dir():
+        return
     kept = {unit for record in records.iterdir() for unit in record.read_text().split()}
     for folder in ("deps", "examples", ".fingerprint", "build"):
         for entry in os.scandir(debug / folder) if (debug / folder).is_dir() else ():
@@ -57,20 +57,47 @@ def build(command):
                     shutil.rmtree(entry.path)
                 else:
                     os.unlink(entry.path)
+
+
+def build(command):
+    """`run`, followed by the cleanup."""
+    messages = run(command)
+    debug = debug_folder()
+    records = debug / ".ckbuild-units"
+    records.mkdir(exist_ok=True)
+    (records / command[1]).write_text("\n".join(sorted(units(messages, debug))))
+    delete_stale(debug)
     return messages
 
 
+def copies(debug):
+    crates = {path.name for path in (Path(__file__).resolve().parents[2] / "crates").iterdir()}
+    found = {}
+    for fingerprint in (debug / ".fingerprint").glob("*"):
+        match = UNIT.search(fingerprint.name)
+        if not match or fingerprint.name[:match.start()] not in crates:
+            continue
+        for unit in fingerprint.iterdir():
+            kind, _, target = unit.name.partition("-")
+            stem = f"{target.replace('-', '_')}-{match[1]}"
+            output = {"lib": f"lib{stem}.rlib", "bin": stem}.get(kind)
+            # A check or clippy unit has the same fingerprint name but no such output.
+            if output and not unit.suffix and (debug / "deps" / output).exists():
+                found.setdefault((kind, target), []).append(output)
+    return found
+
+
 def check_one_copy():
-    """Fail when a crate of this workspace has more than one compiled copy."""
-    deps = Path(os.environ["CARGO_TARGET_DIR"]) / "debug" / "deps"
-    crates = Path(__file__).resolve().parents[2] / "crates"
+    debug = debug_folder()
     failed = False
-    for crate in sorted(path.name.replace("-", "_") for path in crates.iterdir()):
-        copies = sorted(deps.glob(f"lib{crate}-*.rlib"))
-        if len(copies) > 1:
+    for (kind, target), outputs in sorted(copies(debug).items()):
+        if len(outputs) > 1:
             failed = True
-            print(f"{crate} has {len(copies)} compiled copies in {deps}: build every crate "
-                  "together, with --workspace and the same flags", file=sys.stderr)
+            print(f"{kind} {target} has {len(outputs)} compiled copies in {debug / 'deps'}: build "
+                  "every crate together, with --workspace and the same flags", file=sys.stderr)
+    if failed:
+        # Or a copy another command left would fail every later lint too.
+        delete_stale(debug)
     sys.exit(failed)
 
 

@@ -26,7 +26,7 @@ fn reports_exit_over_events() {
     let sock = dir.path().join("g.sock");
     let listener = UnixListener::bind(&sock).unwrap();
     let fd = listener.as_raw_fd();
-    let mut cmd = Command::new(test_support::build_binary("clankerd-guestd"));
+    let mut cmd = Command::new(test_support::prebuilt_binary("clankerd-guestd"));
     cmd.arg("--config")
         .arg(config(dir.path(), "exit 7"))
         .env("LISTEN_FDS", "1")

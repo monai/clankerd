@@ -11,7 +11,6 @@ set(run_tests "${Python3_EXECUTABLE}" -u "${CLANKERD_SOURCE_DIR}/cmake/scripts/r
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     if(CKBUILD_BUNDLED_LIBRARIES)
         # Test executables live in deps/, out of reach of @executable_path/lib.
-        # Every debug build takes the same flags, so each crate compiles once.
         list(TRANSFORM check_env APPEND "${separator}-Clink-arg=-Wl,-rpath,${CKBUILD_BUNDLED_LIB_DIR}" REGEX "^CARGO_ENCODED_RUSTFLAGS=")
     endif()
     if(CKBUILD_BUNDLED_LIBRARIES)
@@ -55,6 +54,7 @@ add_custom_target(lint-c-format
     COMMAND "${CLANKERD_CLANG_FORMAT_EXECUTABLE}" --style=file --dry-run --Werror ${c_sources}
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 add_custom_target(check-generated
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} --check-one-copy
     COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
     COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/generated/swift"
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --workspace --all-targets

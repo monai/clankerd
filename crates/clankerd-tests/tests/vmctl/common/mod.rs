@@ -6,21 +6,20 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
-pub use test_support::build_binary as built;
-
 pub fn guestd() -> PathBuf {
-    built("clankerd-guestd")
+    test_support::prebuilt_binary("clankerd-guestd")
 }
 
 /// Built once: a test runs many commands.
 pub fn vmspawn() -> PathBuf {
     static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| built("clankerd-vmspawn")).clone()
+    PATH.get_or_init(|| test_support::prebuilt_binary("clankerd-vmspawn"))
+        .clone()
 }
 
 /// `vmctl args...` over the state in `dir`, with guestd as a local process.
 pub fn command(dir: &Path, guestd: &Path, args: &[&str]) -> Command {
-    let mut c = Command::new(test_support::build_binary("vmctl"));
+    let mut c = Command::new(test_support::prebuilt_binary("vmctl"));
     c.args(args)
         .env("CLANKERD_STATE_DIR", dir.join("state"))
         .env("CLANKERD_RUNTIME_DIR", dir.join("run"))

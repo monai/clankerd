@@ -9,7 +9,7 @@ use std::process::{Command, Output};
 use common::text;
 
 fn vmctl(dir: &std::path::Path, registry: &str, args: &[&str]) -> Output {
-    Command::new(test_support::build_binary("vmctl"))
+    Command::new(test_support::prebuilt_binary("vmctl"))
         .args(args)
         .env("CLANKERD_STATE_DIR", dir.join("state"))
         .env("CLANKERD_RUNTIME_DIR", dir.join("run"))

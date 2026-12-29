@@ -28,7 +28,7 @@ fn drives_every_command_through_generated_methods() {
     let scratch = tempfile::tempdir().expect("scratch dir");
     let runtime = scratch.path().join("runtime");
     let cache = scratch.path().join("cache");
-    let fake_vmspawn = test_support::build_binary("clankerd-internal-fake-vmspawn");
+    let fake_vmspawn = test_support::prebuilt_binary("clankerd-internal-fake-vmspawn");
     // SAFETY: the test holds TEST_LOCK; environment is read when the engine opens.
     unsafe {
         std::env::set_var("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1");

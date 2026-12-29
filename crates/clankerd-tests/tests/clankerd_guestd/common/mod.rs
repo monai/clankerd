@@ -62,7 +62,7 @@ impl Guestd {
         let socket = dir.path().join("g.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let fd = listener.as_raw_fd();
-        let mut cmd = Command::new(test_support::build_binary("clankerd-guestd"));
+        let mut cmd = Command::new(test_support::prebuilt_binary("clankerd-guestd"));
         cmd.args(["--populate", "--guest-management-environment-root"])
             .arg(boot_dir)
             .env("LISTEN_FDS", "1")

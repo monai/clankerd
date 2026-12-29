@@ -23,7 +23,9 @@ fn internal_fake_engine(dir: &tempfile::TempDir) -> Engine {
         },
         runtime_dir: Some(dir.path().join("run")),
         cache_dir: None,
-        internal_vmspawn: Some(test_support::build_binary("clankerd-internal-fake-vmspawn")),
+        internal_vmspawn: Some(test_support::prebuilt_binary(
+            "clankerd-internal-fake-vmspawn",
+        )),
         ..Default::default()
     };
     let mut cfg = options.config(false).unwrap();

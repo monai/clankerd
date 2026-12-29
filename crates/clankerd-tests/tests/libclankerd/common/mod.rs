@@ -15,16 +15,16 @@ use std::time::Duration;
 use libclankerd::vmm::VmspawnVmm;
 use libclankerd::{Engine, EngineConfig, HostConfig, MachineConfig, MachineHandle, Vmm};
 
-pub use test_support::build_binary as built;
-
 pub fn guestd_path() -> PathBuf {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
-    PATH.get_or_init(|| built("clankerd-guestd")).clone()
+    PATH.get_or_init(|| test_support::prebuilt_binary("clankerd-guestd"))
+        .clone()
 }
 
 pub fn vmspawn_path() -> PathBuf {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
-    PATH.get_or_init(|| built("clankerd-vmspawn")).clone()
+    PATH.get_or_init(|| test_support::prebuilt_binary("clankerd-vmspawn"))
+        .clone()
 }
 
 pub fn internal_guestd_vmm() -> Arc<VmspawnVmm> {

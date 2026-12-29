@@ -77,12 +77,12 @@ struct Running {
 
 impl Running {
     fn new() -> Self {
-        let guestd = test_support::build_binary("clankerd-guestd");
+        let guestd = test_support::prebuilt_binary("clankerd-guestd");
         let dir = tempfile::Builder::new().prefix("mcp").tempdir().unwrap();
         let state = dir.path().join("state");
         let mut config = EngineConfig::scoped(&state);
         config.cache_dir = None;
-        let vmspawn = test_support::build_binary("clankerd-vmspawn");
+        let vmspawn = test_support::prebuilt_binary("clankerd-vmspawn");
         config.vmm = Arc::new(VmspawnVmm::internal_guestd(&vmspawn, &guestd));
         let engine = Engine::new(config).unwrap();
         let machine = engine
@@ -123,7 +123,7 @@ impl Fixture {
     fn new() -> Self {
         static SHARED: Mutex<Weak<Running>> = Mutex::new(Weak::new());
         let running = crate::shared(&SHARED, Running::new);
-        let mut child = Command::new(test_support::build_binary("clankerd-mcp"))
+        let mut child = Command::new(test_support::prebuilt_binary("clankerd-mcp"))
             .arg("--state-dir")
             .arg(&running.state)
             .env("CLANKERD_INTERNAL_LOCAL_GUESTD", &running.guestd)
