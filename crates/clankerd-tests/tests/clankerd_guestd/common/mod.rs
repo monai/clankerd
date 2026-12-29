@@ -18,16 +18,11 @@ pub fn is_root() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
-/// Prints a skip notice that shows up in `cargo test -- --nocapture` and in CI logs.
-pub fn skip(test: &str, why: &str) {
-    eprintln!("SKIPPED {test}: {why}");
-}
-
 /// Returns early from the test, with a clear message, unless running as root.
 macro_rules! require_root {
     () => {
         if !common::is_root() {
-            common::skip(module_path!(), "needs root (run end-to-end as root)");
+            test_support::skip(module_path!(), "needs root (run end-to-end as root)");
             return;
         }
     };

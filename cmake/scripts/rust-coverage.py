@@ -43,7 +43,7 @@ def prebuild(env, toolchain=None):
 
 def linux_required(system):
     if system != "Linux":
-        raise RuntimeError("Linux guest integration tests require a Linux execution context; "
+        raise RuntimeError("Linux end-to-end tests require a Linux execution context; "
                            "run cmake --build --preset default --target end-to-end on Linux.")
 
 
@@ -105,7 +105,6 @@ def coverage(env):
     out.mkdir(parents=True, exist_ok=True)
     test = ("test", "--workspace", "--locked", "-j", env["CARGO_BUILD_JOBS"])
     cargo(*test, "--lib", "--bins", env=env, toolchain=toolchain)
-    # One process per end-to-end folder: a folder's tests may set the process environment.
     for folder in sorted(path.name for path in (ROOT / "crates/clankerd-tests/tests").iterdir()
                          if path.is_dir()):
         cargo(*test, "--test", "main", "--", f"{folder}::", env=env, toolchain=toolchain)

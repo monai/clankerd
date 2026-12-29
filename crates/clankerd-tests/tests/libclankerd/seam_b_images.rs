@@ -96,8 +96,9 @@ fn cache_dir(env: &Env, purpose: &str) -> PathBuf {
 
 fn check_real_image(reference: &str) {
     if std::env::var_os("CLANKERD_INTERNAL_TEST_NETWORK").is_none() {
-        eprintln!(
-            "SKIPPED seam_b_images {reference}: set CLANKERD_INTERNAL_TEST_NETWORK=1 (needs registry access)"
+        test_support::skip(
+            &format!("seam_b_images {reference}"),
+            "set CLANKERD_INTERNAL_TEST_NETWORK=1 (needs registry access)",
         );
         return;
     }
@@ -166,8 +167,9 @@ fn clankers_slim_unpacks_exactly() {
 #[test]
 fn clankers_slim_populates_a_clean_ext4_disk() {
     if std::env::var_os("CLANKERD_INTERNAL_TEST_NETWORK").is_none() || !is_root() {
-        eprintln!(
-            "SKIPPED clankers_slim_populates_a_clean_ext4_disk: needs root and CLANKERD_INTERNAL_TEST_NETWORK=1"
+        test_support::skip(
+            "clankers_slim_populates_a_clean_ext4_disk",
+            "needs root and CLANKERD_INTERNAL_TEST_NETWORK=1",
         );
         return;
     }

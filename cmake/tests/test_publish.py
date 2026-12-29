@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'publish.sh'
 
 class BundlePublication(unittest.TestCase):
     def setUp(self):
-        work = Path(self.enterContext(TemporaryDirectory()))
+        work = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.stage = work / 'stage'
         self.stage.mkdir()
         self.payload = self.stage / 'payload'

@@ -410,7 +410,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for name in ["mke2fs", "resize2fs"] {
             let Some(src) = host_tool(name) else {
-                eprintln!("\nSKIPPED {test}: {name} (e2fsprogs) is not installed");
+                test_support::skip(test, &format!("{name} (e2fsprogs) is not installed"));
                 return None;
             };
             let relative = if name == "mke2fs" {
@@ -642,8 +642,9 @@ mod tests {
         let name = "ext4_nested_mounts_seed_from_uncovered_root_and_keep_final_order";
         let Some(tools) = tools(name) else { return };
         if !is_root() || !Path::new("/dev/loop-control").exists() {
-            eprintln!(
-                "\nSKIPPED {name}: needs root, loop devices and mount permissions (run check-full as root)"
+            test_support::skip(
+                name,
+                "needs root, loop devices and mount permissions (run check-full as root)",
             );
             return;
         }

@@ -1,5 +1,3 @@
-//! Every end-to-end test, one folder per crate.
-
 /// The value in `slot`, made by `create` when no test holds it: tests that run
 /// together share one machine, and the last one to finish drops it.
 #[cfg(target_os = "linux")]

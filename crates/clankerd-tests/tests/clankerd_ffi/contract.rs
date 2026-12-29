@@ -38,7 +38,6 @@ fn drives_every_command_through_generated_methods() {
     }
     // SAFETY: see above.
     unsafe { std::env::set_var("CLANKERD_STATE_DIR", scratch.path().join("state")) };
-    // Sets the environment the engine reads for the local registry.
     super::local_image();
     let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     // Method name -> the arguments it was given a non-default value for.

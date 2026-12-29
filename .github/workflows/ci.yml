@@ -47,6 +47,7 @@ jobs:
 
       # Last: as root, it leaves root-owned files in the build folder.
       - name: Seam B (root, real images)
+        shell: bash
         run: |
           sudo -E env "PATH=$PATH" "HOME=$HOME" CLANKERD_INTERNAL_TEST_NETWORK=1 \
             CLANKERD_INTERNAL_TEST_FILTER="volume::tests clankerd_guestd::seam_b:: libclankerd::images:: libclankerd::seam_b_images::" \

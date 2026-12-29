@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Fail when a test is in the wrong place, naming what to fix."""
 from pathlib import Path
 import re
 import sys
@@ -7,13 +6,12 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 END_TO_END = ROOT / "crates/clankerd-tests/tests"
 STARTS = re.compile(r"\b(Command::new|TcpListener|TcpStream|UdpSocket|libc::fork|posix_spawn)\b")
-# These tests call private functions of a binary crate, so they cannot move.
-ALLOWED = {"crates/clankerd-guestd/src/power.rs"}
+ALLOWED = {("crates/clankerd-guestd/src/power.rs",
+            "adopted_orphans_are_reaped_while_owned_children_keep_their_status")}
 CFG_TEST = re.compile(r"^(\s*)#\[cfg\((test\b|all\(test\b)")
 
 
 def test_code(path):
-    """Yield (file, line number, line) for the test code `path` declares."""
     lines = path.read_text().splitlines()
     index = 0
     while index < len(lines):
@@ -33,7 +31,6 @@ def test_code(path):
             for number, line in enumerate(file.read_text().splitlines(), 1):
                 yield file, number, line
             continue
-        # rustfmt, which lint enforces, closes a block at the attribute's indent.
         one_line = declaration.endswith((";", "}"))
         while index < len(lines):
             line = lines[index]
@@ -55,9 +52,13 @@ def failures():
     for source in sorted(ROOT.glob("crates/*/src/**/*.rs")):
         if source.is_relative_to(ROOT / "crates/test-support"):
             continue
+        function = None
         for file, number, line in test_code(source):
             name = str(file.relative_to(ROOT))
-            if name not in ALLOWED and STARTS.search(line.split("//")[0]):
+            declared = re.match(r"\s*(?:async )?fn (\w+)", line)
+            if declared:
+                function = declared[1]
+            if (name, function) not in ALLOWED and STARTS.search(line.split("//")[0]):
                 yield (f"{name}:{number}: a code test starts a process or opens a network "
                        "connection; move it to crates/clankerd-tests/tests/")
 

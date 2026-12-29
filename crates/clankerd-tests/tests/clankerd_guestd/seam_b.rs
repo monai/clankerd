@@ -122,7 +122,7 @@ fn user_xattrs_including_binary_values_are_applied() {
                 [0, 1, 2, 255]
             );
         }
-        None => common::skip("user_xattrs", "filesystem under TMPDIR has no user xattrs"),
+        None => test_support::skip("user_xattrs", "filesystem under TMPDIR has no user xattrs"),
     }
 }
 

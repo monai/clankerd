@@ -218,9 +218,9 @@ fn image_config(reference: &str) -> libclankerd::MachineConfig {
 #[test]
 fn root_disk_of_a_machine_is_a_clean_ext4_holding_the_image() {
     if !is_root() {
-        eprintln!(
-            "SKIPPED root_disk_of_a_machine_is_a_clean_ext4_holding_the_image: needs root \
-             (run end-to-end as root)"
+        test_support::skip(
+            "root_disk_of_a_machine_is_a_clean_ext4_holding_the_image",
+            "needs root (run end-to-end as root)",
         );
         return;
     }

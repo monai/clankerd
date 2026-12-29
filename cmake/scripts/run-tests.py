@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Build every crate together, then run the code tests or the end-to-end tests.
-
-CLANKERD_INTERNAL_TEST_FILTER, space separated test names, narrows a run.
+"""CLANKERD_INTERNAL_TEST_FILTER, space separated test names, narrows a run.
 """
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -14,6 +13,13 @@ import run_cargo
 
 ROOT = Path(__file__).resolve().parents[2]
 END_TO_END = "clankerd-tests"
+RESULT = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed")
+# Folders with no test to run here: compiled out, or only ignored tests.
+NO_TESTS = {"clankerd_network_ipc"}
+if sys.platform == "darwin":
+    NO_TESTS |= {"clankerd_ffi", "clankerd_guestd", "clankerd_mcp", "libclankerd"}
+elif os.environ.get("CKBUILD_CHANNEL") == "stable":
+    NO_TESTS.add("clankerd_ffi")
 
 
 def output(*command):
@@ -21,7 +27,6 @@ def output(*command):
 
 
 def build(cargo):
-    """Return the code test executables, the end-to-end one and the programs."""
     tests, end_to_end, programs = [], None, {}
     for message in run_cargo.build([cargo, "build", "--locked", "--workspace", "--all-targets"]):
         if message["reason"] != "compiler-artifact" or not message["executable"]:
@@ -40,11 +45,18 @@ def build(cargo):
 def run(crate, executable, arguments, programs):
     env = dict(os.environ, CARGO_MANIFEST_DIR=str(crate),
                CLANKERD_INTERNAL_TEST_BINARIES=json.dumps(programs))
-    return subprocess.run([executable, "-q", *arguments], cwd=crate, env=env).returncode == 0
+    ran = 0
+    with subprocess.Popen([executable, "-q", *arguments], cwd=crate, env=env,
+                          stdout=subprocess.PIPE, text=True, errors="replace") as process:
+        for line in process.stdout:
+            sys.stdout.write(line)
+            result = RESULT.search(line)
+            if result:
+                ran += int(result[1]) + int(result[2])
+    return process.returncode == 0, ran
 
 
 def changed_crates(cargo):
-    """The crates changed against main and their dependents; None means all of them."""
     base = output("git", "merge-base", "HEAD", "main").strip()
     files = (output("git", "diff", "--name-only", "--no-renames", base)
              + output("git", "ls-files", "--others", "--exclude-standard")).splitlines()
@@ -68,7 +80,7 @@ def code(cargo, only_changed):
     tests, _, programs = build(cargo)
     filters = os.environ.get("CLANKERD_INTERNAL_TEST_FILTER", "").split()
     arguments = [*filters, "--nocapture"] if filters else []
-    passed = [run(crate, executable, arguments, programs) for crate, executable in sorted(tests)
+    passed = [run(crate, executable, arguments, programs)[0] for crate, executable in sorted(tests)
               if selected is None or crate.name in selected]
     if only_changed and selected is None:
         passed.append(subprocess.run(
@@ -78,10 +90,9 @@ def code(cargo, only_changed):
 
 
 def end_to_end(cargo):
-    """Run one crate's folder at a time and print how long each took."""
     _, (crate, executable), programs = build(cargo)
     filters = os.environ.get("CLANKERD_INTERNAL_TEST_FILTER", "").split()
-    failed, times = [], []
+    failed, times, total = [], [], 0
     for folder in sorted(path.name for path in (crate / "tests").iterdir() if path.is_dir()):
         arguments = [f"{folder}::"]
         if filters:
@@ -90,13 +101,17 @@ def end_to_end(cargo):
                 continue
             arguments.append("--nocapture")
         start = time.monotonic()
-        if not run(crate, executable, arguments, programs):
+        passed, ran = run(crate, executable, arguments, programs)
+        if not passed or not ran and folder not in NO_TESTS:
             failed.append(folder)
-        times.append(f"{folder}: {time.monotonic() - start:.1f} s")
+        total += ran
+        times.append(f"{folder}: {time.monotonic() - start:.1f} s, {ran} tests")
     print("\n".join(times))
     if failed:
-        print("failed: " + ", ".join(failed), file=sys.stderr)
-    return not failed
+        print("failed or ran no test: " + ", ".join(failed), file=sys.stderr)
+    if not total:
+        print("no end-to-end test ran; check CLANKERD_INTERNAL_TEST_FILTER", file=sys.stderr)
+    return not failed and total > 0
 
 
 def main(cargo, mode, *arguments):
@@ -104,9 +119,8 @@ def main(cargo, mode, *arguments):
         return code(cargo, arguments == ("--changed",))
     if mode == "end-to-end":
         return end_to_end(cargo)
-    # Named end-to-end tests, for host verification.
     _, (crate, executable), programs = build(cargo)
-    return run(crate, executable, arguments, programs)
+    return run(crate, executable, arguments, programs)[0]
 
 
 if __name__ == "__main__":

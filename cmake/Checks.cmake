@@ -74,7 +74,6 @@ add_custom_target(lint
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     set(test_env ${check_env})
 endif()
-# Cheapest first: lint, check, check-full, end-to-end. Only end-to-end starts machines.
 add_custom_target(check
     COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} code --changed
     DEPENDS lint ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
