@@ -5,6 +5,8 @@
 //! can only fail here, so every command is called with valid arguments and
 //! its typed result is checked against `vmctl`'s JSON for the same state.
 
+#![cfg(not(clankerd_stable))]
+
 use clankerd_commands::results::MountRecord;
 use clankerd_ffi::*;
 use serde_json::Value;

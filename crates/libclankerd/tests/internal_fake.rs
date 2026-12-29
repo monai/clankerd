@@ -1,6 +1,8 @@
 //! Internal fake hypervisor cases that neither the bridge test nor
 //! `verify-package` drives.
 
+#![cfg(not(clankerd_stable))]
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

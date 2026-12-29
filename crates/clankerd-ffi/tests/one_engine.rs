@@ -2,6 +2,8 @@
 //! descriptors to the process. Alone in its binary, so no other test moves
 //! the counts.
 
+#![cfg(not(clankerd_stable))]
+
 mod thread_count;
 
 use clankerd_ffi::*;

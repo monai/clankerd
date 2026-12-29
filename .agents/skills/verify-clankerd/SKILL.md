@@ -46,21 +46,24 @@ Use exact revision identifiers and actual results in a real handoff. Read the ch
 `verify-package` is the one command that proves the packaged binaries. From
 the `stable` preset it builds both channels' `release` and `bundle-payload`
 outputs and checks both layouts of both channels: version/channel, the
-internal fake hypervisor machine flows for dev, exec with and without a terminal, volumes,
-networks and images, side-by-side state and helpers, helper
-install/status/reinstall/uninstall, MCP seeing
-CLI changes, archive
-contents and signatures, checksums, no Homebrew paths, and symlinked CLIs:
+internal fake hypervisor machine flows for dev (with exec with and without a
+terminal, volumes, networks and images), real boots failing with a
+`Hypervisor.framework` error, side-by-side state and helpers, helper
+install/status/reinstall/uninstall, archive and bundle contents and
+signatures, checksums, a bad signing identity, notarization without
+credentials, no Homebrew paths, and symlinked CLIs:
 
 ```sh
 mise exec -- cmake --build --preset stable --target verify-package
 ```
 
-It needs administrator authorization for `sudo … helper install` and
-registry access for `alpine:3.20`. On success it prints
+Run it as a non-root user with passwordless sudo (it uses `sudo -n` for the
+root steps) and with registry access for `alpine:3.20`. It refuses to start
+while either channel's helper is installed or `/usr/local/bin/vmctl` or
+`vmctl-dev` exists. On success it prints
 only `verify-package: OK`; on failure one `FAIL <check>: expected …, got …`
-line per failed check. It uses isolated state/cache/runtime directories,
-removes only what it created, and leaves the helpers as it found them.
+line per failed check. It uses temporary state/cache/runtime directories
+and removes only what it created.
 Run it twice when checking idempotence: the second run must leave no extra
 `/tmp` files and no machines, networks or volumes in either channel's
 default state. The `dev` and `stable` presets do not require Homebrew.

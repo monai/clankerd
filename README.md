@@ -71,13 +71,16 @@ These CMake targets are macOS-only and use the `dev` or `stable` preset:
   `build/bundle-<channel>/`.
 - `verify-package` is one command for a full packaging check. From the
   `stable` preset it builds both channels' `release` and `bundle-payload`
-  outputs, then checks both layouts of both channels — version/channel,
-  internal fake hypervisor machine flows for dev, exec, volumes, networks and images, helper
-  install/status/reinstall/uninstall, MCP seeing
-  CLI changes, signatures, entitlements,
-  checksums, no Homebrew paths and symlinked CLIs. It prints only
-  `verify-package: OK` on success and `FAIL <check>: expected …, got …` per
-  failed check otherwise, and leaves the helpers as it found them.
+  outputs, then checks both layouts of both channels: version/channel,
+  internal fake hypervisor machine flows for dev (with exec, volumes, networks
+  and images), real boots failing with a `Hypervisor.framework` error,
+  side-by-side state and helpers, helper install/status/reinstall/uninstall,
+  archive and bundle contents, signatures, entitlements, checksums, a bad
+  signing identity, notarization without credentials, no Homebrew paths and
+  symlinked CLIs. Run it as a non-root user with passwordless sudo (it uses
+  `sudo -n` for the root steps), with neither helper installed and no
+  `/usr/local/bin/vmctl` or `vmctl-dev`. It prints only `verify-package: OK` on
+  success and one `FAIL <check>: expected …, got …` line per failure.
 - `check-generated` regenerates the `clankerd-ffi` source with the codemod
   into a temporary directory and fails, naming the differing files, if the
   committed generated code is stale. It runs as part of `lint` on Linux and

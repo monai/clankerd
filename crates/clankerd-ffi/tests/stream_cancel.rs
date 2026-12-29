@@ -1,6 +1,8 @@
 //! Cancelling a stream ends its pending `next()` and releases its
 //! threads. Alone in its binary, so no other test moves the count.
 
+#![cfg(not(clankerd_stable))]
+
 mod thread_count;
 
 use clankerd_ffi::*;

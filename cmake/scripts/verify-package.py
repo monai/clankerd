@@ -5,8 +5,10 @@ Usage: verify-package.py --source-dir DIR --channel stable|dev
     --release-dir DIR --bundle-dir DIR
     --other-channel stable|dev --other-release-dir DIR --other-bundle-dir DIR
 
-On failure prints `FAIL <check>: expected ..., got ...` and exits 1.
-Quiet on success.
+Run as a non-root user with passwordless sudo, with neither channel's helper
+installed and no /usr/local/bin/vmctl[-dev]. On failure prints one
+`FAIL <check>: expected ..., got ...` line per failed check and exits 1.
+On success prints only `verify-package: OK`.
 """
 
 import argparse
@@ -336,24 +338,54 @@ def helper_registered(channel):
     return run(["launchctl", "print", f"system/{CHANNELS[channel]['helper_label']}"], timeout=60).returncode == 0
 
 
-def restore_helper(cli, channel, was_registered, base_env, fail):
-    if was_registered:
-        installed = sudo_env([cli, "helper", "install"], base_env)
-        if installed.returncode != 0 or not helper_registered(channel):
-            fail(f"{channel}-helper-restore", "helper as found: registered", f"exit {installed.returncode}: {installed.stdout} {installed.stderr}")
-    else:
-        removed = sudo_env([cli, "helper", "uninstall"], base_env)
-        if removed.returncode != 0 or helper_registered(channel):
-            fail(f"{channel}-helper-restore", "helper as found: not registered", f"exit {removed.returncode}: {removed.stdout} {removed.stderr}")
+def restore_helper(cli, channel, base_env, fail):
+    """Leave the label as at the start of the run: not installed."""
+    removed = sudo_env([cli, "helper", "uninstall"], base_env)
+    if removed.returncode != 0 or helper_registered(channel):
+        fail(f"{channel}-helper-restore", "helper as found: not registered", f"exit {removed.returncode}: {removed.stdout} {removed.stderr}")
+
+
+def helper_plist(channel):
+    return Path("/Library/LaunchDaemons") / f"{CHANNELS[channel]['helper_label']}.plist"
+
+
+def fail_line(check, expected, got):
+    return " ".join(f"FAIL {check}: expected {expected}, got {got}".split())
+
+
+def preflight():
+    """The FAIL line for the first thing on this machine a run would change, or None."""
+    for channel, info in CHANNELS.items():
+        label = info["helper_label"]
+        registered = helper_registered(channel)
+        plist = helper_plist(channel)
+        if registered or plist.exists():
+            return fail_line(
+                "helper-installed",
+                f"no {label} helper (run `sudo {info['cli']} helper uninstall`)",
+                f"launchctl print system/{label} {'exit 0' if registered else 'non-zero'}, "
+                f"{plist} {'present' if plist.exists() else 'absent'}")
+    for info in CHANNELS.values():
+        link = Path("/usr/local/bin") / info["cli"]
+        if os.path.lexists(link):
+            return fail_line("usr-local-link", f"no {link}", run(["ls", "-l", str(link)]).stdout)
+    return None
+
+
+def temp_dirs():
+    """Temp dirs the programs under test create outside the script's own."""
+    user_temp = Path(run(["getconf", "DARWIN_USER_TEMP_DIR"]).stdout.strip())
+    runtime_dirs = {user_temp / info["directory"] for info in CHANNELS.values()}
+    return ({path for path in runtime_dirs if path.exists()}
+            | set(Path(tempfile.gettempdir()).glob("clankerd-pop*")))
 
 
 def check_helper(prefix, channel, info, base_env, fail):
     """Helper install/status/reinstall/uninstall, as root via sudo."""
     cli = str(prefix / f"bin/{info['cli']}")
     helper_file = Path("/Library/PrivilegedHelperTools") / helper_program(channel)
-    plist = Path("/Library/LaunchDaemons") / f"{info['helper_label']}.plist"
+    plist = helper_plist(channel)
     label = f"system/{info['helper_label']}"
-    was_registered = helper_registered(channel)
 
     def status_json(check="helper-status"):
         result = run([cli, "helper", "status", "--output", "json"], env=base_env, timeout=60)
@@ -406,7 +438,7 @@ def check_helper(prefix, channel, info, base_env, fail):
         if status is not None and status.get("installed") is not False:
             fail(f"{channel}-helper-uninstalled-status", "status installed false after uninstall", repr(status))
     finally:
-        restore_helper(cli, channel, was_registered, base_env, fail)
+        restore_helper(cli, channel, base_env, fail)
 
 def sudo_run(*args):
     return run(["sudo", "-n", *args], timeout=60)
@@ -415,11 +447,10 @@ def sudo_run(*args):
 def make_local_link(link: Path, target: Path, fail) -> bool:
     try:
         link.parent.mkdir(parents=True, exist_ok=True)
-        link.unlink(missing_ok=True)
         link.symlink_to(target)
     except (PermissionError, FileNotFoundError):
         sudo_run("mkdir", "-p", str(link.parent))
-        created = sudo_run("ln", "-sfn", str(target), str(link))
+        created = sudo_run("ln", "-s", str(target), str(link))
         if created.returncode != 0:
             fail("symlink", f"/usr/local/bin/{link.name} created",
                  created.stderr or created.stdout)
@@ -479,11 +510,24 @@ def main(argv=None) -> int:
     parser.add_argument("--other-release-dir", type=Path, required=True)
     parser.add_argument("--other-bundle-dir", type=Path, required=True)
     args = parser.parse_args(argv)
+    blocked = preflight()
+    if blocked:
+        print(blocked)
+        return 1
+    before = temp_dirs()
+    try:
+        return verify(args)
+    finally:
+        for path in temp_dirs() - before:
+            shutil.rmtree(path)
+
+
+def verify(args) -> int:
     source = args.source_dir
     failures: list[str] = []
 
     def fail(check, expected, got):
-        failures.append(f"FAIL {check}: expected {expected}, got {got}")
+        failures.append(fail_line(check, expected, got))
 
     channels = {
         args.channel: args.release_dir,
@@ -493,6 +537,10 @@ def main(argv=None) -> int:
         args.channel: args.bundle_dir,
         args.other_channel: args.other_bundle_dir,
     }
+    configured = run(["cmake", "--preset", args.other_channel], cwd=source, timeout=600)
+    if configured.returncode != 0:
+        fail("configure-other", f"exit 0 for cmake --preset {args.other_channel}",
+             f"exit {configured.returncode}: {configured.stdout[-500:]} {configured.stderr[-500:]}")
     for target in ("release", "bundle-payload"):
         built = run(
             ["cmake", "--build", "--preset", args.other_channel, "--target", target],
@@ -546,7 +594,6 @@ def main(argv=None) -> int:
             fail("tar-xattrs", "no AppleDouble (._*) entries",
                  f"{[e for e in listing if '._' in e][:3]}")
 
-    created_links = []
     with tempfile.TemporaryDirectory(prefix="ck-verify-") as temp:
         root = Path(temp)
         prefix = root / "pfx"
@@ -626,15 +673,15 @@ def main(argv=None) -> int:
             target = prefix / f"bin/{info['cli']}"
             if not make_local_link(link, target, fail):
                 continue
-            created_links.append((link, target))
-            if channel == "dev":
-                via_link = run([str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=base_env, timeout=300)
-                check_real(f"{channel}-symlink", info, via_link, fail)
-            link_version = run([str(link), "--version"], timeout=60)
-            if link_version.returncode != 0 or not version_output_ok(link_version.stdout, channel, version):
-                fail(f"{channel}-symlink-version", f"symlinked --version {version} ({channel})", f"exit {link_version.returncode}: {link_version.stdout} {link_version.stderr}")
-            remove_local_link(link, target)
-            created_links.pop()
+            try:
+                if channel == "dev":
+                    via_link = run([str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=base_env, timeout=300)
+                    check_real(f"{channel}-symlink", info, via_link, fail)
+                link_version = run([str(link), "--version"], timeout=60)
+                if link_version.returncode != 0 or not version_output_ok(link_version.stdout, channel, version):
+                    fail(f"{channel}-symlink-version", f"symlinked --version {version} ({channel})", f"exit {link_version.returncode}: {link_version.stdout} {link_version.stderr}")
+            finally:
+                remove_local_link(link, target)
 
             # App bundle payload staged by bundle-payload for this channel.
             app = bundles[channel] / app_bundle_name(channel)
@@ -741,18 +788,15 @@ def main(argv=None) -> int:
                     finally:
                         run([str(bundle_cli), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
 
-        # Channels side by side: the dev archive creates a machine under the
-        # internal fake hypervisor; the stable archive ls does not see it and
-        # the dev archive ls does.
-        side_state = root / "state-side"
-        side_runtime = root / "run-side"
-        side_base = {
-            **os.environ,
-            "CLANKERD_STATE_DIR": str(side_state),
-            "CLANKERD_RUNTIME_DIR": str(side_runtime),
-            "CLANKERD_CACHE_DIR": str(root / "cache"),
-        }
-        for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
+        # Channels side by side, each in its default directories under a
+        # temporary HOME: the dev archive creates a machine under the internal
+        # fake hypervisor; the stable archive ls does not see it and the dev
+        # archive ls does.
+        side_home = root / "home-side"
+        side_home.mkdir()
+        side_base = {**os.environ, "HOME": str(side_home)}
+        for var in ("CLANKERD_STATE_DIR", "CLANKERD_RUNTIME_DIR", "CLANKERD_CACHE_DIR",
+                    "CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
                     "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
             side_base.pop(var, None)
         side_dev = {**side_base, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
@@ -773,8 +817,6 @@ def main(argv=None) -> int:
                     fail("side-by-side-state", "dev ls lists dev machine", dev_ls.stdout[:300])
         finally:
             run([dev_cli, "machine", "rm", "-f", side_name], env=side_dev, timeout=120)
-        for link, target in reversed(created_links):
-            remove_local_link(link, target)
 
     def artifact_cli(channel):
         return str(source / f"build/artifact-{channel}/darwin-arm64/{CHANNELS[channel]['cli']}")
@@ -787,7 +829,6 @@ def main(argv=None) -> int:
                 env.pop(var, None)
             side_envs[channel] = env
         side_envs["dev"]["CLANKERD_INTERNAL_FAKE_HYPERVISOR"] = "1"
-        was = {channel: helper_registered(channel) for channel in ("stable", "dev")}
         try:
             for channel in ("stable", "dev"):
                 installed = sudo_env([artifact_cli(channel), "helper", "install"], side_envs[channel])
@@ -800,7 +841,7 @@ def main(argv=None) -> int:
                 fail("side-by-side-helper-uninstall", "stable uninstall leaves dev registered", f"exit {removed.returncode}: stable={helper_registered('stable')} dev={helper_registered('dev')}")
         finally:
             for channel in ("stable", "dev"):
-                restore_helper(artifact_cli(channel), channel, was[channel], side_envs[channel], fail)
+                restore_helper(artifact_cli(channel), channel, side_envs[channel], fail)
     bad = run(["cmake", "--preset", args.channel,
                "-DCKBUILD_SIGNING_IDENTITY=Developer ID Application: Nobody"],
               cwd=source, timeout=300)

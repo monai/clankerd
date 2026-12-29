@@ -27,10 +27,7 @@ add_custom_target(bundled-libkrunfw DEPENDS "${CKBUILD_KRUNFW_STAMP}")
 # virglrenderer or MoltenVK). The install name is rewritten before clankerd
 # links, so executables record @rpath/libkrun.1.dylib. bindgen (display
 # and input workspace members) needs libclang from the Command Line Tools.
-set(CKBUILD_LIBCLANG_DIR "")
-if(EXISTS "/Library/Developer/CommandLineTools/usr/lib/libclang.dylib")
-    set(CKBUILD_LIBCLANG_DIR "/Library/Developer/CommandLineTools/usr/lib")
-endif()
+set(CKBUILD_LIBCLANG_DIR "/Library/Developer/CommandLineTools/usr/lib")
 set(CKBUILD_KRUN_SOURCE "${CKBUILD_BUNDLED_SOURCE_DIR}/libkrun-${libkrun_VERSION}")
 set(CKBUILD_KRUN_STAMP "${CKBUILD_BUNDLED_PREFIX}/libkrun.stamp")
 add_custom_command(OUTPUT "${CKBUILD_KRUN_STAMP}"

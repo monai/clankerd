@@ -5,6 +5,8 @@
 //! the same seam as `bridge.rs`. The async `next()` methods are driven
 //! with a tiny `block_on` that parks until the stream wakes it.
 
+#![cfg(not(clankerd_stable))]
+
 use clankerd_commands::results::WorkloadRecord;
 use clankerd_ffi::*;
 use std::path::PathBuf;
