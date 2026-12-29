@@ -31,6 +31,25 @@ pub fn internal_guestd_vmm() -> Arc<VmspawnVmm> {
     Arc::new(VmspawnVmm::internal_guestd(vmspawn_path(), guestd_path()))
 }
 
+/// Answers the forwarding readiness query like `clankerd-vmspawn` does, for a scripted guest.
+pub fn serve_forwarding_ready(spec: &libclankerd::vmm::BootSpec) {
+    use clankerd_proto::varlink::{self, Call, Reply};
+    let _ = std::fs::remove_file(&spec.forwarding.control_socket);
+    let listener = std::os::unix::net::UnixListener::bind(&spec.forwarding.control_socket).unwrap();
+    std::thread::spawn(move || {
+        for mut connection in listener.incoming().flatten() {
+            let _: Option<Call> =
+                varlink::read(&mut std::io::BufReader::new(&mut connection)).unwrap();
+            let ready = Reply {
+                parameters: serde_json::json!(true),
+                continues: false,
+                error: None,
+            };
+            varlink::write(&mut connection, &ready).unwrap();
+        }
+    });
+}
+
 pub struct Env {
     pub dir: tempfile::TempDir,
 }

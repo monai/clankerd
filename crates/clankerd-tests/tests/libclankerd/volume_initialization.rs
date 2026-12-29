@@ -61,6 +61,7 @@ impl Vmm for Guest {
     ) -> libclankerd::Result<BootHandle> {
         assert!(spec.workload.has_pending_volume_attachments());
         let listener = UnixListener::bind(&spec.guest_socket)?;
+        common::serve_forwarding_ready(spec);
         let machine_dir = spec.machine_dir.clone();
         let start = self.starts.fetch_add(1, Ordering::Relaxed);
         let mut helper = Command::new("sleep").arg("30").process_group(0).spawn()?;

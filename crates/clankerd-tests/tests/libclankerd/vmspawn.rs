@@ -119,6 +119,7 @@ fn startup_acknowledgment_failure_leaves_a_terminal_retryable_machine() {
                 return self.inner.boot(spec, locks);
             }
             let listener = UnixListener::bind(&spec.guest_socket)?;
+            common::serve_forwarding_ready(spec);
             let disconnect = self.disconnect;
             std::thread::spawn(move || {
                 let (mut events, _) = listener.accept().unwrap();
