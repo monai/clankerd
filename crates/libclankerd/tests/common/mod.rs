@@ -109,7 +109,7 @@ impl libclankerd::BaseDiskPopulator for TarCapture {
 /// A boot directory holding the host's mke2fs (stands in for the shipped static one).
 pub fn boot_dir_with_mke2fs() -> tempfile::TempDir {
     let dir = tempfile::Builder::new().prefix("boot").tempdir().unwrap();
-    let mke2fs = match std::env::var_os("CLANKERD_TEST_TOOLS") {
+    let mke2fs = match std::env::var_os("CLANKERD_INTERNAL_TEST_TOOLS") {
         Some(d) => PathBuf::from(d).join("mke2fs"),
         None => ["/usr/sbin/mke2fs", "/sbin/mke2fs", "/usr/bin/mke2fs"]
             .into_iter()
@@ -168,7 +168,7 @@ pub fn debugfs(image: &Path, request: &str) -> String {
 }
 
 pub fn tool(name: &str) -> String {
-    std::env::var_os("CLANKERD_TEST_TOOLS")
+    std::env::var_os("CLANKERD_INTERNAL_TEST_TOOLS")
         .map(|dir| PathBuf::from(dir).join(name).to_string_lossy().into_owned())
         .into_iter()
         .chain(

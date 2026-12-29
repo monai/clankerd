@@ -39,7 +39,7 @@ jobs:
 
       - name: Seam B (root, real images)
         env:
-          CLANKERD_TEST_NETWORK: "1"
+          CLANKERD_INTERNAL_TEST_NETWORK: "1"
         run: |
           sudo -E env "PATH=$PATH" "HOME=$HOME" mise exec -- cargo test --locked -p clankerd-guestd --test seam_b -- --nocapture 2>&1 | tee seam-b.log
           sudo -E env "PATH=$PATH" "HOME=$HOME" mise exec -- cargo test --locked -p clankerd-guestd --bin clankerd-guestd volume -- --nocapture 2>&1 | tee -a seam-b.log

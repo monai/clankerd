@@ -4,9 +4,9 @@ use std::process::{Command, Stdio};
 
 /// Cargo is the source of truth for executable paths, including instrumented builds.
 pub fn build_binary(package: &str) -> PathBuf {
-    if let Some(paths) = std::env::var_os("CLANKERD_TEST_BINARIES") {
+    if let Some(paths) = std::env::var_os("CLANKERD_INTERNAL_TEST_BINARIES") {
         let paths: HashMap<String, PathBuf> = serde_json::from_str(&paths.to_string_lossy())
-            .expect("CLANKERD_TEST_BINARIES must be a JSON executable map");
+            .expect("CLANKERD_INTERNAL_TEST_BINARIES must be a JSON executable map");
         let path = paths
             .get(package)
             .unwrap_or_else(|| panic!("no prebuilt executable for {package}"));
