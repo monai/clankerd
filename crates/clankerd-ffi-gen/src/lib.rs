@@ -1,10 +1,10 @@
 //! Codemod generating the `clankerd-ffi` crate from the contract.
 //!
-//! One exported function per canonical `(resource, action)` pair in
-//! [`clankerd_commands::describe_contract`] (shortcuts excluded), one
-//! typed argument record per command, typed results reused from the
+//! One exported `ClankerdEngine` method per canonical `(resource, action)`
+//! pair in [`clankerd_commands::describe_contract`] (shortcuts excluded),
+//! one typed argument record per command, typed results reused from the
 //! commands crate, and the typed [`ClankerdError`] (see generated code).
-//! Every function converts its record into a JSON argument map and runs
+//! Every method converts its record into a JSON argument map and runs
 //! the same `parse_command` + `execute` path the CLI and MCP use, so a
 //! contract change (a renamed flag, a new argument, a new result kind,
 //! or a renamed/added/dropped field in a result schema) makes
@@ -286,7 +286,7 @@ fn return_type(
                     ));
                 }
             };
-            Ok(format!("Vec<{record}>"))
+            Ok(inspect_type(record))
         }
         "mutation" => {
             check(Some("operation"), "Operation", OPERATION_FIELDS)?;
@@ -325,6 +325,11 @@ fn return_type(
             "contract: {resource} {action} has unknown result kind {other:?}; extend clankerd-ffi-gen"
         )),
     }
+}
+
+/// The result of an inspect command: its records and per-item diagnostics.
+fn inspect_type(record: &str) -> String {
+    format!("{}Inspection", record.trim_end_matches("Record"))
 }
 
 fn field(resource: &str, action: &str, argument: &Value) -> Result<Field, String> {
@@ -458,12 +463,22 @@ fn render(specs: &[CommandSpec]) -> String {
             .collect::<Vec<_>>()
             .join("\n")
     ));
+    for record in ["MachineRecord", "VirtualNetworkRecord", "VolumeRecord"] {
+        out.push_str(&format!(
+            "/// The records found and one diagnostic per reference that failed.\n#[derive(Debug, uniffi::Record)]\npub struct {} {{\n    pub records: Vec<{record}>,\n    pub diagnostics: Vec<Diagnostic>,\n}}\n\n",
+            inspect_type(record)
+        ));
+    }
     for spec in specs {
         out.push_str(&render_args(spec));
         out.push('\n');
-        out.push_str(&render_function(spec));
+    }
+    out.push_str("#[uniffi::export]\nimpl ClankerdEngine {\n");
+    for spec in specs {
+        out.push_str(&render_method(spec));
         out.push('\n');
     }
+    out.push_str("}\n");
     out
 }
 
@@ -481,7 +496,7 @@ fn render_args(spec: &CommandSpec) -> String {
     out
 }
 
-fn render_function(spec: &CommandSpec) -> String {
+fn render_method(spec: &CommandSpec) -> String {
     let name = fn_name(&spec.resource, &spec.action);
     let args = type_name(&spec.resource, &spec.action);
     let param = if spec.fields.is_empty() {
@@ -495,7 +510,7 @@ fn render_function(spec: &CommandSpec) -> String {
         "let mut map"
     };
     let mut out = format!(
-        "/// {}\n#[uniffi::export]\npub fn {name}({param}: {args}) -> Result<{return_type}, ClankerdError> {{\n    let engine = open_engine()?;\n    {map_decl} = serde_json::Map::new();\n",
+        "/// {}\npub fn {name}(&self, {param}: {args}) -> Result<{return_type}, ClankerdError> {{\n    {map_decl} = serde_json::Map::new();\n",
         spec.summary,
         return_type = spec.return_type,
     );
@@ -511,21 +526,21 @@ fn render_function(spec: &CommandSpec) -> String {
     match (spec.resource.as_str(), spec.action.as_str()) {
         ("machine", "logs") => {
             out.push_str(
-                "    let _ = command;\n    Ok(MachineLogsStream {\n        engine,\n        machine: args.machine.clone(),\n        state: Mutex::new(LogsState::Unloaded),\n    })\n}\n",
+                "    let _ = command;\n    Ok(MachineLogsStream {\n        engine: self.engine.clone(),\n        machine: args.machine.clone(),\n        state: Mutex::new(LogsState::Unloaded),\n    })\n}\n",
             );
         }
         ("machine", "exec") => {
             out.push_str(
-                "    let Command::Machine(machine) = command else { unreachable!() };\n    let MachineCommand::Exec(exec_args) = *machine else { unreachable!() };\n    let machine = engine.get(&exec_args.machine).map_err(ClankerdError::from)?;\n    let exec = machine.exec_create(ExecConfig {\n        cmd: exec_args.cmd,\n        env: exec_args.env,\n        working_dir: exec_args.workdir.unwrap_or_else(|| INHERIT_WORKING_DIR.to_owned()),\n        user: exec_args.user.unwrap_or_default(),\n        tty: exec_args.tty,\n        attach_stdin: exec_args.interactive || exec_args.tty,\n        size: None,\n    }).map_err(ClankerdError::from)?;\n    let streams = exec.start().map_err(ClankerdError::from)?;\n    Ok(MachineExecStream::new(streams, exec))\n}\n",
+                "    let Command::Machine(machine) = command else { unreachable!() };\n    let MachineCommand::Exec(exec_args) = *machine else { unreachable!() };\n    let machine = self.engine.get(&exec_args.machine).map_err(ClankerdError::from)?;\n    let exec = machine.exec_create(ExecConfig {\n        cmd: exec_args.cmd,\n        env: exec_args.env,\n        working_dir: exec_args.workdir.unwrap_or_else(|| INHERIT_WORKING_DIR.to_owned()),\n        user: exec_args.user.unwrap_or_default(),\n        tty: exec_args.tty,\n        attach_stdin: exec_args.interactive || exec_args.tty,\n        size: None,\n    }).map_err(ClankerdError::from)?;\n    let streams = exec.start().map_err(ClankerdError::from)?;\n    Ok(MachineExecStream::new(streams, exec))\n}\n",
             );
         }
         ("machine", "run") => {
             out.push_str(
-                "    // Foreground runs cannot go through execute(): it returns\n    // \"requires a streaming caller\" for a non-detached Run, as it\n    // does for Exec. The CLI and MCP use the same direct\n    // create + start_attached path, so this is the shared one.\n    let Command::Machine(machine) = command else { unreachable!() };\n    match *machine {\n        MachineCommand::Run(run) if run.detach => match execute(|| Ok(engine.clone()), Command::Machine(Box::new(MachineCommand::Run(run)))).map_err(ClankerdError::from)? {\n            clankerd_commands::CommandResult::Operations(operations) => Ok(MachineRunResult::Detached(operations)),\n            _ => unreachable!(),\n        },\n        MachineCommand::Run(run) => {\n            let machine = create(&engine, run.create).map_err(ClankerdError::from)?;\n            let streams = machine.start_attached(None).map_err(ClankerdError::from)?;\n            Ok(MachineRunResult::Foreground(Arc::new(MachineRunStream::new(machine, streams))))\n        }\n        _ => unreachable!(),\n    }\n}\n",
+                "    // Foreground runs cannot go through execute(): it returns\n    // \"requires a streaming caller\" for a non-detached Run, as it\n    // does for Exec. The CLI and MCP use the same direct\n    // create + start_attached path, so this is the shared one.\n    let Command::Machine(machine) = command else { unreachable!() };\n    match *machine {\n        MachineCommand::Run(run) if run.detach => match execute(|| Ok(self.engine.clone()), Command::Machine(Box::new(MachineCommand::Run(run)))).map_err(ClankerdError::from)? {\n            clankerd_commands::CommandResult::Operations(operations) => Ok(MachineRunResult::Detached(operations)),\n            _ => unreachable!(),\n        },\n        MachineCommand::Run(run) => {\n            let machine = create(&self.engine, run.create).map_err(ClankerdError::from)?;\n            let streams = machine.start_attached(None).map_err(|error| {\n                // The start error is the one to report, as in the CLI.\n                let _ = finish_foreground(&machine);\n                ClankerdError::from(error)\n            })?;\n            Ok(MachineRunResult::Foreground(Arc::new(MachineRunStream::new(machine, streams))))\n        }\n        _ => unreachable!(),\n    }\n}\n",
             );
         }
         _ => {
-            out.push_str("    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {\n");
+            out.push_str("    match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {\n");
             out.push_str(&inspect_or_plain_match(spec));
             out.push_str("    }\n}\n");
         }
@@ -535,15 +550,9 @@ fn render_function(spec: &CommandSpec) -> String {
 
 fn inspect_or_plain_match(spec: &CommandSpec) -> String {
     match (spec.resource.as_str(), spec.action.as_str()) {
-        ("machine", "inspect") => {
-            "        clankerd_commands::CommandResult::MachineInspect(records, diagnostics) => {\n            if let Some(diagnostic) = diagnostics.into_iter().next() {\n                return Err(diagnostic_to_error(diagnostic));\n            }\n            Ok(records)\n        }\n        _ => unreachable!(),\n".to_owned()
-        }
-        ("network", "inspect") => {
-            "        clankerd_commands::CommandResult::VirtualNetworkInspect(records, diagnostics) => {\n            if let Some(diagnostic) = diagnostics.into_iter().next() {\n                return Err(diagnostic_to_error(diagnostic));\n            }\n            Ok(records)\n        }\n        _ => unreachable!(),\n".to_owned()
-        }
-        ("volume", "inspect") => {
-            "        clankerd_commands::CommandResult::VolumeInspect(records, diagnostics) => {\n            if let Some(diagnostic) = diagnostics.into_iter().next() {\n                return Err(diagnostic_to_error(diagnostic));\n            }\n            Ok(records)\n        }\n        _ => unreachable!(),\n".to_owned()
-        }
+        ("machine", "inspect") => inspect_arm("MachineInspect", &spec.return_type),
+        ("network", "inspect") => inspect_arm("VirtualNetworkInspect", &spec.return_type),
+        ("volume", "inspect") => inspect_arm("VolumeInspect", &spec.return_type),
         ("machine", "ls") => {
             "        clankerd_commands::CommandResult::Machines(records) => Ok(records),\n        _ => unreachable!(),\n".to_owned()
         }
@@ -570,15 +579,25 @@ fn inspect_or_plain_match(spec: &CommandSpec) -> String {
     }
 }
 
+/// Throws only when nothing was found; otherwise returns records and
+/// diagnostics together, as the CLI and MCP do.
+fn inspect_arm(variant: &str, return_type: &str) -> String {
+    format!(
+        "        clankerd_commands::CommandResult::{variant}(records, mut diagnostics) => {{\n            if records.is_empty() && !diagnostics.is_empty() {{\n                return Err(diagnostic_to_error(diagnostics.remove(0)));\n            }}\n            Ok({return_type} {{ records, diagnostics }})\n        }}\n        _ => unreachable!(),\n"
+    )
+}
+
 const HEADER: &str = r#"//! @generated by `clankerd-ffi-gen` from `describe_contract()`.
 //! Do not edit by hand. Regenerate with:
 //! `mise exec -- cargo run --locked -p clankerd-ffi-gen`
 
 use clankerd_commands::results::{
-    HelperStatusRecord, MachineRecord, MachineSummaryRecord, OciImageRecord, Operation,
+    Diagnostic, HelperStatusRecord, MachineRecord, MachineSummaryRecord, OciImageRecord, Operation,
     VirtualNetworkRecord, VolumeRecord,
 };
-use clankerd_commands::{Command, EngineOptions, MachineCommand, create, execute, parse_command};
+use clankerd_commands::{
+    Command, EngineOptions, MachineCommand, create, execute, finish_foreground, parse_command,
+};
 use libclankerd::{Engine, ErrorKind, ExecConfig, INHERIT_WORKING_DIR, MachineStatus};
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
@@ -688,11 +707,7 @@ pub struct CollectedOutput {
     pub exit_code: Option<i32>,
 }
 
-fn open_engine() -> Result<Engine, ClankerdError> {
-    Engine::new(EngineOptions::from_env().config(true)?).map_err(ClankerdError::from)
-}
-
-fn diagnostic_to_error(diagnostic: clankerd_commands::results::Diagnostic) -> ClankerdError {
+fn diagnostic_to_error(diagnostic: Diagnostic) -> ClankerdError {
     let message = diagnostic.message;
     match diagnostic.kind.as_str() {
         "NotFound" => ClankerdError::NotFound { message },
@@ -1036,8 +1051,7 @@ impl MachineRunStream {
 
     fn finish_run(&self) -> Result<(), ClankerdError> {
         self.pumped.mark_finished();
-        let _ = self.machine.stop(Duration::from_secs(10));
-        self.machine.remove(true).map_err(ClankerdError::from)
+        finish_foreground(&self.machine).map_err(ClankerdError::from)
     }
 }
 
@@ -1069,8 +1083,7 @@ impl MachineRunStream {
     /// Stops and removes the machine now, as dropping the stream does.
     pub fn cancel(&self) {
         if !self.pumped.is_finished() {
-            let _ = self.machine.stop(Duration::from_secs(10));
-            let _ = self.machine.remove(true);
+            let _ = finish_foreground(&self.machine);
         }
     }
 }
@@ -1078,8 +1091,7 @@ impl MachineRunStream {
 impl Drop for MachineRunStream {
     fn drop(&mut self) {
         if !self.pumped.is_finished() {
-            let _ = self.machine.stop(Duration::from_secs(10));
-            let _ = self.machine.remove(true);
+            let _ = finish_foreground(&self.machine);
         }
     }
 }
@@ -1106,7 +1118,7 @@ pub struct BridgeEngineOptions {
     pub internal_guest_management_environment_source: Option<String>,
 }
 
-/// A long-lived engine, for `refresh()` and the events stream.
+/// One open engine; every contract command is a method on it.
 #[derive(uniffi::Object)]
 pub struct ClankerdEngine {
     engine: Engine,
@@ -1146,16 +1158,6 @@ impl ClankerdEngine {
     /// died, without starting new threads (see `Engine::refresh`).
     pub fn refresh(&self) -> Result<(), ClankerdError> {
         self.engine.refresh().map_err(ClankerdError::from)
-    }
-
-    pub fn machine_ls(&self, all: bool) -> Result<Vec<MachineSummaryRecord>, ClankerdError> {
-        Ok(self
-            .engine
-            .list(all)
-            .map_err(ClankerdError::from)?
-            .into_iter()
-            .map(Into::into)
-            .collect())
     }
 
     pub fn events(&self) -> Result<Arc<EngineEventsStream>, ClankerdError> {

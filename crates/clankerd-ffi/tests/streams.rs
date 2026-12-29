@@ -1,7 +1,7 @@
 //! Streams and engine exports: `async next()` on events, logs and exec,
 //! the exec stdin writer, `engine_open` / `refresh` and `helper_status`.
 //!
-//! Seam: the public `clankerd-ffi` functions against the internal fake,
+//! Seam: the public `clankerd-ffi` engine against the internal fake,
 //! the same seam as `bridge.rs`. The async `next()` methods are driven
 //! with a tiny polling `block_on`: they block internally until a chunk
 //! is ready, so one poll runs each call to completion.
@@ -92,28 +92,31 @@ fn engine_open_refresh_events_and_helper_status() {
     .expect("engine_open with explicit state dir");
     assert!(
         engine
-            .machine_ls(true)
+            .machine_ls(MachineLsArgs { all: true })
             .expect("engine machine_ls")
             .is_empty()
     );
 
-    let created = machine_run(run_args("ev-stream", &["sleep", "600"])).expect("detached run");
+    let created = engine
+        .machine_run(run_args("ev-stream", &["sleep", "600"]))
+        .expect("detached run");
     assert!(matches!(created, MachineRunResult::Detached(_)));
     engine.refresh().expect("refresh");
     assert!(
         engine
-            .machine_ls(true)
+            .machine_ls(MachineLsArgs { all: true })
             .expect("machine_ls after refresh")
             .iter()
             .any(|m| m.name == "ev-stream"),
-        "refresh must list the machine created by another engine"
+        "refresh must keep listing the created machine"
     );
 
     let events = engine.events().expect("events stream");
-    let _ = machine_kill(MachineKillArgs {
-        machines: vec!["ev-stream".to_owned()],
-    })
-    .expect("kill");
+    let _ = engine
+        .machine_kill(MachineKillArgs {
+            machines: vec!["ev-stream".to_owned()],
+        })
+        .expect("kill");
     let mut saw_exit = false;
     for _ in 0..4 {
         let event = block_on(events.next()).expect("event");
@@ -126,16 +129,19 @@ fn engine_open_refresh_events_and_helper_status() {
     }
     assert!(saw_exit, "events stream must report ev-stream exiting");
     assert!(
-        machine_rm(MachineRmArgs {
-            force: true,
-            machines: vec!["ev-stream".to_owned()],
-        })
-        .expect("rm")
-        .iter()
-        .all(|op| op.success)
+        engine
+            .machine_rm(MachineRmArgs {
+                force: true,
+                machines: vec!["ev-stream".to_owned()],
+            })
+            .expect("rm")
+            .iter()
+            .all(|op| op.success)
     );
 
-    let status = helper_status(HelperStatusArgs::default()).expect("helper_status");
+    let status = engine
+        .helper_status(HelperStatusArgs::default())
+        .expect("helper_status");
     assert_eq!(status.version, env!("CARGO_PKG_VERSION"));
     if !status.installed {
         assert_eq!(status.installed_version, None);
@@ -152,25 +158,29 @@ fn exec_next_chunks_stdin_and_logs_next() {
     let _guard = TEST_LOCK.lock().unwrap();
     let (_scratch, state, runtime, cache, vmctl, fake_vmspawn) = setup();
     std::fs::create_dir_all(&state).expect("state dir");
+    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
     assert!(matches!(
-        machine_run(run_args("s1", &["sleep", "600"])).expect("detached run"),
+        engine
+            .machine_run(run_args("s1", &["sleep", "600"]))
+            .expect("detached run"),
         MachineRunResult::Detached(_)
     ));
 
-    let exec = machine_exec(MachineExecArgs {
-        interactive: false,
-        tty: false,
-        user: None,
-        workdir: None,
-        env: Vec::new(),
-        machine: "s1".to_owned(),
-        cmd: vec![
-            "sh".to_owned(),
-            "-c".to_owned(),
-            "echo a; sleep 1; echo b; exit 5".to_owned(),
-        ],
-    })
-    .expect("machine exec");
+    let exec = engine
+        .machine_exec(MachineExecArgs {
+            interactive: false,
+            tty: false,
+            user: None,
+            workdir: None,
+            env: Vec::new(),
+            machine: "s1".to_owned(),
+            cmd: vec![
+                "sh".to_owned(),
+                "-c".to_owned(),
+                "echo a; sleep 1; echo b; exit 5".to_owned(),
+            ],
+        })
+        .expect("machine exec");
     let mut stdout = Vec::new();
     let mut exit_code = None;
     while let Some(chunk) = block_on(exec.next()).expect("exec next") {
@@ -188,16 +198,17 @@ fn exec_next_chunks_stdin_and_logs_next() {
             .is_none()
     );
 
-    let exec = machine_exec(MachineExecArgs {
-        interactive: true,
-        tty: false,
-        user: None,
-        workdir: None,
-        env: Vec::new(),
-        machine: "s1".to_owned(),
-        cmd: vec!["cat".to_owned()],
-    })
-    .expect("machine exec cat");
+    let exec = engine
+        .machine_exec(MachineExecArgs {
+            interactive: true,
+            tty: false,
+            user: None,
+            workdir: None,
+            env: Vec::new(),
+            machine: "s1".to_owned(),
+            cmd: vec!["cat".to_owned()],
+        })
+        .expect("machine exec cat");
     let stdin = exec
         .stdin_writer()
         .expect("stdin attached for interactive exec");
@@ -215,10 +226,11 @@ fn exec_next_chunks_stdin_and_logs_next() {
     assert_eq!(stdout, b"hello\n");
     assert_eq!(exit_code, Some(0));
 
-    let logs = machine_logs(MachineLogsArgs {
-        machine: "s1".to_owned(),
-    })
-    .expect("machine logs");
+    let logs = engine
+        .machine_logs(MachineLogsArgs {
+            machine: "s1".to_owned(),
+        })
+        .expect("machine logs");
     let mut bytes = Vec::new();
     while let Some(chunk) = block_on(logs.next()).expect("logs next") {
         bytes.extend(chunk);
@@ -235,30 +247,31 @@ fn exec_next_chunks_stdin_and_logs_next() {
     assert!(cli.status.success());
     assert_eq!(bytes, cli.stdout, "logs chunks must equal CLI bytes");
 
-    let stream = match machine_run(MachineRunArgs {
-        detach: false,
-        name: Some("fg-stream".to_owned()),
-        env: Vec::new(),
-        user: None,
-        workdir: None,
-        entrypoint: Some("/bin/sh".to_owned()),
-        interactive: false,
-        tty: false,
-        stop_signal: None,
-        network: Some("none".to_owned()),
-        cpus: None,
-        memory: None,
-        pull: None,
-        mount: Vec::new(),
-        volume: Vec::new(),
-        socket: Vec::new(),
-        image: IMAGE.to_owned(),
-        cmd: vec![
-            "-c".to_owned(),
-            "echo fg-out; echo fg-err >&2; exit 3".to_owned(),
-        ],
-    })
-    .expect("foreground run")
+    let stream = match engine
+        .machine_run(MachineRunArgs {
+            detach: false,
+            name: Some("fg-stream".to_owned()),
+            env: Vec::new(),
+            user: None,
+            workdir: None,
+            entrypoint: Some("/bin/sh".to_owned()),
+            interactive: false,
+            tty: false,
+            stop_signal: None,
+            network: Some("none".to_owned()),
+            cpus: None,
+            memory: None,
+            pull: None,
+            mount: Vec::new(),
+            volume: Vec::new(),
+            socket: Vec::new(),
+            image: IMAGE.to_owned(),
+            cmd: vec![
+                "-c".to_owned(),
+                "echo fg-out; echo fg-err >&2; exit 3".to_owned(),
+            ],
+        })
+        .expect("foreground run")
     {
         MachineRunResult::Foreground(stream) => stream,
         _ => panic!("expected foreground run"),
@@ -276,19 +289,105 @@ fn exec_next_chunks_stdin_and_logs_next() {
     assert_eq!(stdout, b"fg-out\n");
     assert_eq!(stderr, b"fg-err\n");
     assert_eq!(exit_code, Some(3));
-    let err = machine_inspect(MachineInspectArgs {
-        machines: vec!["fg-stream".to_owned()],
-    })
-    .expect_err("foreground machine removed after exit");
+    let err = engine
+        .machine_inspect(MachineInspectArgs {
+            machines: vec!["fg-stream".to_owned()],
+        })
+        .expect_err("foreground machine removed after exit");
     assert_eq!(err.kind(), "NotFound");
 
     assert!(
-        machine_rm(MachineRmArgs {
-            force: true,
-            machines: vec!["s1".to_owned()],
-        })
-        .expect("rm s1")
-        .iter()
-        .all(|op| op.success)
+        engine
+            .machine_rm(MachineRmArgs {
+                force: true,
+                machines: vec!["s1".to_owned()],
+            })
+            .expect("rm s1")
+            .iter()
+            .all(|op| op.success)
     );
+}
+
+#[test]
+fn engine_options_apply_to_commands() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    let (scratch, env_state, ..) = setup();
+    let state = scratch.path().join("explicit-state");
+    let engine = engine_open(BridgeEngineOptions {
+        state_dir: Some(state.to_string_lossy().into_owned()),
+        ..Default::default()
+    })
+    .expect("engine open");
+
+    let created = engine
+        .volume_create(VolumeCreateArgs {
+            size: Some(1 << 20),
+            name: "opt-vol".to_owned(),
+        })
+        .expect("volume create");
+    assert!(created[0].success, "{created:?}");
+
+    let found = engine
+        .volume_inspect(VolumeInspectArgs {
+            names: vec!["opt-vol".to_owned()],
+        })
+        .expect("volume inspect");
+    let disk = PathBuf::from(&found.records[0].disk_path);
+    assert!(disk.starts_with(&state), "{disk:?} not under {state:?}");
+    assert!(disk.exists(), "{disk:?} missing");
+    assert!(!env_state.exists(), "env state dir was used: {env_state:?}");
+}
+
+#[test]
+fn inspect_returns_records_and_diagnostics_together() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    let _scratch = setup();
+    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let created = engine
+        .machine_create(MachineCreateArgs {
+            name: Some("a".to_owned()),
+            network: Some("none".to_owned()),
+            image: IMAGE.to_owned(),
+            ..Default::default()
+        })
+        .expect("machine create");
+    assert!(created[0].success, "{created:?}");
+
+    let inspection = engine
+        .machine_inspect(MachineInspectArgs {
+            machines: vec!["a".to_owned(), "missing".to_owned()],
+        })
+        .expect("partial inspect");
+    let names: Vec<_> = inspection
+        .records
+        .iter()
+        .map(|record| record.summary.name.as_str())
+        .collect();
+    assert_eq!(names, ["a"]);
+    let [diagnostic] = &inspection.diagnostics[..] else {
+        panic!("one diagnostic: {:?}", inspection.diagnostics);
+    };
+    assert_eq!(diagnostic.target.as_deref(), Some("missing"));
+    assert_eq!(diagnostic.kind, "NotFound");
+}
+
+#[test]
+fn failed_foreground_run_leaves_no_machine() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    let _scratch = setup();
+    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let mut args = run_args("fg-fail", &[]);
+    args.detach = false;
+    args.entrypoint = Some("/no/such/program".to_owned());
+    assert!(
+        engine.machine_run(args).is_err(),
+        "a workload that cannot start must fail the run"
+    );
+    let left: Vec<_> = engine
+        .machine_ls(MachineLsArgs { all: true })
+        .expect("machine ls")
+        .into_iter()
+        .map(|machine| (machine.name, machine.state.status))
+        .collect();
+    assert!(left.is_empty(), "machines left behind: {left:?}");
 }

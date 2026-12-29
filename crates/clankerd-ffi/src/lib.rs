@@ -3,10 +3,12 @@
 //! `mise exec -- cargo run --locked -p clankerd-ffi-gen`
 
 use clankerd_commands::results::{
-    HelperStatusRecord, MachineRecord, MachineSummaryRecord, OciImageRecord, Operation,
+    Diagnostic, HelperStatusRecord, MachineRecord, MachineSummaryRecord, OciImageRecord, Operation,
     VirtualNetworkRecord, VolumeRecord,
 };
-use clankerd_commands::{Command, EngineOptions, MachineCommand, create, execute, parse_command};
+use clankerd_commands::{
+    Command, EngineOptions, MachineCommand, create, execute, finish_foreground, parse_command,
+};
 use libclankerd::{Engine, ErrorKind, ExecConfig, INHERIT_WORKING_DIR, MachineStatus};
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
@@ -116,11 +118,7 @@ pub struct CollectedOutput {
     pub exit_code: Option<i32>,
 }
 
-fn open_engine() -> Result<Engine, ClankerdError> {
-    Engine::new(EngineOptions::from_env().config(true)?).map_err(ClankerdError::from)
-}
-
-fn diagnostic_to_error(diagnostic: clankerd_commands::results::Diagnostic) -> ClankerdError {
+fn diagnostic_to_error(diagnostic: Diagnostic) -> ClankerdError {
     let message = diagnostic.message;
     match diagnostic.kind.as_str() {
         "NotFound" => ClankerdError::NotFound { message },
@@ -463,8 +461,7 @@ impl MachineRunStream {
 
     fn finish_run(&self) -> Result<(), ClankerdError> {
         self.pumped.mark_finished();
-        let _ = self.machine.stop(Duration::from_secs(10));
-        self.machine.remove(true).map_err(ClankerdError::from)
+        finish_foreground(&self.machine).map_err(ClankerdError::from)
     }
 }
 
@@ -496,8 +493,7 @@ impl MachineRunStream {
     /// Stops and removes the machine now, as dropping the stream does.
     pub fn cancel(&self) {
         if !self.pumped.is_finished() {
-            let _ = self.machine.stop(Duration::from_secs(10));
-            let _ = self.machine.remove(true);
+            let _ = finish_foreground(&self.machine);
         }
     }
 }
@@ -505,8 +501,7 @@ impl MachineRunStream {
 impl Drop for MachineRunStream {
     fn drop(&mut self) {
         if !self.pumped.is_finished() {
-            let _ = self.machine.stop(Duration::from_secs(10));
-            let _ = self.machine.remove(true);
+            let _ = finish_foreground(&self.machine);
         }
     }
 }
@@ -533,7 +528,7 @@ pub struct BridgeEngineOptions {
     pub internal_guest_management_environment_source: Option<String>,
 }
 
-/// A long-lived engine, for `refresh()` and the events stream.
+/// One open engine; every contract command is a method on it.
 #[derive(uniffi::Object)]
 pub struct ClankerdEngine {
     engine: Engine,
@@ -573,16 +568,6 @@ impl ClankerdEngine {
     /// died, without starting new threads (see `Engine::refresh`).
     pub fn refresh(&self) -> Result<(), ClankerdError> {
         self.engine.refresh().map_err(ClankerdError::from)
-    }
-
-    pub fn machine_ls(&self, all: bool) -> Result<Vec<MachineSummaryRecord>, ClankerdError> {
-        Ok(self
-            .engine
-            .list(all)
-            .map_err(ClankerdError::from)?
-            .into_iter()
-            .map(Into::into)
-            .collect())
     }
 
     pub fn events(&self) -> Result<Arc<EngineEventsStream>, ClankerdError> {
@@ -779,6 +764,27 @@ pub const GENERATED_COMMANDS: &[(&str, &str)] = &[
     ("helper", "status"),
 ];
 
+/// The records found and one diagnostic per reference that failed.
+#[derive(Debug, uniffi::Record)]
+pub struct MachineInspection {
+    pub records: Vec<MachineRecord>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// The records found and one diagnostic per reference that failed.
+#[derive(Debug, uniffi::Record)]
+pub struct VirtualNetworkInspection {
+    pub records: Vec<VirtualNetworkRecord>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// The records found and one diagnostic per reference that failed.
+#[derive(Debug, uniffi::Record)]
+pub struct VolumeInspection {
+    pub records: Vec<VolumeRecord>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
 /// Arguments for `machine run`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct MachineRunArgs {
@@ -800,82 +806,6 @@ pub struct MachineRunArgs {
     pub socket: Vec<String>,
     pub image: String,
     pub cmd: Vec<String>,
-}
-
-/// Run a workload in a machine that is removed on exit unless detached
-#[uniffi::export]
-pub fn machine_run(args: MachineRunArgs) -> Result<MachineRunResult, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("detach".to_owned(), serde_json::json!(args.detach));
-    if let Some(value) = &args.name {
-        map.insert("name".to_owned(), serde_json::json!(value));
-    }
-    map.insert("env".to_owned(), serde_json::json!(args.env));
-    if let Some(value) = &args.user {
-        map.insert("user".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = &args.workdir {
-        map.insert("workdir".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = &args.entrypoint {
-        map.insert("entrypoint".to_owned(), serde_json::json!(value));
-    }
-    map.insert(
-        "interactive".to_owned(),
-        serde_json::json!(args.interactive),
-    );
-    map.insert("tty".to_owned(), serde_json::json!(args.tty));
-    if let Some(value) = &args.stop_signal {
-        map.insert("stop_signal".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = &args.network {
-        map.insert("network".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = args.cpus {
-        map.insert("cpus".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = args.memory {
-        map.insert("memory".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = args.pull {
-        map.insert("pull".to_owned(), serde_json::json!(value.as_str()));
-    }
-    map.insert("mount".to_owned(), serde_json::json!(args.mount));
-    map.insert("volume".to_owned(), serde_json::json!(args.volume));
-    map.insert("socket".to_owned(), serde_json::json!(args.socket));
-    map.insert("image".to_owned(), serde_json::json!(args.image));
-    map.insert("cmd".to_owned(), serde_json::json!(args.cmd));
-    let command = parse_command("machine", "run", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    // Foreground runs cannot go through execute(): it returns
-    // "requires a streaming caller" for a non-detached Run, as it
-    // does for Exec. The CLI and MCP use the same direct
-    // create + start_attached path, so this is the shared one.
-    let Command::Machine(machine) = command else {
-        unreachable!()
-    };
-    match *machine {
-        MachineCommand::Run(run) if run.detach => match execute(
-            || Ok(engine.clone()),
-            Command::Machine(Box::new(MachineCommand::Run(run))),
-        )
-        .map_err(ClankerdError::from)?
-        {
-            clankerd_commands::CommandResult::Operations(operations) => {
-                Ok(MachineRunResult::Detached(operations))
-            }
-            _ => unreachable!(),
-        },
-        MachineCommand::Run(run) => {
-            let machine = create(&engine, run.create).map_err(ClankerdError::from)?;
-            let streams = machine.start_attached(None).map_err(ClankerdError::from)?;
-            Ok(MachineRunResult::Foreground(Arc::new(
-                MachineRunStream::new(machine, streams),
-            )))
-        }
-        _ => unreachable!(),
-    }
 }
 
 /// Arguments for `machine create`.
@@ -900,75 +830,10 @@ pub struct MachineCreateArgs {
     pub cmd: Vec<String>,
 }
 
-/// Create a machine without starting it
-#[uniffi::export]
-pub fn machine_create(args: MachineCreateArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    if let Some(value) = &args.name {
-        map.insert("name".to_owned(), serde_json::json!(value));
-    }
-    map.insert("env".to_owned(), serde_json::json!(args.env));
-    if let Some(value) = &args.user {
-        map.insert("user".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = &args.workdir {
-        map.insert("workdir".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = &args.entrypoint {
-        map.insert("entrypoint".to_owned(), serde_json::json!(value));
-    }
-    map.insert(
-        "interactive".to_owned(),
-        serde_json::json!(args.interactive),
-    );
-    map.insert("tty".to_owned(), serde_json::json!(args.tty));
-    if let Some(value) = &args.stop_signal {
-        map.insert("stop_signal".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = &args.network {
-        map.insert("network".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = args.cpus {
-        map.insert("cpus".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = args.memory {
-        map.insert("memory".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = args.pull {
-        map.insert("pull".to_owned(), serde_json::json!(value.as_str()));
-    }
-    map.insert("mount".to_owned(), serde_json::json!(args.mount));
-    map.insert("volume".to_owned(), serde_json::json!(args.volume));
-    map.insert("socket".to_owned(), serde_json::json!(args.socket));
-    map.insert("image".to_owned(), serde_json::json!(args.image));
-    map.insert("cmd".to_owned(), serde_json::json!(args.cmd));
-    let command = parse_command("machine", "create", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `machine start`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct MachineStartArgs {
     pub machines: Vec<String>,
-}
-
-/// Start created or exited machines
-#[uniffi::export]
-pub fn machine_start(args: MachineStartArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("machines".to_owned(), serde_json::json!(args.machines));
-    let command = parse_command("machine", "start", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
 }
 
 /// Arguments for `machine update`.
@@ -985,62 +850,11 @@ pub struct MachineUpdateArgs {
     pub machines: Vec<String>,
 }
 
-/// Update stopped machines. Omitted settings keep their saved values
-#[uniffi::export]
-pub fn machine_update(args: MachineUpdateArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    if let Some(value) = &args.network {
-        map.insert("network".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = args.cpus {
-        map.insert("cpus".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = args.memory {
-        map.insert("memory".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = args.pull {
-        map.insert("pull".to_owned(), serde_json::json!(value.as_str()));
-    }
-    map.insert("mount_add".to_owned(), serde_json::json!(args.mount_add));
-    map.insert(
-        "mount_remove".to_owned(),
-        serde_json::json!(args.mount_remove),
-    );
-    map.insert("socket_add".to_owned(), serde_json::json!(args.socket_add));
-    map.insert(
-        "socket_remove".to_owned(),
-        serde_json::json!(args.socket_remove),
-    );
-    map.insert("machines".to_owned(), serde_json::json!(args.machines));
-    let command = parse_command("machine", "update", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `machine reimage`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct MachineReimageArgs {
     pub machine: String,
     pub image: String,
-}
-
-/// Replace a stopped machine's root disk from an OCI image. Keep volumes and overrides
-#[uniffi::export]
-pub fn machine_reimage(args: MachineReimageArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("machine".to_owned(), serde_json::json!(args.machine));
-    map.insert("image".to_owned(), serde_json::json!(args.image));
-    let command = parse_command("machine", "reimage", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
 }
 
 /// Arguments for `machine stop`.
@@ -1050,41 +864,10 @@ pub struct MachineStopArgs {
     pub machines: Vec<String>,
 }
 
-/// Stop machines gracefully. The workload receives its configured stop signal (the image's StopSignal or SIGTERM by default). Each machine syncs, unmounts and powers off. Machines still running at the timeout are killed
-#[uniffi::export]
-pub fn machine_stop(args: MachineStopArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    if let Some(value) = args.time {
-        map.insert("time".to_owned(), serde_json::json!(value));
-    }
-    map.insert("machines".to_owned(), serde_json::json!(args.machines));
-    let command = parse_command("machine", "stop", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `machine kill`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct MachineKillArgs {
     pub machines: Vec<String>,
-}
-
-/// Forcibly terminate machines
-#[uniffi::export]
-pub fn machine_kill(args: MachineKillArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("machines".to_owned(), serde_json::json!(args.machines));
-    let command = parse_command("machine", "kill", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
 }
 
 /// Arguments for `machine ls`.
@@ -1093,65 +876,16 @@ pub struct MachineLsArgs {
     pub all: bool,
 }
 
-/// List machines
-#[uniffi::export]
-pub fn machine_ls(args: MachineLsArgs) -> Result<Vec<MachineSummaryRecord>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("all".to_owned(), serde_json::json!(args.all));
-    let command = parse_command("machine", "ls", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Machines(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `machine inspect`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct MachineInspectArgs {
     pub machines: Vec<String>,
 }
 
-/// Inspect machine configuration and state
-#[uniffi::export]
-pub fn machine_inspect(args: MachineInspectArgs) -> Result<Vec<MachineRecord>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("machines".to_owned(), serde_json::json!(args.machines));
-    let command = parse_command("machine", "inspect", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::MachineInspect(records, diagnostics) => {
-            if let Some(diagnostic) = diagnostics.into_iter().next() {
-                return Err(diagnostic_to_error(diagnostic));
-            }
-            Ok(records)
-        }
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `machine logs`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct MachineLogsArgs {
     pub machine: String,
-}
-
-/// Print a machine's console output from the kernel, guestd and workload
-#[uniffi::export]
-pub fn machine_logs(args: MachineLogsArgs) -> Result<MachineLogsStream, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("machine".to_owned(), serde_json::json!(args.machine));
-    let command = parse_command("machine", "logs", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    let _ = command;
-    Ok(MachineLogsStream {
-        engine,
-        machine: args.machine.clone(),
-        state: Mutex::new(LogsState::Unloaded),
-    })
 }
 
 /// Arguments for `machine exec`.
@@ -1166,73 +900,11 @@ pub struct MachineExecArgs {
     pub cmd: Vec<String>,
 }
 
-/// Run a command in a running machine
-#[uniffi::export]
-pub fn machine_exec(args: MachineExecArgs) -> Result<MachineExecStream, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert(
-        "interactive".to_owned(),
-        serde_json::json!(args.interactive),
-    );
-    map.insert("tty".to_owned(), serde_json::json!(args.tty));
-    if let Some(value) = &args.user {
-        map.insert("user".to_owned(), serde_json::json!(value));
-    }
-    if let Some(value) = &args.workdir {
-        map.insert("workdir".to_owned(), serde_json::json!(value));
-    }
-    map.insert("env".to_owned(), serde_json::json!(args.env));
-    map.insert("machine".to_owned(), serde_json::json!(args.machine));
-    map.insert("cmd".to_owned(), serde_json::json!(args.cmd));
-    let command = parse_command("machine", "exec", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    let Command::Machine(machine) = command else {
-        unreachable!()
-    };
-    let MachineCommand::Exec(exec_args) = *machine else {
-        unreachable!()
-    };
-    let machine = engine
-        .get(&exec_args.machine)
-        .map_err(ClankerdError::from)?;
-    let exec = machine
-        .exec_create(ExecConfig {
-            cmd: exec_args.cmd,
-            env: exec_args.env,
-            working_dir: exec_args
-                .workdir
-                .unwrap_or_else(|| INHERIT_WORKING_DIR.to_owned()),
-            user: exec_args.user.unwrap_or_default(),
-            tty: exec_args.tty,
-            attach_stdin: exec_args.interactive || exec_args.tty,
-            size: None,
-        })
-        .map_err(ClankerdError::from)?;
-    let streams = exec.start().map_err(ClankerdError::from)?;
-    Ok(MachineExecStream::new(streams, exec))
-}
-
 /// Arguments for `machine rm`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct MachineRmArgs {
     pub force: bool,
     pub machines: Vec<String>,
-}
-
-/// Remove machines, retaining named volumes
-#[uniffi::export]
-pub fn machine_rm(args: MachineRmArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("force".to_owned(), serde_json::json!(args.force));
-    map.insert("machines".to_owned(), serde_json::json!(args.machines));
-    let command = parse_command("machine", "rm", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
 }
 
 /// Arguments for `image pull`.
@@ -1241,38 +913,10 @@ pub struct ImagePullArgs {
     pub image: String,
 }
 
-/// Pull a linux/arm64 OCI image into the local cache
-#[uniffi::export]
-pub fn image_pull(args: ImagePullArgs) -> Result<OciImageRecord, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("image".to_owned(), serde_json::json!(args.image));
-    let command = parse_command("image", "pull", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::OciImage(record) => Ok(record),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `image ls`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct ImageLsArgs {
     pub no_trunc: bool,
-}
-
-/// List cached OCI images
-#[uniffi::export]
-pub fn image_ls(args: ImageLsArgs) -> Result<Vec<OciImageRecord>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("no_trunc".to_owned(), serde_json::json!(args.no_trunc));
-    let command = parse_command("image", "ls", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::OciImages(records, _) => Ok(records),
-        _ => unreachable!(),
-    }
 }
 
 /// Arguments for `image rm`.
@@ -1282,37 +926,9 @@ pub struct ImageRmArgs {
     pub images: Vec<String>,
 }
 
-/// Remove cached OCI images or references
-#[uniffi::export]
-pub fn image_rm(args: ImageRmArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("force".to_owned(), serde_json::json!(args.force));
-    map.insert("images".to_owned(), serde_json::json!(args.images));
-    let command = parse_command("image", "rm", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `network ls`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct NetworkLsArgs {}
-
-/// List virtual networks
-#[uniffi::export]
-pub fn network_ls(_args: NetworkLsArgs) -> Result<Vec<VirtualNetworkRecord>, ClankerdError> {
-    let engine = open_engine()?;
-    let map = serde_json::Map::new();
-    let command = parse_command("network", "ls", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::VirtualNetworks(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
 
 /// Arguments for `network create`.
 #[derive(Debug, Default, uniffi::Record)]
@@ -1323,52 +939,10 @@ pub struct NetworkCreateArgs {
     pub subnet: Vec<String>,
 }
 
-/// Create a virtual network
-#[uniffi::export]
-pub fn network_create(args: NetworkCreateArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("name".to_owned(), serde_json::json!(args.name));
-    if let Some(value) = args.mode {
-        map.insert("mode".to_owned(), serde_json::json!(value.as_str()));
-    }
-    if let Some(value) = &args.bridge_interface {
-        map.insert("bridge_interface".to_owned(), serde_json::json!(value));
-    }
-    map.insert("subnet".to_owned(), serde_json::json!(args.subnet));
-    let command = parse_command("network", "create", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `network inspect`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct NetworkInspectArgs {
     pub names: Vec<String>,
-}
-
-/// Inspect virtual network configuration and state
-#[uniffi::export]
-pub fn network_inspect(
-    args: NetworkInspectArgs,
-) -> Result<Vec<VirtualNetworkRecord>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("names".to_owned(), serde_json::json!(args.names));
-    let command = parse_command("network", "inspect", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::VirtualNetworkInspect(records, diagnostics) => {
-            if let Some(diagnostic) = diagnostics.into_iter().next() {
-                return Err(diagnostic_to_error(diagnostic));
-            }
-            Ok(records)
-        }
-        _ => unreachable!(),
-    }
 }
 
 /// Arguments for `network rm`.
@@ -1377,36 +951,9 @@ pub struct NetworkRmArgs {
     pub names: Vec<String>,
 }
 
-/// Remove unused virtual networks
-#[uniffi::export]
-pub fn network_rm(args: NetworkRmArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("names".to_owned(), serde_json::json!(args.names));
-    let command = parse_command("network", "rm", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `volume ls`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct VolumeLsArgs {}
-
-/// List named volumes
-#[uniffi::export]
-pub fn volume_ls(_args: VolumeLsArgs) -> Result<Vec<VolumeRecord>, ClankerdError> {
-    let engine = open_engine()?;
-    let map = serde_json::Map::new();
-    let command = parse_command("volume", "ls", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Volumes(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
 
 /// Arguments for `volume create`.
 #[derive(Debug, Default, uniffi::Record)]
@@ -1415,46 +962,10 @@ pub struct VolumeCreateArgs {
     pub name: String,
 }
 
-/// Create a named volume with a sparse backing disk
-#[uniffi::export]
-pub fn volume_create(args: VolumeCreateArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    if let Some(value) = args.size {
-        map.insert("size".to_owned(), serde_json::json!(value));
-    }
-    map.insert("name".to_owned(), serde_json::json!(args.name));
-    let command = parse_command("volume", "create", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `volume inspect`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct VolumeInspectArgs {
     pub names: Vec<String>,
-}
-
-/// Inspect named volumes
-#[uniffi::export]
-pub fn volume_inspect(args: VolumeInspectArgs) -> Result<Vec<VolumeRecord>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("names".to_owned(), serde_json::json!(args.names));
-    let command = parse_command("volume", "inspect", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::VolumeInspect(records, diagnostics) => {
-            if let Some(diagnostic) = diagnostics.into_iter().next() {
-                return Err(diagnostic_to_error(diagnostic));
-            }
-            Ok(records)
-        }
-        _ => unreachable!(),
-    }
 }
 
 /// Arguments for `volume rm`.
@@ -1463,67 +974,552 @@ pub struct VolumeRmArgs {
     pub names: Vec<String>,
 }
 
-/// Remove named volumes and their data. Volumes attached to machines are protected
-#[uniffi::export]
-pub fn volume_rm(args: VolumeRmArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let mut map = serde_json::Map::new();
-    map.insert("names".to_owned(), serde_json::json!(args.names));
-    let command = parse_command("volume", "rm", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `helper install`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct HelperInstallArgs {}
-
-/// Install this channel's network helper as a root LaunchDaemon, replacing any installed helper of the channel
-#[uniffi::export]
-pub fn helper_install(_args: HelperInstallArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let map = serde_json::Map::new();
-    let command = parse_command("helper", "install", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
 
 /// Arguments for `helper uninstall`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct HelperUninstallArgs {}
 
-/// Remove only this channel's network helper
-#[uniffi::export]
-pub fn helper_uninstall(_args: HelperUninstallArgs) -> Result<Vec<Operation>, ClankerdError> {
-    let engine = open_engine()?;
-    let map = serde_json::Map::new();
-    let command = parse_command("helper", "uninstall", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::Operations(records) => Ok(records),
-        _ => unreachable!(),
-    }
-}
-
 /// Arguments for `helper status`.
 #[derive(Debug, Default, uniffi::Record)]
 pub struct HelperStatusArgs {}
 
-/// Report whether this channel's network helper is installed and running, and whether its version matches this binary
 #[uniffi::export]
-pub fn helper_status(_args: HelperStatusArgs) -> Result<HelperStatusRecord, ClankerdError> {
-    let engine = open_engine()?;
-    let map = serde_json::Map::new();
-    let command = parse_command("helper", "status", &map)
-        .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
-        clankerd_commands::CommandResult::HelperStatus(record) => Ok(record),
-        _ => unreachable!(),
+impl ClankerdEngine {
+    /// Run a workload in a machine that is removed on exit unless detached
+    pub fn machine_run(&self, args: MachineRunArgs) -> Result<MachineRunResult, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("detach".to_owned(), serde_json::json!(args.detach));
+        if let Some(value) = &args.name {
+            map.insert("name".to_owned(), serde_json::json!(value));
+        }
+        map.insert("env".to_owned(), serde_json::json!(args.env));
+        if let Some(value) = &args.user {
+            map.insert("user".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = &args.workdir {
+            map.insert("workdir".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = &args.entrypoint {
+            map.insert("entrypoint".to_owned(), serde_json::json!(value));
+        }
+        map.insert(
+            "interactive".to_owned(),
+            serde_json::json!(args.interactive),
+        );
+        map.insert("tty".to_owned(), serde_json::json!(args.tty));
+        if let Some(value) = &args.stop_signal {
+            map.insert("stop_signal".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = &args.network {
+            map.insert("network".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = args.cpus {
+            map.insert("cpus".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = args.memory {
+            map.insert("memory".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = args.pull {
+            map.insert("pull".to_owned(), serde_json::json!(value.as_str()));
+        }
+        map.insert("mount".to_owned(), serde_json::json!(args.mount));
+        map.insert("volume".to_owned(), serde_json::json!(args.volume));
+        map.insert("socket".to_owned(), serde_json::json!(args.socket));
+        map.insert("image".to_owned(), serde_json::json!(args.image));
+        map.insert("cmd".to_owned(), serde_json::json!(args.cmd));
+        let command = parse_command("machine", "run", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        // Foreground runs cannot go through execute(): it returns
+        // "requires a streaming caller" for a non-detached Run, as it
+        // does for Exec. The CLI and MCP use the same direct
+        // create + start_attached path, so this is the shared one.
+        let Command::Machine(machine) = command else {
+            unreachable!()
+        };
+        match *machine {
+            MachineCommand::Run(run) if run.detach => match execute(
+                || Ok(self.engine.clone()),
+                Command::Machine(Box::new(MachineCommand::Run(run))),
+            )
+            .map_err(ClankerdError::from)?
+            {
+                clankerd_commands::CommandResult::Operations(operations) => {
+                    Ok(MachineRunResult::Detached(operations))
+                }
+                _ => unreachable!(),
+            },
+            MachineCommand::Run(run) => {
+                let machine = create(&self.engine, run.create).map_err(ClankerdError::from)?;
+                let streams = machine.start_attached(None).map_err(|error| {
+                    // The start error is the one to report, as in the CLI.
+                    let _ = finish_foreground(&machine);
+                    ClankerdError::from(error)
+                })?;
+                Ok(MachineRunResult::Foreground(Arc::new(
+                    MachineRunStream::new(machine, streams),
+                )))
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Create a machine without starting it
+    pub fn machine_create(&self, args: MachineCreateArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        if let Some(value) = &args.name {
+            map.insert("name".to_owned(), serde_json::json!(value));
+        }
+        map.insert("env".to_owned(), serde_json::json!(args.env));
+        if let Some(value) = &args.user {
+            map.insert("user".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = &args.workdir {
+            map.insert("workdir".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = &args.entrypoint {
+            map.insert("entrypoint".to_owned(), serde_json::json!(value));
+        }
+        map.insert(
+            "interactive".to_owned(),
+            serde_json::json!(args.interactive),
+        );
+        map.insert("tty".to_owned(), serde_json::json!(args.tty));
+        if let Some(value) = &args.stop_signal {
+            map.insert("stop_signal".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = &args.network {
+            map.insert("network".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = args.cpus {
+            map.insert("cpus".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = args.memory {
+            map.insert("memory".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = args.pull {
+            map.insert("pull".to_owned(), serde_json::json!(value.as_str()));
+        }
+        map.insert("mount".to_owned(), serde_json::json!(args.mount));
+        map.insert("volume".to_owned(), serde_json::json!(args.volume));
+        map.insert("socket".to_owned(), serde_json::json!(args.socket));
+        map.insert("image".to_owned(), serde_json::json!(args.image));
+        map.insert("cmd".to_owned(), serde_json::json!(args.cmd));
+        let command = parse_command("machine", "create", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Start created or exited machines
+    pub fn machine_start(&self, args: MachineStartArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("machines".to_owned(), serde_json::json!(args.machines));
+        let command = parse_command("machine", "start", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Update stopped machines. Omitted settings keep their saved values
+    pub fn machine_update(&self, args: MachineUpdateArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        if let Some(value) = &args.network {
+            map.insert("network".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = args.cpus {
+            map.insert("cpus".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = args.memory {
+            map.insert("memory".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = args.pull {
+            map.insert("pull".to_owned(), serde_json::json!(value.as_str()));
+        }
+        map.insert("mount_add".to_owned(), serde_json::json!(args.mount_add));
+        map.insert(
+            "mount_remove".to_owned(),
+            serde_json::json!(args.mount_remove),
+        );
+        map.insert("socket_add".to_owned(), serde_json::json!(args.socket_add));
+        map.insert(
+            "socket_remove".to_owned(),
+            serde_json::json!(args.socket_remove),
+        );
+        map.insert("machines".to_owned(), serde_json::json!(args.machines));
+        let command = parse_command("machine", "update", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Replace a stopped machine's root disk from an OCI image. Keep volumes and overrides
+    pub fn machine_reimage(
+        &self,
+        args: MachineReimageArgs,
+    ) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("machine".to_owned(), serde_json::json!(args.machine));
+        map.insert("image".to_owned(), serde_json::json!(args.image));
+        let command = parse_command("machine", "reimage", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Stop machines gracefully. The workload receives its configured stop signal (the image's StopSignal or SIGTERM by default). Each machine syncs, unmounts and powers off. Machines still running at the timeout are killed
+    pub fn machine_stop(&self, args: MachineStopArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        if let Some(value) = args.time {
+            map.insert("time".to_owned(), serde_json::json!(value));
+        }
+        map.insert("machines".to_owned(), serde_json::json!(args.machines));
+        let command = parse_command("machine", "stop", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Forcibly terminate machines
+    pub fn machine_kill(&self, args: MachineKillArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("machines".to_owned(), serde_json::json!(args.machines));
+        let command = parse_command("machine", "kill", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// List machines
+    pub fn machine_ls(
+        &self,
+        args: MachineLsArgs,
+    ) -> Result<Vec<MachineSummaryRecord>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("all".to_owned(), serde_json::json!(args.all));
+        let command = parse_command("machine", "ls", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Machines(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Inspect machine configuration and state
+    pub fn machine_inspect(
+        &self,
+        args: MachineInspectArgs,
+    ) -> Result<MachineInspection, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("machines".to_owned(), serde_json::json!(args.machines));
+        let command = parse_command("machine", "inspect", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::MachineInspect(records, mut diagnostics) => {
+                if records.is_empty() && !diagnostics.is_empty() {
+                    return Err(diagnostic_to_error(diagnostics.remove(0)));
+                }
+                Ok(MachineInspection {
+                    records,
+                    diagnostics,
+                })
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Print a machine's console output from the kernel, guestd and workload
+    pub fn machine_logs(&self, args: MachineLogsArgs) -> Result<MachineLogsStream, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("machine".to_owned(), serde_json::json!(args.machine));
+        let command = parse_command("machine", "logs", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        let _ = command;
+        Ok(MachineLogsStream {
+            engine: self.engine.clone(),
+            machine: args.machine.clone(),
+            state: Mutex::new(LogsState::Unloaded),
+        })
+    }
+
+    /// Run a command in a running machine
+    pub fn machine_exec(&self, args: MachineExecArgs) -> Result<MachineExecStream, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert(
+            "interactive".to_owned(),
+            serde_json::json!(args.interactive),
+        );
+        map.insert("tty".to_owned(), serde_json::json!(args.tty));
+        if let Some(value) = &args.user {
+            map.insert("user".to_owned(), serde_json::json!(value));
+        }
+        if let Some(value) = &args.workdir {
+            map.insert("workdir".to_owned(), serde_json::json!(value));
+        }
+        map.insert("env".to_owned(), serde_json::json!(args.env));
+        map.insert("machine".to_owned(), serde_json::json!(args.machine));
+        map.insert("cmd".to_owned(), serde_json::json!(args.cmd));
+        let command = parse_command("machine", "exec", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        let Command::Machine(machine) = command else {
+            unreachable!()
+        };
+        let MachineCommand::Exec(exec_args) = *machine else {
+            unreachable!()
+        };
+        let machine = self
+            .engine
+            .get(&exec_args.machine)
+            .map_err(ClankerdError::from)?;
+        let exec = machine
+            .exec_create(ExecConfig {
+                cmd: exec_args.cmd,
+                env: exec_args.env,
+                working_dir: exec_args
+                    .workdir
+                    .unwrap_or_else(|| INHERIT_WORKING_DIR.to_owned()),
+                user: exec_args.user.unwrap_or_default(),
+                tty: exec_args.tty,
+                attach_stdin: exec_args.interactive || exec_args.tty,
+                size: None,
+            })
+            .map_err(ClankerdError::from)?;
+        let streams = exec.start().map_err(ClankerdError::from)?;
+        Ok(MachineExecStream::new(streams, exec))
+    }
+
+    /// Remove machines, retaining named volumes
+    pub fn machine_rm(&self, args: MachineRmArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("force".to_owned(), serde_json::json!(args.force));
+        map.insert("machines".to_owned(), serde_json::json!(args.machines));
+        let command = parse_command("machine", "rm", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Pull a linux/arm64 OCI image into the local cache
+    pub fn image_pull(&self, args: ImagePullArgs) -> Result<OciImageRecord, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("image".to_owned(), serde_json::json!(args.image));
+        let command = parse_command("image", "pull", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::OciImage(record) => Ok(record),
+            _ => unreachable!(),
+        }
+    }
+
+    /// List cached OCI images
+    pub fn image_ls(&self, args: ImageLsArgs) -> Result<Vec<OciImageRecord>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("no_trunc".to_owned(), serde_json::json!(args.no_trunc));
+        let command = parse_command("image", "ls", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::OciImages(records, _) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Remove cached OCI images or references
+    pub fn image_rm(&self, args: ImageRmArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("force".to_owned(), serde_json::json!(args.force));
+        map.insert("images".to_owned(), serde_json::json!(args.images));
+        let command = parse_command("image", "rm", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// List virtual networks
+    pub fn network_ls(
+        &self,
+        _args: NetworkLsArgs,
+    ) -> Result<Vec<VirtualNetworkRecord>, ClankerdError> {
+        let map = serde_json::Map::new();
+        let command = parse_command("network", "ls", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::VirtualNetworks(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Create a virtual network
+    pub fn network_create(&self, args: NetworkCreateArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("name".to_owned(), serde_json::json!(args.name));
+        if let Some(value) = args.mode {
+            map.insert("mode".to_owned(), serde_json::json!(value.as_str()));
+        }
+        if let Some(value) = &args.bridge_interface {
+            map.insert("bridge_interface".to_owned(), serde_json::json!(value));
+        }
+        map.insert("subnet".to_owned(), serde_json::json!(args.subnet));
+        let command = parse_command("network", "create", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Inspect virtual network configuration and state
+    pub fn network_inspect(
+        &self,
+        args: NetworkInspectArgs,
+    ) -> Result<VirtualNetworkInspection, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("names".to_owned(), serde_json::json!(args.names));
+        let command = parse_command("network", "inspect", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::VirtualNetworkInspect(records, mut diagnostics) => {
+                if records.is_empty() && !diagnostics.is_empty() {
+                    return Err(diagnostic_to_error(diagnostics.remove(0)));
+                }
+                Ok(VirtualNetworkInspection {
+                    records,
+                    diagnostics,
+                })
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Remove unused virtual networks
+    pub fn network_rm(&self, args: NetworkRmArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("names".to_owned(), serde_json::json!(args.names));
+        let command = parse_command("network", "rm", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// List named volumes
+    pub fn volume_ls(&self, _args: VolumeLsArgs) -> Result<Vec<VolumeRecord>, ClankerdError> {
+        let map = serde_json::Map::new();
+        let command = parse_command("volume", "ls", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Volumes(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Create a named volume with a sparse backing disk
+    pub fn volume_create(&self, args: VolumeCreateArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        if let Some(value) = args.size {
+            map.insert("size".to_owned(), serde_json::json!(value));
+        }
+        map.insert("name".to_owned(), serde_json::json!(args.name));
+        let command = parse_command("volume", "create", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Inspect named volumes
+    pub fn volume_inspect(
+        &self,
+        args: VolumeInspectArgs,
+    ) -> Result<VolumeInspection, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("names".to_owned(), serde_json::json!(args.names));
+        let command = parse_command("volume", "inspect", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::VolumeInspect(records, mut diagnostics) => {
+                if records.is_empty() && !diagnostics.is_empty() {
+                    return Err(diagnostic_to_error(diagnostics.remove(0)));
+                }
+                Ok(VolumeInspection {
+                    records,
+                    diagnostics,
+                })
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Remove named volumes and their data. Volumes attached to machines are protected
+    pub fn volume_rm(&self, args: VolumeRmArgs) -> Result<Vec<Operation>, ClankerdError> {
+        let mut map = serde_json::Map::new();
+        map.insert("names".to_owned(), serde_json::json!(args.names));
+        let command = parse_command("volume", "rm", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Install this channel's network helper as a root LaunchDaemon, replacing any installed helper of the channel
+    pub fn helper_install(
+        &self,
+        _args: HelperInstallArgs,
+    ) -> Result<Vec<Operation>, ClankerdError> {
+        let map = serde_json::Map::new();
+        let command = parse_command("helper", "install", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Remove only this channel's network helper
+    pub fn helper_uninstall(
+        &self,
+        _args: HelperUninstallArgs,
+    ) -> Result<Vec<Operation>, ClankerdError> {
+        let map = serde_json::Map::new();
+        let command = parse_command("helper", "uninstall", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::Operations(records) => Ok(records),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Report whether this channel's network helper is installed and running, and whether its version matches this binary
+    pub fn helper_status(
+        &self,
+        _args: HelperStatusArgs,
+    ) -> Result<HelperStatusRecord, ClankerdError> {
+        let map = serde_json::Map::new();
+        let command = parse_command("helper", "status", &map)
+            .map_err(|message| ClankerdError::InvalidParameter { message })?;
+        match execute(|| Ok(self.engine.clone()), command).map_err(ClankerdError::from)? {
+            clankerd_commands::CommandResult::HelperStatus(record) => Ok(record),
+            _ => unreachable!(),
+        }
     }
 }

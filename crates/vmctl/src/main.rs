@@ -78,8 +78,8 @@ fn run_foreground(machine: MachineHandle, tty: bool, interactive: bool) -> Resul
                     let _ = resize(rows, cols);
                 })
             });
-        let _ = running.stop(Duration::from_secs(10));
-        let _ = completed.send(status);
+        let cleanup = finish_foreground(&running);
+        let _ = completed.send((status, cleanup));
     });
 
     let mut forwarded = false;
@@ -87,16 +87,16 @@ fn run_foreground(machine: MachineHandle, tty: bool, interactive: bool) -> Resul
         let status = result.recv_timeout(Duration::from_millis(20));
         let interrupts = INTERRUPTS.load(Ordering::Relaxed);
         if interrupts >= 2 {
-            remove_foreground(&machine, true);
+            report_cleanup(&machine, remove_foreground(&machine, true));
             return Ok(128 + libc::SIGINT as u8);
         }
         match status {
-            Ok(status) => {
-                remove_foreground(&machine, false);
+            Ok((status, cleanup)) => {
+                report_cleanup(&machine, cleanup);
                 return Ok(status?.exit_code as u8);
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                remove_foreground(&machine, true);
+                report_cleanup(&machine, remove_foreground(&machine, true));
                 return Err(Error::unavailable("foreground run ended without a result"));
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -123,17 +123,8 @@ fn run_foreground(machine: MachineHandle, tty: bool, interactive: bool) -> Resul
     }
 }
 
-fn remove_foreground(machine: &MachineHandle, force: bool) {
-    let removal = machine.remove(force).or_else(|error| {
-        if force || error.kind() == ErrorKind::NotFound {
-            Err(error)
-        } else {
-            machine.remove(true)
-        }
-    });
-    if let Err(error) = removal
-        && error.kind() != ErrorKind::NotFound
-    {
+fn report_cleanup(machine: &MachineHandle, cleanup: Result<(), Error>) {
+    if let Err(error) = cleanup {
         let _ = writeln!(
             std::io::stderr(),
             "Error: {}: cleanup: {error}",

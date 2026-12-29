@@ -624,13 +624,121 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 /**
- * A long-lived engine, for `refresh()` and the events stream.
+ * One open engine; every contract command is a method on it.
  */
 public protocol ClankerdEngineProtocol: AnyObject, Sendable {
     
     func events() throws  -> EngineEventsStream
     
-    func machineLs(all: Bool) throws  -> [MachineSummaryRecord]
+    /**
+     * Install this channel's network helper as a root LaunchDaemon, replacing any installed helper of the channel
+     */
+    func helperInstall(args: HelperInstallArgs) throws  -> [Operation]
+    
+    /**
+     * Report whether this channel's network helper is installed and running, and whether its version matches this binary
+     */
+    func helperStatus(args: HelperStatusArgs) throws  -> HelperStatusRecord
+    
+    /**
+     * Remove only this channel's network helper
+     */
+    func helperUninstall(args: HelperUninstallArgs) throws  -> [Operation]
+    
+    /**
+     * List cached OCI images
+     */
+    func imageLs(args: ImageLsArgs) throws  -> [OciImageRecord]
+    
+    /**
+     * Pull a linux/arm64 OCI image into the local cache
+     */
+    func imagePull(args: ImagePullArgs) throws  -> OciImageRecord
+    
+    /**
+     * Remove cached OCI images or references
+     */
+    func imageRm(args: ImageRmArgs) throws  -> [Operation]
+    
+    /**
+     * Create a machine without starting it
+     */
+    func machineCreate(args: MachineCreateArgs) throws  -> [Operation]
+    
+    /**
+     * Run a command in a running machine
+     */
+    func machineExec(args: MachineExecArgs) throws  -> MachineExecStream
+    
+    /**
+     * Inspect machine configuration and state
+     */
+    func machineInspect(args: MachineInspectArgs) throws  -> MachineInspection
+    
+    /**
+     * Forcibly terminate machines
+     */
+    func machineKill(args: MachineKillArgs) throws  -> [Operation]
+    
+    /**
+     * Print a machine's console output from the kernel, guestd and workload
+     */
+    func machineLogs(args: MachineLogsArgs) throws  -> MachineLogsStream
+    
+    /**
+     * List machines
+     */
+    func machineLs(args: MachineLsArgs) throws  -> [MachineSummaryRecord]
+    
+    /**
+     * Replace a stopped machine's root disk from an OCI image. Keep volumes and overrides
+     */
+    func machineReimage(args: MachineReimageArgs) throws  -> [Operation]
+    
+    /**
+     * Remove machines, retaining named volumes
+     */
+    func machineRm(args: MachineRmArgs) throws  -> [Operation]
+    
+    /**
+     * Run a workload in a machine that is removed on exit unless detached
+     */
+    func machineRun(args: MachineRunArgs) throws  -> MachineRunResult
+    
+    /**
+     * Start created or exited machines
+     */
+    func machineStart(args: MachineStartArgs) throws  -> [Operation]
+    
+    /**
+     * Stop machines gracefully. The workload receives its configured stop signal (the image's StopSignal or SIGTERM by default). Each machine syncs, unmounts and powers off. Machines still running at the timeout are killed
+     */
+    func machineStop(args: MachineStopArgs) throws  -> [Operation]
+    
+    /**
+     * Update stopped machines. Omitted settings keep their saved values
+     */
+    func machineUpdate(args: MachineUpdateArgs) throws  -> [Operation]
+    
+    /**
+     * Create a virtual network
+     */
+    func networkCreate(args: NetworkCreateArgs) throws  -> [Operation]
+    
+    /**
+     * Inspect virtual network configuration and state
+     */
+    func networkInspect(args: NetworkInspectArgs) throws  -> VirtualNetworkInspection
+    
+    /**
+     * List virtual networks
+     */
+    func networkLs(args: NetworkLsArgs) throws  -> [VirtualNetworkRecord]
+    
+    /**
+     * Remove unused virtual networks
+     */
+    func networkRm(args: NetworkRmArgs) throws  -> [Operation]
     
     /**
      * Re-reads the store and reconciles machines whose VMM process
@@ -638,9 +746,29 @@ public protocol ClankerdEngineProtocol: AnyObject, Sendable {
      */
     func refresh() throws 
     
+    /**
+     * Create a named volume with a sparse backing disk
+     */
+    func volumeCreate(args: VolumeCreateArgs) throws  -> [Operation]
+    
+    /**
+     * Inspect named volumes
+     */
+    func volumeInspect(args: VolumeInspectArgs) throws  -> VolumeInspection
+    
+    /**
+     * List named volumes
+     */
+    func volumeLs(args: VolumeLsArgs) throws  -> [VolumeRecord]
+    
+    /**
+     * Remove named volumes and their data. Volumes attached to machines are protected
+     */
+    func volumeRm(args: VolumeRmArgs) throws  -> [Operation]
+    
 }
 /**
- * A long-lived engine, for `refresh()` and the events stream.
+ * One open engine; every contract command is a method on it.
  */
 open class ClankerdEngine: ClankerdEngineProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -704,12 +832,288 @@ open func events()throws  -> EngineEventsStream  {
 })
 }
     
-open func machineLs(all: Bool)throws  -> [MachineSummaryRecord]  {
+    /**
+     * Install this channel's network helper as a root LaunchDaemon, replacing any installed helper of the channel
+     */
+open func helperInstall(args: HelperInstallArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_helper_install(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeHelperInstallArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Report whether this channel's network helper is installed and running, and whether its version matches this binary
+     */
+open func helperStatus(args: HelperStatusArgs)throws  -> HelperStatusRecord  {
+    return try  FfiConverterTypeHelperStatusRecord_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_helper_status(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeHelperStatusArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Remove only this channel's network helper
+     */
+open func helperUninstall(args: HelperUninstallArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_helper_uninstall(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeHelperUninstallArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * List cached OCI images
+     */
+open func imageLs(args: ImageLsArgs)throws  -> [OciImageRecord]  {
+    return try  FfiConverterSequenceTypeOciImageRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_image_ls(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeImageLsArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Pull a linux/arm64 OCI image into the local cache
+     */
+open func imagePull(args: ImagePullArgs)throws  -> OciImageRecord  {
+    return try  FfiConverterTypeOciImageRecord_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_image_pull(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeImagePullArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Remove cached OCI images or references
+     */
+open func imageRm(args: ImageRmArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_image_rm(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeImageRmArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Create a machine without starting it
+     */
+open func machineCreate(args: MachineCreateArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_create(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineCreateArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Run a command in a running machine
+     */
+open func machineExec(args: MachineExecArgs)throws  -> MachineExecStream  {
+    return try  FfiConverterTypeMachineExecStream_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_exec(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineExecArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Inspect machine configuration and state
+     */
+open func machineInspect(args: MachineInspectArgs)throws  -> MachineInspection  {
+    return try  FfiConverterTypeMachineInspection_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_inspect(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineInspectArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Forcibly terminate machines
+     */
+open func machineKill(args: MachineKillArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_kill(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineKillArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Print a machine's console output from the kernel, guestd and workload
+     */
+open func machineLogs(args: MachineLogsArgs)throws  -> MachineLogsStream  {
+    return try  FfiConverterTypeMachineLogsStream_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_logs(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineLogsArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * List machines
+     */
+open func machineLs(args: MachineLsArgs)throws  -> [MachineSummaryRecord]  {
     return try  FfiConverterSequenceTypeMachineSummaryRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
         uniffiCallStatus in
     uniffi_clankerd_ffi_fn_method_clankerdengine_machine_ls(
             self.uniffiCloneHandle(),
-        FfiConverterBool.lower(all),uniffiCallStatus
+        FfiConverterTypeMachineLsArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Replace a stopped machine's root disk from an OCI image. Keep volumes and overrides
+     */
+open func machineReimage(args: MachineReimageArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_reimage(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineReimageArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Remove machines, retaining named volumes
+     */
+open func machineRm(args: MachineRmArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_rm(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineRmArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Run a workload in a machine that is removed on exit unless detached
+     */
+open func machineRun(args: MachineRunArgs)throws  -> MachineRunResult  {
+    return try  FfiConverterTypeMachineRunResult_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_run(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineRunArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Start created or exited machines
+     */
+open func machineStart(args: MachineStartArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_start(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineStartArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Stop machines gracefully. The workload receives its configured stop signal (the image's StopSignal or SIGTERM by default). Each machine syncs, unmounts and powers off. Machines still running at the timeout are killed
+     */
+open func machineStop(args: MachineStopArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_stop(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineStopArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Update stopped machines. Omitted settings keep their saved values
+     */
+open func machineUpdate(args: MachineUpdateArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_machine_update(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMachineUpdateArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Create a virtual network
+     */
+open func networkCreate(args: NetworkCreateArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_network_create(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeNetworkCreateArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Inspect virtual network configuration and state
+     */
+open func networkInspect(args: NetworkInspectArgs)throws  -> VirtualNetworkInspection  {
+    return try  FfiConverterTypeVirtualNetworkInspection_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_network_inspect(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeNetworkInspectArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * List virtual networks
+     */
+open func networkLs(args: NetworkLsArgs)throws  -> [VirtualNetworkRecord]  {
+    return try  FfiConverterSequenceTypeVirtualNetworkRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_network_ls(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeNetworkLsArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Remove unused virtual networks
+     */
+open func networkRm(args: NetworkRmArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_network_rm(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeNetworkRmArgs_lower(args),uniffiCallStatus
     )
 })
 }
@@ -724,6 +1128,58 @@ open func refresh()throws   {try rustCallWithError(FfiConverterTypeClankerdError
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Create a named volume with a sparse backing disk
+     */
+open func volumeCreate(args: VolumeCreateArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_volume_create(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVolumeCreateArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Inspect named volumes
+     */
+open func volumeInspect(args: VolumeInspectArgs)throws  -> VolumeInspection  {
+    return try  FfiConverterTypeVolumeInspection_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_volume_inspect(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVolumeInspectArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * List named volumes
+     */
+open func volumeLs(args: VolumeLsArgs)throws  -> [VolumeRecord]  {
+    return try  FfiConverterSequenceTypeVolumeRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_volume_ls(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVolumeLsArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Remove named volumes and their data. Volumes attached to machines are protected
+     */
+open func volumeRm(args: VolumeRmArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_clankerdengine_volume_rm(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeVolumeRmArgs_lower(args),uniffiCallStatus
+    )
+})
 }
     
 
@@ -2303,6 +2759,63 @@ public func FfiConverterTypeMachineInspectArgs_lift(_ buf: RustBuffer) throws ->
 
 
 /**
+ * The records found and one diagnostic per reference that failed.
+ */
+public struct MachineInspection: Equatable, Hashable {
+    public var records: [MachineRecord]
+    public var diagnostics: [Diagnostic]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(records: [MachineRecord], diagnostics: [Diagnostic]) {
+        self.records = records
+        self.diagnostics = diagnostics
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MachineInspection: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMachineInspection: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MachineInspection {
+        return
+            try MachineInspection(
+                records: FfiConverterSequenceTypeMachineRecord.read(from: &buf), 
+                diagnostics: FfiConverterSequenceTypeDiagnostic.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MachineInspection, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeMachineRecord.write(value.records, into: &buf)
+        FfiConverterSequenceTypeDiagnostic.write(value.diagnostics, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMachineInspection_lift(_ buf: RustBuffer) throws -> MachineInspection {
+    return try FfiConverterTypeMachineInspection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMachineInspection_lower(_ value: MachineInspection) -> RustBuffer {
+    return FfiConverterTypeMachineInspection.lower(value)
+}
+
+
+/**
  * Arguments for `machine kill`.
  */
 public struct MachineKillArgs: Equatable, Hashable {
@@ -3111,6 +3624,63 @@ public func FfiConverterTypeNetworkRmArgs_lift(_ buf: RustBuffer) throws -> Netw
 
 
 /**
+ * The records found and one diagnostic per reference that failed.
+ */
+public struct VirtualNetworkInspection: Equatable, Hashable {
+    public var records: [VirtualNetworkRecord]
+    public var diagnostics: [Diagnostic]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(records: [VirtualNetworkRecord], diagnostics: [Diagnostic]) {
+        self.records = records
+        self.diagnostics = diagnostics
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VirtualNetworkInspection: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVirtualNetworkInspection: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VirtualNetworkInspection {
+        return
+            try VirtualNetworkInspection(
+                records: FfiConverterSequenceTypeVirtualNetworkRecord.read(from: &buf), 
+                diagnostics: FfiConverterSequenceTypeDiagnostic.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VirtualNetworkInspection, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeVirtualNetworkRecord.write(value.records, into: &buf)
+        FfiConverterSequenceTypeDiagnostic.write(value.diagnostics, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVirtualNetworkInspection_lift(_ buf: RustBuffer) throws -> VirtualNetworkInspection {
+    return try FfiConverterTypeVirtualNetworkInspection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVirtualNetworkInspection_lower(_ value: VirtualNetworkInspection) -> RustBuffer {
+    return FfiConverterTypeVirtualNetworkInspection.lower(value)
+}
+
+
+/**
  * Arguments for `volume create`.
  */
 public struct VolumeCreateArgs: Equatable, Hashable {
@@ -3217,6 +3787,63 @@ public func FfiConverterTypeVolumeInspectArgs_lift(_ buf: RustBuffer) throws -> 
 #endif
 @Sendable public func FfiConverterTypeVolumeInspectArgs_lower(_ value: VolumeInspectArgs) -> RustBuffer {
     return FfiConverterTypeVolumeInspectArgs.lower(value)
+}
+
+
+/**
+ * The records found and one diagnostic per reference that failed.
+ */
+public struct VolumeInspection: Equatable, Hashable {
+    public var records: [VolumeRecord]
+    public var diagnostics: [Diagnostic]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(records: [VolumeRecord], diagnostics: [Diagnostic]) {
+        self.records = records
+        self.diagnostics = diagnostics
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VolumeInspection: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVolumeInspection: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VolumeInspection {
+        return
+            try VolumeInspection(
+                records: FfiConverterSequenceTypeVolumeRecord.read(from: &buf), 
+                diagnostics: FfiConverterSequenceTypeDiagnostic.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VolumeInspection, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeVolumeRecord.write(value.records, into: &buf)
+        FfiConverterSequenceTypeDiagnostic.write(value.diagnostics, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVolumeInspection_lift(_ buf: RustBuffer) throws -> VolumeInspection {
+    return try FfiConverterTypeVolumeInspection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVolumeInspection_lower(_ value: VolumeInspection) -> RustBuffer {
+    return FfiConverterTypeVolumeInspection.lower(value)
 }
 
 
@@ -4019,6 +4646,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDiagnostic: FfiConverterRustBuffer {
+    typealias SwiftType = [Diagnostic]
+
+    public static func write(_ value: [Diagnostic], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDiagnostic.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Diagnostic] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Diagnostic]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDiagnostic.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeMachineRecord: FfiConverterRustBuffer {
     typealias SwiftType = [MachineRecord]
 
@@ -4221,292 +4873,6 @@ public func engineOpen(options: BridgeEngineOptions)throws  -> ClankerdEngine  {
     )
 })
 }
-/**
- * Install this channel's network helper as a root LaunchDaemon, replacing any installed helper of the channel
- */
-public func helperInstall(args: HelperInstallArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_helper_install(
-        FfiConverterTypeHelperInstallArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Report whether this channel's network helper is installed and running, and whether its version matches this binary
- */
-public func helperStatus(args: HelperStatusArgs)throws  -> HelperStatusRecord  {
-    return try  FfiConverterTypeHelperStatusRecord_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_helper_status(
-        FfiConverterTypeHelperStatusArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Remove only this channel's network helper
- */
-public func helperUninstall(args: HelperUninstallArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_helper_uninstall(
-        FfiConverterTypeHelperUninstallArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * List cached OCI images
- */
-public func imageLs(args: ImageLsArgs)throws  -> [OciImageRecord]  {
-    return try  FfiConverterSequenceTypeOciImageRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_image_ls(
-        FfiConverterTypeImageLsArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Pull a linux/arm64 OCI image into the local cache
- */
-public func imagePull(args: ImagePullArgs)throws  -> OciImageRecord  {
-    return try  FfiConverterTypeOciImageRecord_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_image_pull(
-        FfiConverterTypeImagePullArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Remove cached OCI images or references
- */
-public func imageRm(args: ImageRmArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_image_rm(
-        FfiConverterTypeImageRmArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Create a machine without starting it
- */
-public func machineCreate(args: MachineCreateArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_create(
-        FfiConverterTypeMachineCreateArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Run a command in a running machine
- */
-public func machineExec(args: MachineExecArgs)throws  -> MachineExecStream  {
-    return try  FfiConverterTypeMachineExecStream_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_exec(
-        FfiConverterTypeMachineExecArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Inspect machine configuration and state
- */
-public func machineInspect(args: MachineInspectArgs)throws  -> [MachineRecord]  {
-    return try  FfiConverterSequenceTypeMachineRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_inspect(
-        FfiConverterTypeMachineInspectArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Forcibly terminate machines
- */
-public func machineKill(args: MachineKillArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_kill(
-        FfiConverterTypeMachineKillArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Print a machine's console output from the kernel, guestd and workload
- */
-public func machineLogs(args: MachineLogsArgs)throws  -> MachineLogsStream  {
-    return try  FfiConverterTypeMachineLogsStream_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_logs(
-        FfiConverterTypeMachineLogsArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * List machines
- */
-public func machineLs(args: MachineLsArgs)throws  -> [MachineSummaryRecord]  {
-    return try  FfiConverterSequenceTypeMachineSummaryRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_ls(
-        FfiConverterTypeMachineLsArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Replace a stopped machine's root disk from an OCI image. Keep volumes and overrides
- */
-public func machineReimage(args: MachineReimageArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_reimage(
-        FfiConverterTypeMachineReimageArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Remove machines, retaining named volumes
- */
-public func machineRm(args: MachineRmArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_rm(
-        FfiConverterTypeMachineRmArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Run a workload in a machine that is removed on exit unless detached
- */
-public func machineRun(args: MachineRunArgs)throws  -> MachineRunResult  {
-    return try  FfiConverterTypeMachineRunResult_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_run(
-        FfiConverterTypeMachineRunArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Start created or exited machines
- */
-public func machineStart(args: MachineStartArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_start(
-        FfiConverterTypeMachineStartArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Stop machines gracefully. The workload receives its configured stop signal (the image's StopSignal or SIGTERM by default). Each machine syncs, unmounts and powers off. Machines still running at the timeout are killed
- */
-public func machineStop(args: MachineStopArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_stop(
-        FfiConverterTypeMachineStopArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Update stopped machines. Omitted settings keep their saved values
- */
-public func machineUpdate(args: MachineUpdateArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_machine_update(
-        FfiConverterTypeMachineUpdateArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Create a virtual network
- */
-public func networkCreate(args: NetworkCreateArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_network_create(
-        FfiConverterTypeNetworkCreateArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Inspect virtual network configuration and state
- */
-public func networkInspect(args: NetworkInspectArgs)throws  -> [VirtualNetworkRecord]  {
-    return try  FfiConverterSequenceTypeVirtualNetworkRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_network_inspect(
-        FfiConverterTypeNetworkInspectArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * List virtual networks
- */
-public func networkLs(args: NetworkLsArgs)throws  -> [VirtualNetworkRecord]  {
-    return try  FfiConverterSequenceTypeVirtualNetworkRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_network_ls(
-        FfiConverterTypeNetworkLsArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Remove unused virtual networks
- */
-public func networkRm(args: NetworkRmArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_network_rm(
-        FfiConverterTypeNetworkRmArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Create a named volume with a sparse backing disk
- */
-public func volumeCreate(args: VolumeCreateArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_volume_create(
-        FfiConverterTypeVolumeCreateArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Inspect named volumes
- */
-public func volumeInspect(args: VolumeInspectArgs)throws  -> [VolumeRecord]  {
-    return try  FfiConverterSequenceTypeVolumeRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_volume_inspect(
-        FfiConverterTypeVolumeInspectArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * List named volumes
- */
-public func volumeLs(args: VolumeLsArgs)throws  -> [VolumeRecord]  {
-    return try  FfiConverterSequenceTypeVolumeRecord.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_volume_ls(
-        FfiConverterTypeVolumeLsArgs_lower(args),uniffiCallStatus
-    )
-})
-}
-/**
- * Remove named volumes and their data. Volumes attached to machines are protected
- */
-public func volumeRm(args: VolumeRmArgs)throws  -> [Operation]  {
-    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
-        uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_volume_rm(
-        FfiConverterTypeVolumeRmArgs_lower(args),uniffiCallStatus
-    )
-})
-}
 
 private enum InitializationResult {
     case ok
@@ -4526,91 +4892,88 @@ private let initializationResult: InitializationResult = {
     if (uniffi_clankerd_ffi_checksum_func_engine_open() != 14073) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_clankerd_ffi_checksum_func_helper_install() != 54609) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_helper_status() != 26095) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_helper_uninstall() != 25047) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_image_ls() != 2140) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_image_pull() != 30105) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_image_rm() != 60771) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_create() != 48492) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_exec() != 46091) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_inspect() != 531) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_kill() != 61121) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_logs() != 46536) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_ls() != 44509) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_reimage() != 158) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_rm() != 60908) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_run() != 58156) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_start() != 54450) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_stop() != 28968) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_machine_update() != 3319) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_network_create() != 30232) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_network_inspect() != 19776) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_network_ls() != 51094) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_network_rm() != 19027) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_volume_create() != 24323) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_volume_inspect() != 16544) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_volume_ls() != 45974) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_clankerd_ffi_checksum_func_volume_rm() != 49179) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_clankerd_ffi_checksum_method_clankerdengine_events() != 36630) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_ls() != 15578) {
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_helper_install() != 54351) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_helper_status() != 35609) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_helper_uninstall() != 52851) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_image_ls() != 26923) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_image_pull() != 55533) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_image_rm() != 31012) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_create() != 5187) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_exec() != 64898) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_inspect() != 32302) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_kill() != 41587) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_logs() != 57392) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_ls() != 13582) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_reimage() != 15824) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_rm() != 27089) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_run() != 55644) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_start() != 18570) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_stop() != 3345) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_machine_update() != 2466) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_network_create() != 6105) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_network_inspect() != 6361) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_network_ls() != 19902) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_network_rm() != 4119) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_method_clankerdengine_refresh() != 18228) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_volume_create() != 21298) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_volume_inspect() != 5051) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_volume_ls() != 24593) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_clankerdengine_volume_rm() != 27219) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_method_engineeventsstream_next() != 16858) {

@@ -11,5 +11,7 @@ mod parse;
 pub mod results;
 
 pub use contract::*;
-pub use execute::{CommandResult, create, execute, run_detached};
+pub use execute::{
+    CommandResult, create, execute, finish_foreground, remove_foreground, run_detached,
+};
 pub use layout::{Layout, locate_layout};

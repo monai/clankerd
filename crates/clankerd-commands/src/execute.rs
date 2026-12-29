@@ -3,7 +3,7 @@ use crate::{
     Command, CreateArgs, HelperCommand, HostArgs, MachineCommand, OciImageCommand, UpdateArgs,
     VirtualNetworkCommand, VolumeCommand,
 };
-use libclankerd::{Engine, Error, HostConfig, MachineConfig, MachineHandle};
+use libclankerd::{Engine, Error, ErrorKind, HostConfig, MachineConfig, MachineHandle};
 use serde::Serialize;
 use serde_json::Value;
 use std::time::Duration;
@@ -175,6 +175,28 @@ pub fn run_detached(engine: &Engine, args: CreateArgs) -> Result<String, Error> 
     let machine = create(engine, args)?;
     machine.start()?;
     Ok(machine.id().to_owned())
+}
+
+/// Ends a foreground run: stops its machine and removes it.
+pub fn finish_foreground(machine: &MachineHandle) -> Result<(), Error> {
+    let _ = machine.stop(Duration::from_secs(10));
+    remove_foreground(machine, false)
+}
+
+/// Removes a foreground run's machine, by force when a plain removal fails.
+/// A machine that is already gone counts as removed.
+pub fn remove_foreground(machine: &MachineHandle, force: bool) -> Result<(), Error> {
+    let removal = machine.remove(force).or_else(|error| {
+        if force || error.kind() == ErrorKind::NotFound {
+            Err(error)
+        } else {
+            machine.remove(true)
+        }
+    });
+    match removal {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 pub fn execute(

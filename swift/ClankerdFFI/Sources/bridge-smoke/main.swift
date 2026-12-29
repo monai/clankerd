@@ -44,19 +44,20 @@ let args = Array(CommandLine.arguments.dropFirst())
 do {
     switch args.first {
     case nil:
-        for record in try networkLs(args: NetworkLsArgs()) {
+        let engine = try engineOpen(options: defaultOptions())
+        for record in try engine.networkLs(args: NetworkLsArgs()) {
             print(record.name)
         }
-        let machines = try machineLs(args: MachineLsArgs(all: true))
+        let machines = try engine.machineLs(args: MachineLsArgs(all: true))
         print("machines: \(machines.count)")
-        print("images: \(try imageLs(args: ImageLsArgs(noTrunc: false)).count)")
-        print("volumes: \(try volumeLs(args: VolumeLsArgs()).count)")
+        print("images: \(try engine.imageLs(args: ImageLsArgs(noTrunc: false)).count)")
+        print("volumes: \(try engine.volumeLs(args: VolumeLsArgs()).count)")
         if let first = machines.first {
-            let inspected = try machineInspect(args: MachineInspectArgs(machines: [first.name]))
-            print("machine-inspect: \(inspected.count)")
+            let inspected = try engine.machineInspect(args: MachineInspectArgs(machines: [first.name]))
+            print("machine-inspect: \(inspected.records.count)")
         } else {
             do {
-                _ = try machineInspect(args: MachineInspectArgs(machines: ["no-such-machine"]))
+                _ = try engine.machineInspect(args: MachineInspectArgs(machines: ["no-such-machine"]))
                 print("machine-inspect: 0")
             } catch let error as ClankerdError
                 where error == .NotFound(message: "not found: no such machine: no-such-machine") {
@@ -78,7 +79,8 @@ do {
 
     case "exec", "exec-cancel":
         guard args.count >= 3 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke exec <machine> <cmd...>")) }
-        let stream = try machineExec(args: MachineExecArgs(
+        let engine = try engineOpen(options: defaultOptions())
+        let stream = try engine.machineExec(args: MachineExecArgs(
             interactive: false, tty: false, user: nil, workdir: nil,
             env: [], machine: args[1], cmd: Array(args.dropFirst(2))))
         if args.first == "exec-cancel" {
@@ -99,7 +101,8 @@ do {
 
     case "exec-stdin":
         guard args.count >= 3 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke exec-stdin <machine> <cmd...>")) }
-        let stream = try machineExec(args: MachineExecArgs(
+        let engine = try engineOpen(options: defaultOptions())
+        let stream = try engine.machineExec(args: MachineExecArgs(
             interactive: true, tty: false, user: nil, workdir: nil,
             env: [], machine: args[1], cmd: Array(args.dropFirst(2))))
         guard let stdin = stream.stdinWriter() else {
@@ -113,20 +116,22 @@ do {
 
     case "logs":
         guard args.count == 2 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke logs <machine>")) }
-        let stream = try machineLogs(args: MachineLogsArgs(machine: args[1]))
+        let engine = try engineOpen(options: defaultOptions())
+        let stream = try engine.machineLogs(args: MachineLogsArgs(machine: args[1]))
         for try await chunk in stream.chunks() {
             FileHandle.standardOutput.write(Data(chunk))
         }
 
     case "refresh":
         let engine = try engineOpen(options: defaultOptions())
-        printMachines(try engine.machineLs(all: true))
+        printMachines(try engine.machineLs(args: MachineLsArgs(all: true)))
         _ = readLine()
         try engine.refresh()
-        printMachines(try engine.machineLs(all: true))
+        printMachines(try engine.machineLs(args: MachineLsArgs(all: true)))
 
     case "helper-status":
-        let status = try helperStatus(args: HelperStatusArgs())
+        let engine = try engineOpen(options: defaultOptions())
+        let status = try engine.helperStatus(args: HelperStatusArgs())
         var fields: [String: Any] = [
             "installed": status.installed,
             "running": status.running,
@@ -155,7 +160,7 @@ do {
             fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke open [--state-dir <dir>]"))
         }
         let engine = try engineOpen(options: options)
-        printMachines(try engine.machineLs(all: true))
+        printMachines(try engine.machineLs(args: MachineLsArgs(all: true)))
 
     default:
         fail(ClankerdError.InvalidParameter(message: "unknown subcommand: \(args[0])"))
