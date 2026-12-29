@@ -133,6 +133,9 @@ fn lists_canonical_tools_and_returns_structured_results() {
     assert_eq!(
         names,
         [
+            "helper_install",
+            "helper_status",
+            "helper_uninstall",
             "image_ls",
             "image_pull",
             "image_rm",

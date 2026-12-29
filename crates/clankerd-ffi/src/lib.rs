@@ -3,8 +3,8 @@
 //! `mise exec -- cargo run --locked -p clankerd-ffi-gen`
 
 use clankerd_commands::results::{
-    MachineRecord, MachineSummaryRecord, OciImageRecord, Operation, VirtualNetworkRecord,
-    VolumeRecord,
+    HelperStatusRecord, MachineRecord, MachineSummaryRecord, OciImageRecord, Operation,
+    VirtualNetworkRecord, VolumeRecord,
 };
 use clankerd_commands::{Command, EngineOptions, MachineCommand, create, execute, parse_command};
 use libclankerd::{Engine, ErrorKind, ExecConfig, INHERIT_WORKING_DIR, MachineStatus};
@@ -603,29 +603,6 @@ impl ClankerdEngine {
     }
 }
 
-/// Hand-written, outside the contract: the channel's network helper.
-/// The same five fields as `vmctl helper status --output json`.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct HelperStatus {
-    pub installed: bool,
-    pub running: bool,
-    pub installed_version: Option<String>,
-    pub version: String,
-    pub matches: bool,
-}
-
-#[uniffi::export]
-pub fn helper_status() -> Result<HelperStatus, ClankerdError> {
-    let status = clankerd_commands::helper::status()?;
-    Ok(HelperStatus {
-        installed: status.installed,
-        running: status.running,
-        installed_version: status.installed_version,
-        version: status.version,
-        matches: status.matches,
-    })
-}
-
 /// One machine state change, as seen by [`EngineEventsStream`].
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct EngineEvent {
@@ -797,6 +774,9 @@ pub const GENERATED_COMMANDS: &[(&str, &str)] = &[
     ("volume", "create"),
     ("volume", "inspect"),
     ("volume", "rm"),
+    ("helper", "install"),
+    ("helper", "uninstall"),
+    ("helper", "status"),
 ];
 
 /// Arguments for `machine run`.
@@ -1493,6 +1473,57 @@ pub fn volume_rm(args: VolumeRmArgs) -> Result<Vec<Operation>, ClankerdError> {
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
     match execute(&engine, command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
+        _ => unreachable!(),
+    }
+}
+
+/// Arguments for `helper install`.
+#[derive(Debug, Default, uniffi::Record)]
+pub struct HelperInstallArgs {}
+
+/// Install this channel's network helper as a root LaunchDaemon, replacing any installed helper of the channel
+#[uniffi::export]
+pub fn helper_install(_args: HelperInstallArgs) -> Result<Vec<Operation>, ClankerdError> {
+    let engine = open_engine()?;
+    let map = serde_json::Map::new();
+    let command = parse_command("helper", "install", &map)
+        .map_err(|message| ClankerdError::InvalidParameter { message })?;
+    match execute(&engine, command).map_err(ClankerdError::from)? {
+        clankerd_commands::CommandResult::Operations(records) => Ok(records),
+        _ => unreachable!(),
+    }
+}
+
+/// Arguments for `helper uninstall`.
+#[derive(Debug, Default, uniffi::Record)]
+pub struct HelperUninstallArgs {}
+
+/// Remove only this channel's network helper
+#[uniffi::export]
+pub fn helper_uninstall(_args: HelperUninstallArgs) -> Result<Vec<Operation>, ClankerdError> {
+    let engine = open_engine()?;
+    let map = serde_json::Map::new();
+    let command = parse_command("helper", "uninstall", &map)
+        .map_err(|message| ClankerdError::InvalidParameter { message })?;
+    match execute(&engine, command).map_err(ClankerdError::from)? {
+        clankerd_commands::CommandResult::Operations(records) => Ok(records),
+        _ => unreachable!(),
+    }
+}
+
+/// Arguments for `helper status`.
+#[derive(Debug, Default, uniffi::Record)]
+pub struct HelperStatusArgs {}
+
+/// Report whether this channel's network helper is installed and running, and whether its version matches this binary
+#[uniffi::export]
+pub fn helper_status(_args: HelperStatusArgs) -> Result<HelperStatusRecord, ClankerdError> {
+    let engine = open_engine()?;
+    let map = serde_json::Map::new();
+    let command = parse_command("helper", "status", &map)
+        .map_err(|message| ClankerdError::InvalidParameter { message })?;
+    match execute(&engine, command).map_err(ClankerdError::from)? {
+        clankerd_commands::CommandResult::HelperStatus(record) => Ok(record),
         _ => unreachable!(),
     }
 }

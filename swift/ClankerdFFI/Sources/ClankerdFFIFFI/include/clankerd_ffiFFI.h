@@ -388,10 +388,19 @@ RustBuffer uniffi_clankerd_ffi_fn_method_machinerunstream_stdin_writer(uint64_t 
 uint64_t uniffi_clankerd_ffi_fn_func_engine_open(RustBuffer options, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_HELPER_INSTALL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_HELPER_INSTALL
+RustBuffer uniffi_clankerd_ffi_fn_func_helper_install(RustBuffer _args, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_HELPER_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_HELPER_STATUS
-RustBuffer uniffi_clankerd_ffi_fn_func_helper_status(RustCallStatus *_Nonnull out_status
-    
+RustBuffer uniffi_clankerd_ffi_fn_func_helper_status(RustBuffer _args, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_HELPER_UNINSTALL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_HELPER_UNINSTALL
+RustBuffer uniffi_clankerd_ffi_fn_func_helper_uninstall(RustBuffer _args, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FUNC_IMAGE_LS
@@ -775,9 +784,21 @@ uint16_t uniffi_clankerd_ffi_checksum_func_engine_open(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_HELPER_INSTALL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_HELPER_INSTALL
+uint16_t uniffi_clankerd_ffi_checksum_func_helper_install(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_HELPER_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_HELPER_STATUS
 uint16_t uniffi_clankerd_ffi_checksum_func_helper_status(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_HELPER_UNINSTALL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_FUNC_HELPER_UNINSTALL
+uint16_t uniffi_clankerd_ffi_checksum_func_helper_uninstall(void
     
 );
 #endif

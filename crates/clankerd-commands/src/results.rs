@@ -21,7 +21,7 @@ pub struct Operation {
     )]
     pub target: Option<String>,
     #[schemars(
-        description = "Canonical resource ID. The full machine or virtual network ID, OCI image digest, or volume name. Null on failure."
+        description = "Canonical resource ID. The full machine or virtual network ID, OCI image digest, volume name, or network helper label. Null on failure."
     )]
     pub id: Option<String>,
     pub success: bool,
@@ -226,6 +226,16 @@ pub struct LayerRecord {
     pub digest: String,
     pub media_type: String,
     pub size: u64,
+}
+/// The channel's network helper, as `helper status` reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct HelperStatusRecord {
+    pub installed: bool,
+    pub running: bool,
+    pub installed_version: Option<String>,
+    pub version: String,
+    pub matches: bool,
 }
 fn timestamp(t: SystemTime) -> EpochMillis {
     t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
@@ -490,6 +500,26 @@ impl TableRecord for VirtualNetworkRecord {
             self.mode.clone(),
             family_cell(&self.ipv4),
             family_cell(&self.ipv6),
+        ]
+    }
+}
+impl TableRecord for HelperStatusRecord {
+    const COLUMNS: &'static [&'static str] = &[
+        "INSTALLED",
+        "RUNNING",
+        "INSTALLED VERSION",
+        "VERSION",
+        "MATCHES",
+    ];
+    fn cells(&self) -> Vec<String> {
+        vec![
+            self.installed.to_string(),
+            self.running.to_string(),
+            self.installed_version
+                .clone()
+                .unwrap_or_else(|| "<none>".to_owned()),
+            self.version.clone(),
+            self.matches.to_string(),
         ]
     }
 }

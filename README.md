@@ -35,7 +35,7 @@ build/artifact-dev/darwin-arm64/vmctl-dev helper status
 build/artifact-dev/darwin-arm64/vmctl-dev helper status --output json
 ```
 
-`helper status` reports whether the helper is installed and running, its installed version, this binary's version and whether they match. `sudo … helper uninstall` removes only this channel's helper. `vmctl helper` is a `vmctl` command group (`install`, `status`, `uninstall`), outside the contract's resources and not exposed by MCP. `uninstall` stops and removes only this channel's helper and plist.
+`helper status` reports whether the helper is installed and running, its installed version, this binary's version and whether they match. `sudo … helper uninstall` removes only this channel's helper. `helper` is a contract resource like `machine` or `volume`: `clankerd-mcp` exposes `helper_install`, `helper_status` and `helper_uninstall`, and `helper status` prints a table by default. `uninstall` stops and removes only this channel's helper and plist.
 
 Keep a `homebrew` preset's `build/artifact/` together and its Homebrew
 libraries installed: those host binaries retain runtime paths to them. The

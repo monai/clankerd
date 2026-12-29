@@ -75,7 +75,7 @@ pub enum Command {
     /// Manage named volumes.
     #[command(subcommand)]
     Volume(VolumeCommand),
-    /// Install, uninstall or check the channel's network helper. Outside the contract's resources; not exposed by MCP.
+    /// Install, uninstall or check the channel's network helper.
     #[command(subcommand)]
     Helper(HelperCommand),
 }
@@ -88,12 +88,7 @@ pub enum HelperCommand {
     /// Remove only this channel's network helper.
     Uninstall,
     /// Report whether this channel's network helper is installed and running, and whether its version matches this binary.
-    Status {
-        /// Output format.
-        #[arg(long, value_parser = ["json"])]
-        #[serde(default)]
-        output: Option<String>,
-    },
+    Status,
 }
 
 #[derive(Subcommand, Deserialize)]
@@ -590,9 +585,6 @@ pub fn parse_command(
         serde_json::json!({ (resource): { (action): arguments } })
     };
     let mut command = serde_json::from_value(request).map_err(|error| error.to_string())?;
-    if matches!(command, Command::Helper(_)) {
-        return Err("helper is outside the contract".into());
-    }
     if let Some(shorthand) = shorthand {
         create_args(&mut command)
             .expect("volume belongs to create or run")
@@ -942,8 +934,6 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
         let children: Vec<_> = command
             .get_subcommands()
             .filter(|child| child.get_name() != "help")
-            // helper is a vmctl command group outside the contract.
-            .filter(|child| !(parent.is_none() && child.get_name() == "helper"))
             .map(|child| node(root, child, Some(name)))
             .collect();
         json!({
@@ -968,7 +958,7 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
     "precedence": ["CLI", "environment", "default"], "timestamps": "UTC milliseconds since Unix epoch; absent timestamps are null",
     "exit_codes": {"success":0,"operation_or_partial_failure":1,"invalid_invocation":2,"process":"foreground run/exec return process exit status when available"},
     "empty_operation_results":"[] on setup failure; image pull uses null when no image result exists",
-    "identifiers":{"machine":"full generated machine ID", "image":"OCI image digest", "network":"full generated virtual network ID", "volume":"volume name"},
+    "identifiers":{"machine":"full generated machine ID", "image":"OCI image digest", "network":"full generated virtual network ID", "volume":"volume name", "helper":"network helper label"},
     "collections": {"env":"key-based library override", "mounts":"unique guest targets and named volume sources; multiple named volumes supported", "sockets":"unique guest endpoints", "update":"remove then add; omitted fields preserved; at least one change required", "removal":{"absent_target":"success", "duplicates":"idempotent", "eligibility":"existing stopped machine"}},
     "eligibility": {"update":"stopped", "reimage":"stopped", "exec":"running"},
     "schemas": {
@@ -977,6 +967,7 @@ fn metadata(command: &clap::Command) -> serde_json::Value {
         "image": result_schema::<results::OciImageRecord>(),
         "network": result_schema::<results::VirtualNetworkRecord>(),
         "volume": result_schema::<results::VolumeRecord>(),
+        "helper_status": result_schema::<results::HelperStatusRecord>(),
         "operation": result_schema::<results::Operation>(),
         "diagnostic": result_schema::<results::Diagnostic>()
     }})
@@ -1040,6 +1031,7 @@ enum ResultKind {
     OciImage,
     Stream,
     Run,
+    Status,
 }
 fn result_kind(action: &str) -> Option<ResultKind> {
     Some(match action {
@@ -1048,7 +1040,9 @@ fn result_kind(action: &str) -> Option<ResultKind> {
         "pull" => ResultKind::OciImage,
         "logs" | "exec" => ResultKind::Stream,
         "run" => ResultKind::Run,
-        "create" | "start" | "stop" | "kill" | "update" | "reimage" | "rm" => ResultKind::Mutation,
+        "status" => ResultKind::Status,
+        "create" | "start" | "stop" | "kill" | "update" | "reimage" | "rm" | "install"
+        | "uninstall" => ResultKind::Mutation,
         _ => return None,
     })
 }
@@ -1130,6 +1124,7 @@ fn result_contract(
         (true, Some("image")) => results::OciImageRecord::COLUMNS,
         (true, Some("network")) => results::VirtualNetworkRecord::COLUMNS,
         (true, Some("volume")) => results::VolumeRecord::COLUMNS,
+        (true, Some("helper")) => results::HelperStatusRecord::COLUMNS,
         _ => &[],
     };
     let batch = command
@@ -1187,6 +1182,7 @@ impl ResultKind {
                 Some("operation"),
                 &["json"],
             ),
+            Self::Status => ("table", "object", Some("helper_status"), &["table", "json"]),
         };
         ResultPolicy {
             default_stdout,

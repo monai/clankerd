@@ -34,6 +34,7 @@ pub fn render(output: Output, result: CommandResult) -> Result<u8, Error> {
         CommandResult::Machines(records) => table(&records),
         CommandResult::VirtualNetworks(records) => table(&records),
         CommandResult::Volumes(records) => table(&records),
+        CommandResult::HelperStatus(record) => table(&[record]),
         result => json(&result.json()),
     }
     Ok(code)

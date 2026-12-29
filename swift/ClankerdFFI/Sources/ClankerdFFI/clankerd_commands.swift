@@ -941,6 +941,75 @@ public func FfiConverterTypeFamilyRecord_lift(_ buf: RustBuffer) throws -> Famil
 }
 
 
+/**
+ * The channel's network helper, as `helper status` reports it.
+ */
+public struct HelperStatusRecord: Equatable, Hashable {
+    public var installed: Bool
+    public var running: Bool
+    public var installedVersion: String?
+    public var version: String
+    public var matches: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(installed: Bool, running: Bool, installedVersion: String?, version: String, matches: Bool) {
+        self.installed = installed
+        self.running = running
+        self.installedVersion = installedVersion
+        self.version = version
+        self.matches = matches
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HelperStatusRecord: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHelperStatusRecord: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HelperStatusRecord {
+        return
+            try HelperStatusRecord(
+                installed: FfiConverterBool.read(from: &buf), 
+                running: FfiConverterBool.read(from: &buf), 
+                installedVersion: FfiConverterOptionString.read(from: &buf), 
+                version: FfiConverterString.read(from: &buf), 
+                matches: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HelperStatusRecord, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.installed, into: &buf)
+        FfiConverterBool.write(value.running, into: &buf)
+        FfiConverterOptionString.write(value.installedVersion, into: &buf)
+        FfiConverterString.write(value.version, into: &buf)
+        FfiConverterBool.write(value.matches, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHelperStatusRecord_lift(_ buf: RustBuffer) throws -> HelperStatusRecord {
+    return try FfiConverterTypeHelperStatusRecord.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHelperStatusRecord_lower(_ value: HelperStatusRecord) -> RustBuffer {
+    return FfiConverterTypeHelperStatusRecord.lower(value)
+}
+
+
 public struct HostRecord: Equatable, Hashable {
     /**
      * The virtual network's ID, or null when the machine has no network

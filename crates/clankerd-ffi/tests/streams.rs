@@ -135,7 +135,7 @@ fn engine_open_refresh_events_and_helper_status() {
         .all(|op| op.success)
     );
 
-    let status = helper_status().expect("helper_status");
+    let status = helper_status(HelperStatusArgs::default()).expect("helper_status");
     assert_eq!(status.version, env!("CARGO_PKG_VERSION"));
     if !status.installed {
         assert_eq!(status.installed_version, None);

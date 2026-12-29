@@ -1,6 +1,6 @@
 use crate::results::*;
 use crate::{
-    Command, CreateArgs, HostArgs, MachineCommand, OciImageCommand, UpdateArgs,
+    Command, CreateArgs, HelperCommand, HostArgs, MachineCommand, OciImageCommand, UpdateArgs,
     VirtualNetworkCommand, VolumeCommand,
 };
 use libclankerd::{Engine, Error, HostConfig, MachineConfig, MachineHandle};
@@ -19,6 +19,7 @@ pub enum CommandResult {
     Volumes(Vec<VolumeRecord>),
     VolumeInspect(Vec<VolumeRecord>, Vec<Diagnostic>),
     Logs(Vec<u8>),
+    HelperStatus(HelperStatusRecord),
 }
 
 impl CommandResult {
@@ -37,6 +38,7 @@ impl CommandResult {
             }
             Self::Volumes(records) | Self::VolumeInspect(records, _) => json(records),
             Self::Logs(bytes) => json(bytes),
+            Self::HelperStatus(record) => json(record),
         }
     }
 
@@ -192,9 +194,7 @@ pub fn execute(engine: &Engine, command: Command) -> Result<CommandResult, Error
         }
         Command::Volume(command) => volume(engine, command),
         Command::Network(command) => virtual_network(engine, command),
-        Command::Helper(_) => Err(Error::invalid_parameter(
-            "helper is handled by the CLI, not the engine",
-        )),
+        Command::Helper(command) => helper(command),
     }
 }
 
@@ -307,5 +307,20 @@ fn volume(engine: &Engine, cmd: VolumeCommand) -> Result<CommandResult, Error> {
             engine.remove_volume(n)?;
             Ok(n.to_owned())
         })),
+    }
+}
+
+fn helper(cmd: HelperCommand) -> Result<CommandResult, Error> {
+    let label = || libclankerd::channel::HELPER_LABEL.to_owned();
+    match cmd {
+        HelperCommand::Install => Ok(CommandResult::Operations(vec![operation(
+            None,
+            crate::helper::install().map(|()| label()),
+        )])),
+        HelperCommand::Uninstall => Ok(CommandResult::Operations(vec![operation(
+            None,
+            crate::helper::uninstall().map(|()| label()),
+        )])),
+        HelperCommand::Status => Ok(CommandResult::HelperStatus(crate::helper::status()?)),
     }
 }

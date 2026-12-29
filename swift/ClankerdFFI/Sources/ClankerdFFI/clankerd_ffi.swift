@@ -1749,24 +1749,13 @@ public func FfiConverterTypeEngineEvent_lift(_ buf: RustBuffer) throws -> Engine
 
 
 /**
- * Hand-written, outside the contract: the channel's network helper.
- * The same five fields as `vmctl helper status --output json`.
+ * Arguments for `helper install`.
  */
-public struct HelperStatus: Equatable, Hashable {
-    public var installed: Bool
-    public var running: Bool
-    public var installedVersion: String?
-    public var version: String
-    public var matches: Bool
+public struct HelperInstallArgs: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(installed: Bool, running: Bool, installedVersion: String?, version: String, matches: Bool) {
-        self.installed = installed
-        self.running = running
-        self.installedVersion = installedVersion
-        self.version = version
-        self.matches = matches
+    public init() {
     }
 
     
@@ -1775,30 +1764,19 @@ public struct HelperStatus: Equatable, Hashable {
 }
 
 #if compiler(>=6)
-extension HelperStatus: Sendable {}
+extension HelperInstallArgs: Sendable {}
 #endif
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeHelperStatus: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HelperStatus {
+public struct FfiConverterTypeHelperInstallArgs: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HelperInstallArgs {
         return
-            try HelperStatus(
-                installed: FfiConverterBool.read(from: &buf), 
-                running: FfiConverterBool.read(from: &buf), 
-                installedVersion: FfiConverterOptionString.read(from: &buf), 
-                version: FfiConverterString.read(from: &buf), 
-                matches: FfiConverterBool.read(from: &buf)
-        )
+            HelperInstallArgs()
     }
 
-    public static func write(_ value: HelperStatus, into buf: inout [UInt8]) {
-        FfiConverterBool.write(value.installed, into: &buf)
-        FfiConverterBool.write(value.running, into: &buf)
-        FfiConverterOptionString.write(value.installedVersion, into: &buf)
-        FfiConverterString.write(value.version, into: &buf)
-        FfiConverterBool.write(value.matches, into: &buf)
+    public static func write(_ value: HelperInstallArgs, into buf: inout [UInt8]) {
     }
 }
 
@@ -1806,15 +1784,111 @@ public struct FfiConverterTypeHelperStatus: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeHelperStatus_lift(_ buf: RustBuffer) throws -> HelperStatus {
-    return try FfiConverterTypeHelperStatus.lift(buf)
+public func FfiConverterTypeHelperInstallArgs_lift(_ buf: RustBuffer) throws -> HelperInstallArgs {
+    return try FfiConverterTypeHelperInstallArgs.lift(buf)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeHelperStatus_lower(_ value: HelperStatus) -> RustBuffer {
-    return FfiConverterTypeHelperStatus.lower(value)
+@Sendable public func FfiConverterTypeHelperInstallArgs_lower(_ value: HelperInstallArgs) -> RustBuffer {
+    return FfiConverterTypeHelperInstallArgs.lower(value)
+}
+
+
+/**
+ * Arguments for `helper status`.
+ */
+public struct HelperStatusArgs: Equatable, Hashable {
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init() {
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HelperStatusArgs: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHelperStatusArgs: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HelperStatusArgs {
+        return
+            HelperStatusArgs()
+    }
+
+    public static func write(_ value: HelperStatusArgs, into buf: inout [UInt8]) {
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHelperStatusArgs_lift(_ buf: RustBuffer) throws -> HelperStatusArgs {
+    return try FfiConverterTypeHelperStatusArgs.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHelperStatusArgs_lower(_ value: HelperStatusArgs) -> RustBuffer {
+    return FfiConverterTypeHelperStatusArgs.lower(value)
+}
+
+
+/**
+ * Arguments for `helper uninstall`.
+ */
+public struct HelperUninstallArgs: Equatable, Hashable {
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init() {
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HelperUninstallArgs: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHelperUninstallArgs: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HelperUninstallArgs {
+        return
+            HelperUninstallArgs()
+    }
+
+    public static func write(_ value: HelperUninstallArgs, into buf: inout [UInt8]) {
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHelperUninstallArgs_lift(_ buf: RustBuffer) throws -> HelperUninstallArgs {
+    return try FfiConverterTypeHelperUninstallArgs.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHelperUninstallArgs_lower(_ value: HelperUninstallArgs) -> RustBuffer {
+    return FfiConverterTypeHelperUninstallArgs.lower(value)
 }
 
 
@@ -4147,10 +4221,36 @@ public func engineOpen(options: BridgeEngineOptions)throws  -> ClankerdEngine  {
     )
 })
 }
-public func helperStatus()throws  -> HelperStatus  {
-    return try  FfiConverterTypeHelperStatus_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+/**
+ * Install this channel's network helper as a root LaunchDaemon, replacing any installed helper of the channel
+ */
+public func helperInstall(args: HelperInstallArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
         uniffiCallStatus in
-    uniffi_clankerd_ffi_fn_func_helper_status(uniffiCallStatus
+    uniffi_clankerd_ffi_fn_func_helper_install(
+        FfiConverterTypeHelperInstallArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+/**
+ * Report whether this channel's network helper is installed and running, and whether its version matches this binary
+ */
+public func helperStatus(args: HelperStatusArgs)throws  -> HelperStatusRecord  {
+    return try  FfiConverterTypeHelperStatusRecord_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_func_helper_status(
+        FfiConverterTypeHelperStatusArgs_lower(args),uniffiCallStatus
+    )
+})
+}
+/**
+ * Remove only this channel's network helper
+ */
+public func helperUninstall(args: HelperUninstallArgs)throws  -> [Operation]  {
+    return try  FfiConverterSequenceTypeOperation.lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_func_helper_uninstall(
+        FfiConverterTypeHelperUninstallArgs_lower(args),uniffiCallStatus
     )
 })
 }
@@ -4426,7 +4526,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_clankerd_ffi_checksum_func_engine_open() != 14073) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_clankerd_ffi_checksum_func_helper_status() != 53071) {
+    if (uniffi_clankerd_ffi_checksum_func_helper_install() != 54609) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_func_helper_status() != 26095) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_func_helper_uninstall() != 25047) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_func_image_ls() != 2140) {

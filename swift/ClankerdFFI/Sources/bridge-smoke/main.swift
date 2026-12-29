@@ -126,7 +126,7 @@ do {
         printMachines(try engine.machineLs(all: true))
 
     case "helper-status":
-        let status = try helperStatus()
+        let status = try helperStatus(args: HelperStatusArgs())
         var fields: [String: Any] = [
             "installed": status.installed,
             "running": status.running,

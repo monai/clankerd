@@ -17,8 +17,8 @@ pub(crate) fn catalogue() -> Vec<Tool> {
     let mut tools = Vec::new();
     for resource in children(&contract["command"]) {
         let name = resource["name"].as_str().expect("command name");
-        if !matches!(name, "machine" | "image" | "network" | "volume") {
-            continue;
+        if children(resource).is_empty() {
+            continue; // a shortcut, not a resource
         }
         for action in children(resource) {
             let action_name = action["name"].as_str().expect("action name");

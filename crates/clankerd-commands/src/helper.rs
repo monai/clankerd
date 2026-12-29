@@ -1,25 +1,15 @@
-//! `vmctl helper install|uninstall|status`: the channel's network helper
-//! as a root LaunchDaemon. Outside the contract's resources and not
-//! exposed by MCP. Install copies the staged plist from the layout when
+//! `helper install|uninstall|status`: the channel's network helper as a
+//! root LaunchDaemon. Install copies the staged plist from the layout when
 //! one is published (archive, bundle) and generates it from the channel
 //! constants only in the build tree, where no plist is published.
 
+use crate::results::HelperStatusRecord;
 use libclankerd::Error;
 use libclankerd::channel::{
     CLI_PROGRAM, HELPER_LABEL, HELPER_LOG, HELPER_PROGRAM, ROGER_ROGER_BUNDLE_ID,
 };
-use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct HelperStatus {
-    pub installed: bool,
-    pub running: bool,
-    pub installed_version: Option<String>,
-    pub version: String,
-    pub matches: bool,
-}
 
 pub fn installed_helper_path() -> PathBuf {
     PathBuf::from("/Library/PrivilegedHelperTools").join(HELPER_PROGRAM)
@@ -212,7 +202,7 @@ pub fn uninstall() -> Result<(), Error> {
     Ok(())
 }
 
-pub fn status() -> Result<HelperStatus, Error> {
+pub fn status() -> Result<HelperStatusRecord, Error> {
     let helper = installed_helper_path();
     let installed = helper.is_file() && installed_plist_path().is_file();
     let running = is_registered();
@@ -230,7 +220,7 @@ pub fn status() -> Result<HelperStatus, Error> {
         None
     };
     let version = env!("CARGO_PKG_VERSION").to_owned();
-    Ok(HelperStatus {
+    Ok(HelperStatusRecord {
         installed,
         running,
         matches: installed_version.as_deref() == Some(version.as_str()),
