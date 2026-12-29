@@ -22,6 +22,7 @@ use clankerd_proto::spawn::{ROOT_DEVICE, SpawnSpec};
 
 use crate::error::{Error, Result};
 use crate::guest::{EventStream, Next};
+use crate::guest_management_environment::{BOOT_REQUIRED, place};
 use crate::rootdisk::{BaseDiskPopulator, populate_over};
 use crate::vmm::explain_exit;
 
@@ -60,7 +61,12 @@ impl VmspawnPopulator {
     }
 
     fn prepare_boot_dir(&self, boot: &Path) -> Result<()> {
-        crate::guest_management_environment::place(&self.guest_management_environment_source, boot)
+        let required = if self.internal_guestd.is_some() {
+            &["sbin/mke2fs"]
+        } else {
+            BOOT_REQUIRED
+        };
+        place(&self.guest_management_environment_source, boot, required)
     }
 }
 

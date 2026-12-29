@@ -1,8 +1,8 @@
 //! Seam A over the real production path: Engine -> VmspawnVmm -> the
-//! clankerd-vmspawn helper process -> guestd from a boot directory.
+//! clankerd-vmspawn helper process -> guestd.
 //!
 //! Only the hypervisor is replaced: on Linux `clankerd-vmspawn --internal-guestd`
-//! runs the boot directory's guestd as a local process where macOS would call
+//! runs the built guestd as a local process where macOS would call
 //! libkrun. Failure cases use scripts standing in for a vmspawn that dies.
 
 use super::common;
@@ -17,10 +17,7 @@ use libclankerd::vmm::VmspawnVmm;
 use libclankerd::{ErrorKind, MachineStatus};
 
 fn internal_guestd_vmm() -> Arc<VmspawnVmm> {
-    Arc::new(
-        VmspawnVmm::new(vmspawn_path(), guest_management_environment_source())
-            .internal_guestd(guestd_path()),
-    )
+    Arc::new(VmspawnVmm::internal_guestd(vmspawn_path(), guestd_path()))
 }
 
 fn script(dir: &Path, body: &str) -> PathBuf {
@@ -37,9 +34,7 @@ fn missing_installed_libkrun_fails_fast_with_loader_instructions() {
         env.root(),
         "echo 'dyld[42]: Library not loaded: @rpath/libkrun.1.dylib' >&2; exit 1",
     );
-    let vmm = Arc::new(
-        VmspawnVmm::new(fake, guest_management_environment_source()).internal_guestd(guestd_path()),
-    );
+    let vmm = Arc::new(VmspawnVmm::internal_guestd(fake, guestd_path()));
     let mut cfg = env.config(vmm);
     cfg.start_timeout = Duration::from_secs(20);
     let engine = libclankerd::Engine::new(cfg).unwrap();
@@ -64,9 +59,9 @@ fn helper_failure_text_reaches_the_caller() {
         env.root(),
         "echo 'clankerd-vmspawn: the hypervisor entitlement is missing: sign it' >&2; exit 1",
     );
-    let engine = libclankerd::Engine::new(env.config(Arc::new(
-        VmspawnVmm::new(fake, guest_management_environment_source()).internal_guestd(guestd_path()),
-    )))
+    let engine = libclankerd::Engine::new(
+        env.config(Arc::new(VmspawnVmm::internal_guestd(fake, guestd_path()))),
+    )
     .unwrap();
     let m = create(&engine, "noent", "exit 0");
     let err = m.start().unwrap_err();
@@ -84,9 +79,9 @@ fn guest_console_errors_explain_a_helper_that_exits_successfully() {
         env.root(),
         "echo 'clankerd-guestd: mount ext4 /dev/vda: Invalid argument' > \"$(dirname \"$2\")/console.log\"; exit 0",
     );
-    let engine = libclankerd::Engine::new(env.config(Arc::new(
-        VmspawnVmm::new(fake, guest_management_environment_source()).internal_guestd(guestd_path()),
-    )))
+    let engine = libclankerd::Engine::new(
+        env.config(Arc::new(VmspawnVmm::internal_guestd(fake, guestd_path()))),
+    )
     .unwrap();
     let m = create(&engine, "guest-failed", "exit 0");
     let err = m.start().unwrap_err();

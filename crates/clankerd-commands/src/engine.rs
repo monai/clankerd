@@ -85,14 +85,15 @@ impl EngineOptions {
                 &internal_vmspawn,
                 &internal_guest_management_environment_source,
             );
-            let mut vmm = VmspawnVmm::new(
-                internal_vmspawn,
-                internal_guest_management_environment_source,
-            );
-            if let Some(guestd) = &self.internal_local_guestd {
-                vmm = vmm.internal_guestd(guestd);
+            let vmm = if let Some(guestd) = &self.internal_local_guestd {
                 populator = populator.internal_guestd(guestd);
-            }
+                VmspawnVmm::internal_guestd(internal_vmspawn, guestd)
+            } else {
+                VmspawnVmm::new(
+                    internal_vmspawn,
+                    internal_guest_management_environment_source,
+                )
+            };
             cfg.vmm = Arc::new(vmm);
             cfg.populator = Some(Arc::new(populator));
             if vmspawn_uses_native_defaults {

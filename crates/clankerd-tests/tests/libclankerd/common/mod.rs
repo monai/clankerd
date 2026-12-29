@@ -7,7 +7,6 @@ pub mod network;
 pub(crate) use crate::registry;
 pub mod tarcompare;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
@@ -29,10 +28,7 @@ pub fn vmspawn_path() -> PathBuf {
 }
 
 pub fn internal_guestd_vmm() -> Arc<VmspawnVmm> {
-    Arc::new(
-        VmspawnVmm::new(vmspawn_path(), guest_management_environment_source())
-            .internal_guestd(guestd_path()),
-    )
+    Arc::new(VmspawnVmm::internal_guestd(vmspawn_path(), guestd_path()))
 }
 
 pub struct Env {
@@ -182,27 +178,13 @@ pub fn finish_workload_and_stop(
     Ok(result)
 }
 
-/// Guest management environment fixture for runs that boot no machine.
+/// What a population boot by a local guestd uses from the guest management environment.
 pub fn guest_management_environment_source() -> PathBuf {
     static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(root.path().join("usr/sbin")).unwrap();
-        std::fs::create_dir_all(root.path().join("sbin")).unwrap();
-        std::os::unix::fs::symlink(guestd_path(), root.path().join("usr/sbin/clankerd-guestd"))
-            .unwrap();
-        for (name, relative) in [
-            ("mke2fs", "sbin/mke2fs"),
-            ("resize2fs", "usr/sbin/resize2fs"),
-        ] {
-            std::os::unix::fs::symlink(tool(name), root.path().join(relative)).unwrap();
-        }
-        std::fs::write(root.path().join("sbin/dhcpcd"), "#!/bin/sh\nexit 0\n").unwrap();
-        std::fs::set_permissions(
-            root.path().join("sbin/dhcpcd"),
-            std::fs::Permissions::from_mode(0o755),
-        )
-        .unwrap();
+        std::fs::create_dir(root.path().join("sbin")).unwrap();
+        std::os::unix::fs::symlink(tool("mke2fs"), root.path().join("sbin/mke2fs")).unwrap();
         root
     })
     .path()

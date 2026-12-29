@@ -12,6 +12,7 @@ use clankerd_proto::spawn::{BOOT_WORKLOAD, SpawnSpec};
 use super::{BootHandle, BootSpec, Vmm, VolumeLocks};
 use crate::config::{DEFAULT_CPUS, DEFAULT_MEMORY};
 use crate::error::{Error, Result};
+use crate::guest_management_environment::{BOOT_REQUIRED, place};
 
 const SPEC_FILE: &str = "vmspawn.json";
 const LOG_FILE: &str = "vmspawn.log";
@@ -26,8 +27,13 @@ const STATUS_FILE: &str = "vmspawn-exit";
 #[derive(Debug, Clone)]
 pub struct VmspawnVmm {
     vmspawn: PathBuf,
-    guest_management_environment_source: PathBuf,
-    internal_guestd: Option<PathBuf>,
+    guestd: Guestd,
+}
+
+#[derive(Debug, Clone)]
+enum Guestd {
+    GuestManagementEnvironment(PathBuf),
+    Internal(PathBuf),
 }
 
 impl VmspawnVmm {
@@ -38,24 +44,32 @@ impl VmspawnVmm {
     ) -> Self {
         VmspawnVmm {
             vmspawn: vmspawn.into(),
-            guest_management_environment_source: guest_management_environment_source.into(),
-            internal_guestd: None,
+            guestd: Guestd::GuestManagementEnvironment(guest_management_environment_source.into()),
         }
     }
 
     /// Internal: for clankerd's own tests. Not supported. The helper runs the guestd at `path` as a local
-    /// process instead of booting a VM, so the full path works on Linux.
-    pub fn internal_guestd(mut self, path: impl Into<PathBuf>) -> Self {
-        self.internal_guestd = Some(path.into());
-        self
+    /// process instead of booting a VM, so the full path works on Linux. `boot/` holds only the
+    /// workload.
+    pub fn internal_guestd(vmspawn: impl Into<PathBuf>, path: impl Into<PathBuf>) -> Self {
+        VmspawnVmm {
+            vmspawn: vmspawn.into(),
+            guestd: Guestd::Internal(path.into()),
+        }
+    }
+
+    fn internal_guestd_path(&self) -> Option<&Path> {
+        match &self.guestd {
+            Guestd::Internal(path) => Some(path),
+            Guestd::GuestManagementEnvironment(_) => None,
+        }
     }
 
     fn prepare_boot_dir(&self, boot: &Path, spec: &BootSpec) -> Result<()> {
         fs::create_dir_all(boot)?;
-        crate::guest_management_environment::place(
-            &self.guest_management_environment_source,
-            boot,
-        )?;
+        if let Guestd::GuestManagementEnvironment(source) = &self.guestd {
+            place(source, boot, BOOT_REQUIRED)?;
+        }
         fs::create_dir_all(boot.join("etc/clankerd"))?;
         fs::write(
             boot.join(BOOT_WORKLOAD),
@@ -70,7 +84,7 @@ impl Vmm for VmspawnVmm {
         true
     }
     fn initializes_volume_attachments(&self) -> bool {
-        self.internal_guestd.is_none()
+        self.internal_guestd_path().is_none()
     }
 
     fn boot(&self, spec: &BootSpec, locks: &VolumeLocks) -> Result<BootHandle> {
@@ -122,7 +136,7 @@ impl Vmm for VmspawnVmm {
             &spec_file,
             &spec.machine_dir.join(LOG_FILE),
             &listener,
-            self.internal_guestd.as_deref(),
+            self.internal_guestd_path(),
             locks,
         )?;
         let pid = child.id();

@@ -72,7 +72,6 @@ struct Running {
     state: PathBuf,
     guestd: PathBuf,
     vmspawn: PathBuf,
-    environment: PathBuf,
     _dir: tempfile::TempDir,
 }
 
@@ -84,10 +83,7 @@ impl Running {
         let mut config = EngineConfig::scoped(&state);
         config.cache_dir = None;
         let vmspawn = test_support::build_binary("clankerd-vmspawn");
-        let environment = dir.path().join("environment");
-        test_support::write_guest_management_environment(&environment);
-        config.vmm =
-            Arc::new(VmspawnVmm::new(&vmspawn, &environment).internal_guestd(guestd.clone()));
+        config.vmm = Arc::new(VmspawnVmm::internal_guestd(&vmspawn, &guestd));
         let engine = Engine::new(config).unwrap();
         let machine = engine
             .create(
@@ -107,7 +103,6 @@ impl Running {
             state,
             guestd,
             vmspawn,
-            environment,
             _dir: dir,
         }
     }
@@ -133,10 +128,6 @@ impl Fixture {
             .arg(&running.state)
             .env("CLANKERD_INTERNAL_LOCAL_GUESTD", &running.guestd)
             .env("CLANKERD_INTERNAL_VMSPAWN", &running.vmspawn)
-            .env(
-                "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
-                &running.environment,
-            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

@@ -25,11 +25,7 @@ pub fn command(dir: &Path, guestd: &Path, args: &[&str]) -> Command {
         .env("CLANKERD_STATE_DIR", dir.join("state"))
         .env("CLANKERD_RUNTIME_DIR", dir.join("run"))
         .env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd)
-        .env("CLANKERD_INTERNAL_VMSPAWN", vmspawn())
-        .env(
-            "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
-            guest_management_environment_source(),
-        );
+        .env("CLANKERD_INTERNAL_VMSPAWN", vmspawn());
     c
 }
 
@@ -74,15 +70,4 @@ impl Drop for Cleanup {
             }
         }
     }
-}
-
-fn guest_management_environment_source() -> PathBuf {
-    static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
-    ROOT.get_or_init(|| {
-        let root = tempfile::tempdir().unwrap();
-        test_support::write_guest_management_environment(root.path());
-        root
-    })
-    .path()
-    .to_owned()
 }

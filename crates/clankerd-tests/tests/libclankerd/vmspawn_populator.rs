@@ -39,8 +39,6 @@ fn internal_guestd_populator(guest_dir: &Path) -> VmspawnPopulator {
 fn a_missing_mke2fs_is_reported_before_anything_boots() {
     let env = Env::new();
     let guest = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(guest.path().join("usr/sbin")).unwrap();
-    std::fs::copy(guestd_path(), guest.path().join("usr/sbin/clankerd-guestd")).unwrap();
     let target = env.root().join("disk");
     std::fs::create_dir(&target).unwrap();
     let err = internal_guestd_populator(guest.path())

@@ -91,20 +91,12 @@ fn state_directory_uses_per_user_defaults_then_environment_then_flag() {
 }
 
 #[cfg(target_os = "linux")]
-fn internal_local_guestd(command: &mut Command, dir: &std::path::Path) {
+fn internal_local_guestd(command: &mut Command) {
     let guestd = test_support::build_binary("clankerd-guestd");
-    let environment = dir.join("environment");
-    test_support::write_guest_management_environment(&environment);
-    command
-        .env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd)
-        .env(
-            "CLANKERD_INTERNAL_VMSPAWN",
-            test_support::build_binary("clankerd-vmspawn"),
-        )
-        .env(
-            "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
-            environment,
-        );
+    command.env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd).env(
+        "CLANKERD_INTERNAL_VMSPAWN",
+        test_support::build_binary("clankerd-vmspawn"),
+    );
 }
 
 #[test]
@@ -113,7 +105,7 @@ fn tools_hide_cli_only_inputs_and_return_structured_results() {
     let mut command = Command::new(test_support::build_binary("clankerd-mcp"));
     command.arg("--state-dir").arg(dir.path());
     #[cfg(target_os = "linux")]
-    internal_local_guestd(&mut command, dir.path());
+    internal_local_guestd(&mut command);
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

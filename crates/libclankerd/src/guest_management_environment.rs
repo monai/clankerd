@@ -2,13 +2,17 @@
 use crate::{Error, Result};
 use std::os::unix::fs::PermissionsExt;
 use std::{fs, path::Path};
-pub(crate) fn place(source: &Path, target: &Path) -> Result<()> {
-    for required in [
-        "sbin/mke2fs",
-        "sbin/dhcpcd",
-        "usr/sbin/resize2fs",
-        "usr/sbin/clankerd-guestd",
-    ] {
+
+/// What a booted machine runs from it.
+pub(crate) const BOOT_REQUIRED: &[&str] = &[
+    "sbin/mke2fs",
+    "sbin/dhcpcd",
+    "usr/sbin/resize2fs",
+    "usr/sbin/clankerd-guestd",
+];
+
+pub(crate) fn place(source: &Path, target: &Path, required: &[&str]) -> Result<()> {
+    for required in required {
         if !source.join(required).is_file()
             || fs::metadata(source.join(required))?.permissions().mode() & 0o111 == 0
         {
