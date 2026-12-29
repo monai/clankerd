@@ -33,16 +33,9 @@ jobs:
 
       - run: mise exec -- cmake --preset default
 
-      - run: mise exec -- cmake --build --preset default --target lint
+      - run: mise exec -- cmake --build --preset default --target check-full
 
-      - run: mise exec -- cmake --build --preset default --target test
-
-      - name: Seam B (root, real images)
-        env:
-          CLANKERD_INTERNAL_TEST_NETWORK: "1"
-        run: |
-          sudo -E env "PATH=$PATH" "HOME=$HOME" CARGO_TARGET_DIR="$PWD/build/cmake/cargo/build" mise exec -- python3 cmake/scripts/run-tests.py cargo -- --nocapture seam_b volume images 2>&1 | tee seam-b.log
-          if grep -q '^SKIPPED' seam-b.log; then echo "seam B tests were skipped:"; grep '^SKIPPED' seam-b.log; exit 1; fi
+      - run: mise exec -- cmake --build --preset default --target end-to-end
 
       - name: Rust coverage (lines and branches)
         run: mise exec -- cmake --build --preset default --target coverage
@@ -51,6 +44,14 @@ jobs:
         with:
           name: clankerd-rust-coverage
           path: build/coverage/**
+
+      # Last: as root, it leaves root-owned files in the build folder.
+      - name: Seam B (root, real images)
+        run: |
+          sudo -E env "PATH=$PATH" "HOME=$HOME" CLANKERD_INTERNAL_TEST_NETWORK=1 \
+            CLANKERD_INTERNAL_TEST_FILTER="volume::tests clankerd_guestd::seam_b:: libclankerd::images:: libclankerd::seam_b_images::" \
+            mise exec -- cmake --build --preset default --target check-full end-to-end 2>&1 | tee seam-b.log
+          if grep -q '^SKIPPED' seam-b.log; then echo "seam B tests were skipped:"; grep '^SKIPPED' seam-b.log; exit 1; fi
 
   native-mac:
     runs-on: macos-15
@@ -66,7 +67,7 @@ jobs:
           brew trust slp/krun
           brew install libkrun
       - run: mise exec -- cmake --preset homebrew
-      - run: mise exec -- cmake --build --preset homebrew --target lint test build
+      - run: mise exec -- cmake --build --preset homebrew --target check-full end-to-end build
       - uses: actions/upload-artifact@v7
         with:
           name: clankerd-rust

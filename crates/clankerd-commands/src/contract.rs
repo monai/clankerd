@@ -1244,3 +1244,6 @@ fn effective_default(
         json!({"source":"parser", "values":defaults})
     }
 }
+
+#[cfg(test)]
+mod tests;

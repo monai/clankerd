@@ -326,3 +326,6 @@ pub fn boot(config: BootConfig) -> Result<std::convert::Infallible, Error> {
         Err(Error::from_krun("krun_start_enter", rc))
     }
 }
+
+#[cfg(test)]
+mod tests;

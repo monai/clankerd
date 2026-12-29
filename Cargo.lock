@@ -349,8 +349,6 @@ dependencies = [
  "libc",
  "libclankerd",
  "serde_json",
- "tempfile",
- "test-support",
  "uniffi",
 ]
 
@@ -387,8 +385,6 @@ dependencies = [
  "rmcp",
  "serde",
  "serde_json",
- "tempfile",
- "test-support",
  "tokio",
 ]
 
@@ -417,6 +413,27 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "clankerd-tests"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "clankerd-commands",
+ "clankerd-ffi",
+ "clankerd-network-ipc",
+ "clankerd-proto",
+ "flate2",
+ "jsonschema",
+ "libc",
+ "libclankerd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "test-support",
 ]
 
 [[package]]
@@ -1438,10 +1455,8 @@ checksum = "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78"
 name = "libclankerd"
 version = "0.1.0"
 dependencies = [
- "clankerd-commands",
  "clankerd-network-ipc",
  "clankerd-proto",
- "flate2",
  "libc",
  "oci-client",
  "ocirender",
@@ -1454,7 +1469,6 @@ dependencies = [
  "sysinfo",
  "tar",
  "tempfile",
- "test-support",
  "tokio",
  "tokio-stream",
 ]
@@ -3026,15 +3040,9 @@ name = "vmctl"
 version = "0.1.0"
 dependencies = [
  "clankerd-commands",
- "flate2",
- "jsonschema",
  "libc",
  "libclankerd",
  "serde_json",
- "sha2",
- "tar",
- "tempfile",
- "test-support",
 ]
 
 [[package]]

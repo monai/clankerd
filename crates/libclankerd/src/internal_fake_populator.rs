@@ -279,3 +279,6 @@ fn remove_path(path: &Path) -> io::Result<()> {
         Err(e) => Err(e),
     }
 }
+
+#[cfg(test)]
+mod tests;

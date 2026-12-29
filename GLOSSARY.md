@@ -142,3 +142,11 @@ The disk that holds a **volume**’s data.
 
 **Volume contents**:
 The `contents/` directory on a **volume disk**, mounted into the **workload environment**.
+
+### Tests
+
+**End-to-end test**:
+A test that starts a built program (`vmctl`, `clankerd-vmspawn`, `clankerd-guestd`, …), uses an image, needs the network or needs root.
+
+**Code test**:
+Any other test. It calls functions in the test process only.

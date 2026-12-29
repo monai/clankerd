@@ -1,0 +1,130 @@
+//! guestd as booted by clankerd-vmspawn: the workload is read from a config file
+//! and its exit reported over events.
+
+use std::io::BufReader;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+
+use clankerd_proto::guest::{
+    Event, ExitAcknowledgment, ExitObserver, METHOD_ACKNOWLEDGE_EXIT, METHOD_EVENTS,
+    METHOD_STARTUP_COMPLETE,
+};
+use clankerd_proto::varlink::{self, Call, Reply};
+
+fn config(dir: &std::path::Path, script: &str) -> std::path::PathBuf {
+    let path = dir.join("workload.json");
+    let w = serde_json::json!({"argv": ["/bin/sh", "-c", script]});
+    std::fs::write(&path, w.to_string()).unwrap();
+    path
+}
+
+#[test]
+fn reports_exit_over_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("g.sock");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let fd = listener.as_raw_fd();
+    let mut cmd = Command::new(test_support::build_binary("clankerd-guestd"));
+    cmd.arg("--config")
+        .arg(config(dir.path(), "exit 7"))
+        .env("LISTEN_FDS", "1")
+        .stdin(Stdio::null());
+    unsafe {
+        cmd.pre_exec(move || {
+            if fd == 3 {
+                let flags = libc::fcntl(3, libc::F_GETFD);
+                libc::fcntl(3, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
+            } else if libc::dup2(fd, 3) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().unwrap();
+
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    assert!(child.try_wait().unwrap().is_none());
+
+    let mut conn = UnixStream::connect(&sock).unwrap();
+    varlink::write(
+        &mut conn,
+        &Call {
+            method: METHOD_EVENTS.into(),
+            parameters: serde_json::Value::Null,
+            more: true,
+            upgrade: false,
+        },
+    )
+    .unwrap();
+    let mut reader = BufReader::new(conn);
+    let mut last = None;
+    while let Some(reply) = varlink::read::<Reply, _>(&mut reader).unwrap() {
+        last = Some(serde_json::from_value::<Event>(reply.parameters).unwrap());
+        if !reply.continues {
+            break;
+        }
+    }
+    assert_eq!(last, Some(Event::Exited { exit_code: 7 }));
+    let rpc = |method: &str, parameters| {
+        let mut connection = UnixStream::connect(&sock).unwrap();
+        varlink::write(
+            &mut connection,
+            &Call {
+                method: method.into(),
+                parameters,
+                more: false,
+                upgrade: false,
+            },
+        )
+        .unwrap();
+        varlink::read::<Reply, _>(&mut BufReader::new(connection))
+            .unwrap()
+            .unwrap()
+    };
+    let bad = rpc(
+        METHOD_ACKNOWLEDGE_EXIT,
+        serde_json::to_value(ExitAcknowledgment {
+            exit_code: 3,
+            observer: ExitObserver::Recorded,
+        })
+        .unwrap(),
+    );
+    assert!(bad.error.is_some());
+    assert!(child.try_wait().unwrap().is_none());
+    assert!(
+        rpc(METHOD_STARTUP_COMPLETE, serde_json::json!({}))
+            .error
+            .is_none()
+    );
+    assert!(child.try_wait().unwrap().is_none());
+    clankerd_proto::guest::acknowledge_exit(
+        &sock,
+        ExitAcknowledgment {
+            exit_code: 7,
+            observer: ExitObserver::Recorded,
+        },
+    )
+    .unwrap();
+    assert!(child.try_wait().unwrap().is_none());
+    assert!(
+        rpc(
+            clankerd_proto::guest::METHOD_SHUTDOWN,
+            serde_json::json!({"signal":"invalid"})
+        )
+        .error
+        .is_some()
+    );
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(child.try_wait().unwrap().is_none());
+    assert!(
+        rpc(
+            clankerd_proto::guest::METHOD_SHUTDOWN,
+            serde_json::json!({})
+        )
+        .error
+        .is_none()
+    );
+    assert!(child.wait().unwrap().success());
+}

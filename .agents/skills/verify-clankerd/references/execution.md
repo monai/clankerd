@@ -6,10 +6,10 @@ Configure and run existing developer targets.
 
 ```sh
 mise exec -- cmake --preset default
-mise exec -- cmake --build --preset default --target test lint
+mise exec -- cmake --build --preset default --target check-full end-to-end
 ```
 
-Use `test-build` for Python build contracts and `test-linux` for the Linux Rust workspace independently. `coverage` is the extended instrumented run. Coverage installs a separate pinned nightly toolchain and writes `build/coverage/coverage.json` and `build/coverage/html/index.html`.
+`lint` checks formatting, Clippy and structure; `check` adds the code tests of changed crates; `check-full` adds all code tests and the Python build contracts (`test-build`); `end-to-end` runs the tests that start programs. `coverage` is the extended instrumented run. Coverage installs a separate pinned nightly toolchain and writes `build/coverage/coverage.json` and `build/coverage/html/index.html`.
 
 Linux needs liblzma development/linker files and e2fsprogs. `CLANKERD_INTERNAL_TEST_TOOLS`, when set, must contain executable filesystem tools compatible with the test machine. Privileged ext4 tests require loop devices and mount permissions as well as root. Keep temporary files and build output on the container root filesystem when the workspace is shared.
 
@@ -48,7 +48,7 @@ journey exists yet.
 
 ## Drive
 
-The prototype lifecycle scaffold is `crates/vmctl/tests/native_verification.rs`. Its stable target builds the signed bundle and runs the ignored Rust journey directly through Cargo.
+The prototype lifecycle scaffold is `crates/clankerd-tests/tests/vmctl/native_verification.rs`. Its stable target builds the signed bundle and runs the ignored Rust journey from the end-to-end test executable.
 
 ```sh
 mise exec -- cmake --build --preset default --target verify-host-lifecycle
@@ -67,7 +67,7 @@ deadline. Check `cleanup.json` for the VM removal result.
 
 `verify-host-networking` builds the signed bundle and runs one ignored
 journey (`networking_check_reports_address_timing_reuse_and_idle_silence`
-in `crates/vmctl/tests/native_verification.rs`). It needs the network
+in `crates/clankerd-tests/tests/vmctl/native_verification.rs`). It needs the network
 helper installed from the same bundle (see [Network helper](#network-helper);
 installation requires administrator authorization) and registry access for
 `IMAGE` (default `ghcr.io/monai/clankers:slim`). It uses a fresh
@@ -124,8 +124,8 @@ docker pull --platform linux/arm64 hello-world:latest
 docker save -o "$inner_archive" hello-world:latest
 
 DIND_INNER_IMAGE_ARCHIVE="$inner_archive" \
-OUT="$PWD/build/artifact" mise exec -- cargo test --locked -p vmctl --test native_verification -- \
-  foreground_dockerd_runs_as_workload_pid_one_and_stops_cleanly --exact --ignored --nocapture --test-threads=1
+OUT="$PWD/build/artifact" CARGO_TARGET_DIR="$PWD/build/cmake/cargo/build" mise exec -- python3 cmake/scripts/run-tests.py cargo native \
+  vmctl::native_verification::foreground_dockerd_runs_as_workload_pid_one_and_stops_cleanly --exact --ignored --nocapture --test-threads=1
 ```
 
 The test checks foreground `dockerd` at PID 1, Unix socket readiness,

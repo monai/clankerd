@@ -14,6 +14,13 @@ Single-context: root `CONTEXT.md` + `docs/adr/` (neither exists yet; created laz
 
 ## Tests
 
+- After each change, run `check`.
+- Before handing work over, run `check-full`.
+- Never run `end-to-end`; CI runs it.
+- If lint fails, fix what it names, not the lint.
+
+These are CMake targets: `mise exec -- cmake --build --preset default --target check`.
+
 Keep a test only if it saves an agent time and tokens on a recurring task.
 
 - Before adding a test, name the manual steps it replaces. Skip it if an existing check already does the work.

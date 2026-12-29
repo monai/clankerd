@@ -14,16 +14,11 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
         # Every debug build takes the same flags, so each crate compiles once.
         list(TRANSFORM check_env APPEND "${separator}-Clink-arg=-Wl,-rpath,${CKBUILD_BUNDLED_LIB_DIR}" REGEX "^CARGO_ENCODED_RUSTFLAGS=")
     endif()
-    add_custom_target(test-rust
-        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_tests} --lib --bins
-        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_tests} --test spawn --test errors --test version --test native_bind_semantics
-        WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     if(CKBUILD_BUNDLED_LIBRARIES)
-        add_dependencies(test-rust bundled-libraries)
+        set(test_prerequisites bundled-libraries)
     endif()
-    add_custom_target(test-linux COMMAND "${CMAKE_COMMAND}" -E echo "Linux guest tests require a Linux execution context" COMMAND "${CMAKE_COMMAND}" -E false)
     add_custom_target(test-native
-        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}" "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace --test native_bind_semantics -- --ignored --test-threads=1
+        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}" ${run_tests} native --ignored --test-threads=1 vmctl::native_bind_semantics::
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     set(linux_env ${check_env})
@@ -38,15 +33,12 @@ elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
         list(APPEND linux_env "CLANKERD_INTERNAL_TEST_TOOLS=${tools}")
         set(linux_prerequisites guest-management-environment)
     endif()
-    add_custom_target(test-linux COMMAND "${CMAKE_COMMAND}" -E env ${linux_env} ${run_tests} DEPENDS ${linux_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
-    add_custom_target(test-rust DEPENDS test-linux)
+    set(test_env ${linux_env})
+    set(test_prerequisites ${linux_prerequisites})
     add_custom_target(test-native COMMAND "${CMAKE_COMMAND}" -E echo "Native VM tests require Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 else()
-    foreach(target test-linux test-rust test-native)
-        add_custom_target(${target} COMMAND "${CMAKE_COMMAND}" -E echo "Developer checks require Linux or macOS" COMMAND "${CMAKE_COMMAND}" -E false)
-    endforeach()
+    add_custom_target(test-native COMMAND "${CMAKE_COMMAND}" -E echo "Developer checks require Linux or macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 endif()
-add_custom_target(test DEPENDS test-build test-rust)
 if(CMAKE_HOST_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
 find_program(CLANKERD_CLANG_FORMAT_EXECUTABLE NAMES clang-format)
 if(NOT CLANKERD_CLANG_FORMAT_EXECUTABLE)
@@ -77,8 +69,25 @@ add_custom_target(lint
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" clippy --locked --workspace --all-targets -- -D warnings
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} --check-one-copy
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} --warn-if-large
+    COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-tests.py
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+    set(test_env ${check_env})
+endif()
+# Cheapest first: lint, check, check-full, end-to-end. Only end-to-end starts machines.
+add_custom_target(check
+    COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} code --changed
+    DEPENDS lint ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+add_custom_target(check-full
+    COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} code
+    DEPENDS lint test-build ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+add_custom_target(end-to-end
+    COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} end-to-end
+    DEPENDS ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 else()
+foreach(target check check-full end-to-end)
+    add_custom_target(${target} COMMAND "${CMAKE_COMMAND}" -E echo "Developer checks require Linux or macOS" COMMAND "${CMAKE_COMMAND}" -E false)
+endforeach()
 add_custom_target(lint COMMAND "${CMAKE_COMMAND}" -E echo "Developer checks require Linux or macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 endif()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
@@ -91,11 +100,11 @@ endif()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     add_custom_target(verify-host-lifecycle
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}"
-            "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace --test native_verification -- lifecycle_preserves_machine_after_workload_exit_and_disk_across_boots --exact --ignored --nocapture --test-threads=1
+            ${run_tests} native vmctl::native_verification::lifecycle_preserves_machine_after_workload_exit_and_disk_across_boots --exact --ignored --nocapture --test-threads=1
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     add_custom_target(verify-host-networking
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}"
-            "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace --test native_verification -- networking_check_reports_address_timing_reuse_and_idle_silence --exact --ignored --nocapture --test-threads=1
+            ${run_tests} native vmctl::native_verification::networking_check_reports_address_timing_reuse_and_idle_silence --exact --ignored --nocapture --test-threads=1
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     add_custom_target(verify-host-mcp
         COMMAND "${Python3_EXECUTABLE}" cmake/scripts/smoke-mcp.py "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${CKBUILD_MCP_PROGRAM}"

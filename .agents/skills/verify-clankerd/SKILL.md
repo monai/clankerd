@@ -76,7 +76,7 @@ local host processes in a per-machine scratch directory, uses a plain
 directory as the root disk, attaches no network and reports no IP address.
 It is internal and unsupported: hidden from `--help`,
 `--describe-contract` and MCP tools. `verify-package` and the Rust
-`clankerd-ffi` contract test (`crates/clankerd-ffi/tests/contract.rs`) use it. Keep the real-hypervisor host journeys
+`clankerd-ffi` contract test (`crates/clankerd-tests/tests/clankerd_ffi/contract.rs`) use it. Keep the real-hypervisor host journeys
 below (`verify-host-lifecycle`, `verify-host-networking`, `verify-host-mcp`,
 `test-native`) for real Macs with nested virtualization, where guest boots,
 network traffic and signing identities are actually exercised. An internal
@@ -84,7 +84,7 @@ fake hypervisor pass is not proof of a real boot.
 
 ## Networking check
 
-`verify-host-networking` is the one command for the networking journey. It builds the signed bundle and runs the ignored `networking_check_reports_address_timing_reuse_and_idle_silence` test in `crates/vmctl/tests/native_verification.rs`, using a fresh evidence/state directory and removing only the machines and networks it created:
+`verify-host-networking` is the one command for the networking journey. It builds the signed bundle and runs the ignored `networking_check_reports_address_timing_reuse_and_idle_silence` test in `crates/clankerd-tests/tests/vmctl/native_verification.rs`, using a fresh evidence/state directory and removing only the machines and networks it created:
 
 ```sh
 mise exec -- cmake --build --preset default --target verify-host-networking

@@ -44,7 +44,7 @@ def prebuild(env, toolchain=None):
 def linux_required(system):
     if system != "Linux":
         raise RuntimeError("Linux guest integration tests require a Linux execution context; "
-                           "run cmake --build --preset default --target test-linux on Linux. The test target runs native Mac checks.")
+                           "run cmake --build --preset default --target end-to-end on Linux.")
 
 
 @contextmanager
@@ -103,8 +103,12 @@ def coverage(env):
     if not out.is_absolute():
         out = ROOT / out
     out.mkdir(parents=True, exist_ok=True)
-    cargo("test", "--workspace", "--locked", "-j", env["CARGO_BUILD_JOBS"],
-          env=env, toolchain=toolchain)
+    test = ("test", "--workspace", "--locked", "-j", env["CARGO_BUILD_JOBS"])
+    cargo(*test, "--lib", "--bins", env=env, toolchain=toolchain)
+    # One process per end-to-end folder: a folder's tests may set the process environment.
+    for folder in sorted(path.name for path in (ROOT / "crates/clankerd-tests/tests").iterdir()
+                         if path.is_dir()):
+        cargo(*test, "--test", "main", "--", f"{folder}::", env=env, toolchain=toolchain)
     cargo("llvm-cov", "report", "--json", "--output-path", str(out / "coverage.json"),
           env=env, toolchain=toolchain)
     cargo("llvm-cov", "report", env=env, toolchain=toolchain)

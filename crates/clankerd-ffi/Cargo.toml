@@ -11,10 +11,6 @@ doctest = false
 name = "clankerd_ffi"
 crate-type = ["staticlib", "rlib"]
 
-[dev-dependencies]
-tempfile = "3"
-test-support.workspace = true
-
 [dependencies]
 clankerd-commands = { path = "../clankerd-commands", features = ["uniffi"] }
 libclankerd.workspace = true

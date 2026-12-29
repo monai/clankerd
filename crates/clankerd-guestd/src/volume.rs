@@ -643,7 +643,7 @@ mod tests {
         let Some(tools) = tools(name) else { return };
         if !is_root() || !Path::new("/dev/loop-control").exists() {
             eprintln!(
-                "\nSKIPPED {name}: needs root, loop devices and mount permissions (run: sudo -E cargo test -p clankerd-guestd --bin clankerd-guestd volume)"
+                "\nSKIPPED {name}: needs root, loop devices and mount permissions (run check-full as root)"
             );
             return;
         }

@@ -343,8 +343,9 @@ All Rust components live under `crates/`:
 
 Within `libclankerd/src/`, start with `engine.rs` and `machine.rs` for lifecycle,
 `images.rs` and `rootdisk.rs` for image preparation, `network/` for connectivity,
-and `guest.rs` for guest communication. Each crate keeps its integration tests
-in `tests/`.
+and `guest.rs` for guest communication. Code tests sit next to the code in
+`src/`; end-to-end tests sit in `crates/clankerd-tests/tests/`, one folder per
+crate.
 
 ## Develop and test
 
@@ -352,11 +353,11 @@ Linux supports guest builds and developer tests; running VMs requires macOS.
 
 ```sh
 mise exec -- cmake --preset default
-mise exec -- cmake --build --preset default --target test lint
+mise exec -- cmake --build --preset default --target check-full
 ```
 
-This runs the platform's Rust tests, Python build-tool tests, formatting and
-Clippy checks. C formatting uses the clang-format version pinned in `mise.toml`
+This runs formatting, Clippy and structure checks, the Rust code tests and the
+Python build-tool tests. The `end-to-end` target runs the end-to-end tests. C formatting uses the clang-format version pinned in `mise.toml`
 (installed with `mise install`). To format the C sources and headers, run:
 
 ```sh

@@ -1,0 +1,108 @@
+//! CLI smoke: a detached `vmctl run` with logs, ps, inspect and rm, and a missing
+//! helper binary. guestd runs as a local process behind clankerd-vmspawn.
+
+use super::common;
+
+use common::{command, guestd, vmctl};
+
+#[test]
+fn logs_show_workload_output() {
+    let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
+    let guestd = guestd();
+    let _cleanup = common::cleanup_on_drop(dir.path(), &guestd);
+    let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
+    let run = [
+        "run",
+        "-d",
+        "--name",
+        "talker",
+        "img",
+        "sh",
+        "-c",
+        "echo from-guest",
+    ];
+    assert!(v(&run).status.success());
+    common::wait_for("console output", || {
+        let out = v(&["logs", "talker"]);
+        out.status.success() && common::text(&out.stdout).contains("from-guest")
+    });
+    assert_eq!(v(&["logs", "nope"]).status.code(), Some(1));
+}
+
+#[test]
+fn detached_run_ps_inspect_rm() {
+    let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
+    let guestd = guestd();
+    let _cleanup = common::cleanup_on_drop(dir.path(), &guestd);
+    let v = |args: &[&str]| vmctl(dir.path(), &guestd, args);
+
+    for (name, code) in [("ok", 0), ("three", 3)] {
+        let script = format!("exit {code}");
+        assert!(
+            v(&["run", "-d", "--name", name, "img", "sh", "-c", &script])
+                .status
+                .success()
+        );
+    }
+    common::wait_for("workload exit", || {
+        let out = v(&["inspect", "three"]);
+        let inspected: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        inspected[0]["workload"]["status"] == "exited"
+    });
+
+    assert!(
+        v(&["ps"]).stdout.iter().filter(|b| **b == b'\n').count() == 3,
+        "both machines remain running after their commands finish"
+    );
+    let all = String::from_utf8(v(&["ps", "-a"]).stdout).unwrap();
+    assert!(
+        all.contains("three") && all.contains("ok") && all.contains("Up"),
+        "{all}"
+    );
+
+    let inspect: serde_json::Value =
+        serde_json::from_slice(&v(&["inspect", "three"]).stdout).unwrap();
+    assert_eq!(inspect[0]["state"]["status"], "running");
+    assert_eq!(inspect[0]["state"]["exit_code"], 0);
+    assert_eq!(inspect[0]["workload"]["status"], "exited");
+    assert_eq!(inspect[0]["workload"]["exit_code"], 3);
+    let listed = v(&["ps", "--output", "json"]);
+    assert!(listed.status.success(), "{}", common::text(&listed.stderr));
+    let summaries: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let three = summaries
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|summary| summary["name"] == "three")
+        .expect("the running machine remains listed after its workload exits");
+    assert_eq!(three["id"], inspect[0]["id"]);
+    assert_eq!(three["state"], inspect[0]["state"]);
+    assert!(three.get("workload").is_none());
+
+    let rejected = v(&["exec", "three", "true"]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("workload is not running"));
+
+    assert!(v(&["stop", "ok", "three"]).status.success());
+    assert!(v(&["rm", "ok", "three"]).status.success());
+    let all = String::from_utf8(v(&["ps", "-a"]).stdout).unwrap();
+    assert_eq!(all.lines().count(), 1, "{all}");
+}
+
+#[test]
+fn a_missing_helper_binary_is_reported_by_path() {
+    let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
+    let out = command(dir.path(), &guestd(), &["run", "img", "true"])
+        .env("CLANKERD_INTERNAL_VMSPAWN", "/no/such/clankerd-vmspawn")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("/no/such/clankerd-vmspawn"), "{err}");
+    let listed = vmctl(dir.path(), &guestd(), &["ps", "-a", "--output", "json"]);
+    assert!(listed.status.success(), "{}", common::text(&listed.stderr));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&listed.stdout).unwrap(),
+        serde_json::json!([])
+    );
+}
