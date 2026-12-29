@@ -1,15 +1,15 @@
 //! Internal: for clankerd's own tests. Not supported. The fake [`BaseDiskPopulator`]: the root disk is a plain
 //! directory filled by unpacking the merged image tar on the host.
 //!
-//! Files are unpacked but never executed. Ownership and device nodes are
-//! best-effort on a host filesystem that may not permit them (APFS as a
-//! non-root user): a device node that cannot be made becomes an empty
-//! regular file instead of failing the whole population. A case-insensitive
-//! name clash is an error naming both entries, never a silent overwrite.
+//! Files are unpacked but never executed, and belong to the host user. A
+//! device node the host does not let the user create (APFS as a non-root
+//! user) is an error naming its path, and so is a case-insensitive name clash,
+//! naming both entries. Every directory stays owner-writable, so that the
+//! host user can remove the tree.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
@@ -57,18 +57,11 @@ impl BaseDiskPopulator for InternalFakePopulator {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Meta {
-    mode: u32,
-    uid: u32,
-    gid: u32,
-}
-
 fn unpack<R: Read>(reader: R, target: &Path) -> Result<UnpackSummary> {
     let mut u = Unpacker {
         target: target.to_path_buf(),
         folded: HashMap::new(),
-        dir_meta: Vec::new(),
+        dir_modes: Vec::new(),
         summary: UnpackSummary::default(),
     };
     let mut archive = Archive::new(reader);
@@ -87,7 +80,7 @@ fn unpack<R: Read>(reader: R, target: &Path) -> Result<UnpackSummary> {
 struct Unpacker {
     target: PathBuf,
     folded: HashMap<String, String>,
-    dir_meta: Vec<(PathBuf, Meta)>,
+    dir_modes: Vec<(PathBuf, u32)>,
     summary: UnpackSummary,
 }
 
@@ -100,10 +93,10 @@ impl Unpacker {
             _ => {}
         }
         let rel = normalize(&entry.path_bytes())?;
-        let meta = read_meta(entry.header())?;
+        let mode = entry.header().mode()? & 0o7777;
         if rel.as_os_str().is_empty() {
             if ty.is_dir() {
-                self.remember_dir(rel, meta);
+                self.remember_dir(rel, mode);
             }
             return Ok(());
         }
@@ -125,7 +118,7 @@ impl Unpacker {
                     Err(e) if e.kind() == io::ErrorKind::NotFound => fs::create_dir(&abs)?,
                     Err(e) => return Err(e),
                 }
-                self.remember_dir(rel, meta);
+                self.remember_dir(rel, mode);
             }
             EntryType::Regular | EntryType::Continuous => {
                 remove_path(&abs)?;
@@ -137,7 +130,7 @@ impl Unpacker {
                     .open(&abs)?;
                 self.summary.bytes += io::copy(&mut entry, &mut file)?;
                 drop(file);
-                apply(&abs, &meta)?;
+                set_mode(&abs, mode)?;
             }
             EntryType::Symlink => {
                 let link = entry
@@ -145,7 +138,6 @@ impl Unpacker {
                     .ok_or_else(|| io::Error::other("symlink without target"))?;
                 remove_path(&abs)?;
                 symlink(OsStr::from_bytes(&link), &abs)?;
-                apply(&abs, &meta)?;
             }
             EntryType::Link => {
                 let link = entry
@@ -177,16 +169,8 @@ impl Unpacker {
                     }
                 };
                 let path = cstr(&abs)?;
-                match check(unsafe { libc::mknod(path.as_ptr(), kind | 0o600, dev) }) {
-                    Ok(()) => apply(&abs, &meta)?,
-                    // APFS as a non-root user may refuse device nodes; a
-                    // placeholder file keeps the tree complete.
-                    Err(e) if e.raw_os_error() == Some(libc::EPERM) => {
-                        File::create_new(&abs)?;
-                        apply(&abs, &meta)?;
-                    }
-                    Err(e) => return Err(e),
-                }
+                check(unsafe { libc::mknod(path.as_ptr(), kind | 0o600, dev) })?;
+                set_mode(&abs, mode)?;
             }
             other => {
                 return Err(io::Error::other(format!(
@@ -211,12 +195,12 @@ impl Unpacker {
         Ok(())
     }
 
-    fn remember_dir(&mut self, rel: PathBuf, meta: Meta) {
+    fn remember_dir(&mut self, rel: PathBuf, mode: u32) {
         self.folded
             .entry(rel.to_string_lossy().to_lowercase())
             .or_insert_with(|| rel.to_string_lossy().into_owned());
-        if !self.dir_meta.iter().any(|(p, _)| *p == rel) {
-            self.dir_meta.push((rel, meta));
+        if !self.dir_modes.iter().any(|(p, _)| *p == rel) {
+            self.dir_modes.push((rel, mode));
         }
     }
 
@@ -248,10 +232,10 @@ impl Unpacker {
 
     fn finish(&mut self) -> io::Result<()> {
         // Deepest first, so restrictive modes do not block later entries.
-        self.dir_meta
+        self.dir_modes
             .sort_by_key(|(p, _)| std::cmp::Reverse(p.components().count()));
-        for (rel, meta) in self.dir_meta.drain(..) {
-            apply(&self.target.join(&rel), &meta)?;
+        for (rel, mode) in self.dir_modes.drain(..) {
+            set_mode(&self.target.join(&rel), mode | 0o200)?;
         }
         Ok(())
     }
@@ -271,22 +255,8 @@ fn normalize(bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(out)
 }
 
-fn read_meta(header: &tar::Header) -> io::Result<Meta> {
-    Ok(Meta {
-        mode: header.mode().unwrap_or(0o644),
-        uid: header.uid().unwrap_or(0) as u32,
-        gid: header.gid().unwrap_or(0) as u32,
-    })
-}
-
-fn apply(abs: &Path, meta: &Meta) -> io::Result<()> {
-    // Ownership is best-effort: a non-root host cannot chown to other users.
-    let path = cstr(abs);
-    if let Ok(path) = &path {
-        let _ = unsafe { libc::chown(path.as_ptr(), meta.uid, meta.gid) };
-    }
-    let _ = fs::set_permissions(abs, fs::Permissions::from_mode(meta.mode & 0o7777));
-    Ok(())
+fn set_mode(abs: &Path, mode: u32) -> io::Result<()> {
+    fs::set_permissions(abs, fs::Permissions::from_mode(mode))
 }
 
 fn cstr(path: &Path) -> io::Result<std::ffi::CString> {

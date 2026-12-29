@@ -351,29 +351,3 @@ fn internal_fake_exec_applies_env_and_reports_missing_binary_as_127() {
     machine.stop(Duration::from_secs(10)).unwrap();
     machine.remove(false).unwrap();
 }
-
-#[test]
-fn internal_fake_exec_tty_ignores_a_leading_eot_before_input() {
-    let _guard = TEST_LOCK.lock().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let engine = internal_fake_engine(&dir);
-    let machine = running_internal_fake(&engine, "exec5");
-    let exec = machine
-        .exec_create(ExecConfig {
-            cmd: vec!["sh".into(), "-c".into(), "read x; echo got:$x".into()],
-            tty: true,
-            attach_stdin: true,
-            size: Some((24, 80)),
-            ..Default::default()
-        })
-        .unwrap();
-    let mut streams = exec.start().unwrap();
-    let mut stdin = streams.stdin.take().unwrap();
-    stdin.write_all(&[0x04]).unwrap();
-    stdin.write_all(b"hi\n").unwrap();
-    stdin.close();
-    assert_eq!(streams.wait().unwrap().exit_code, 0);
-    assert!(String::from_utf8_lossy(&read_all(&mut streams.stdout)).contains("got:hi"));
-    machine.stop(Duration::from_secs(10)).unwrap();
-    machine.remove(false).unwrap();
-}

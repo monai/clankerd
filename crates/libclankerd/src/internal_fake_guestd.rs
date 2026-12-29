@@ -5,15 +5,21 @@
 //! real output. Exec runs local host processes through the guest protocol,
 //! with a real PTY when a terminal is requested, plus `Attach` for
 //! foreground runs.
+//!
+//! Process groups: the workload and every exec run in their own group. The
+//! daemon writes each group id to a watcher process (this program run with
+//! `kill-groups`, in a group of its own). The watcher kills every recorded
+//! group when its input ends, which happens when the daemon ends for any
+//! reason: power-off after a graceful stop, or `SIGKILL` from `machine kill`.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
-use std::io::{BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -21,7 +27,7 @@ use std::time::Duration;
 use clankerd_proto::frame::{self, Frame};
 use clankerd_proto::guest::{
     AttachParams, ERROR_CONFLICT, ERROR_INVALID_PARAMETER, ERROR_NO_SUCH_EXEC, Event, ExecCreated,
-    ExecRef, ExecSpec, ExecState, ExitAcknowledgment, ExitObserver, METHOD_ACKNOWLEDGE_EXIT,
+    ExecRef, ExecSpec, ExecState, ExecStatus, ExitAcknowledgment, METHOD_ACKNOWLEDGE_EXIT,
     METHOD_ATTACH, METHOD_EVENTS, METHOD_EXEC_CREATE, METHOD_EXEC_INSPECT, METHOD_EXEC_KILL,
     METHOD_EXEC_RESIZE, METHOD_EXEC_START, METHOD_KILL, METHOD_LAUNCH_WORKLOAD,
     METHOD_MOUNTS_PREPARED, METHOD_NETWORK_STATUS, METHOD_SET_CLOCK, METHOD_SHUTDOWN,
@@ -32,6 +38,8 @@ use clankerd_proto::varlink::{self, Call, Reply};
 use serde_json::Value;
 
 const LISTEN_FD: i32 = 3;
+const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+const KILL_GROUPS: &str = "kill-groups";
 const BACKLOG_LIMIT: usize = 256 * 1024;
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
@@ -40,10 +48,6 @@ struct Inner {
     workload_pid: Option<u32>,
     exit_code: Option<i32>,
     shutdown_requested: bool,
-    startup_complete: bool,
-    exit_recorded: bool,
-    attach_acknowledged: bool,
-    expect_attach: bool,
 }
 
 struct FakeState {
@@ -51,12 +55,44 @@ struct FakeState {
     cv: Condvar,
     attach: Arc<AttachState>,
     execs: ExecRegistry,
+    groups: Groups,
+}
+
+/// The write end of the watcher that kills the process groups.
+struct Groups(Mutex<ChildStdin>);
+
+impl Groups {
+    fn start() -> std::io::Result<Self> {
+        let mut watcher = Command::new(std::env::current_exe()?)
+            .arg(KILL_GROUPS)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .process_group(0)
+            .spawn()?;
+        let input = watcher.stdin.take().expect("watcher stdin is piped");
+        Ok(Groups(Mutex::new(input)))
+    }
+
+    fn record(&self, group: u32) {
+        writeln!(self.0.lock().unwrap(), "{group}").expect("recording a process group");
+    }
+}
+
+/// The watcher: collects group ids until the daemon is gone, then kills them.
+fn kill_groups() -> std::io::Result<()> {
+    let mut groups = Vec::new();
+    for line in std::io::stdin().lock().lines() {
+        groups.push(line?.parse::<i32>().map_err(std::io::Error::other)?);
+    }
+    for group in groups {
+        unsafe { libc::killpg(group, libc::SIGKILL) };
+    }
+    Ok(())
 }
 
 impl FakeState {
     fn workload_running(&self) -> bool {
-        let g = self.inner.lock().unwrap();
-        g.exit_code.is_none() && g.workload_pid.is_some()
+        self.inner.lock().unwrap().workload_pid.is_some()
     }
 }
 
@@ -70,8 +106,9 @@ struct AttachInner {
     enabled: bool,
     backlog: VecDeque<(u8, Vec<u8>)>,
     backlog_len: usize,
+    master: Option<Arc<OwnedFd>>,
     sink: Option<Arc<Mutex<UnixStream>>>,
-    status: Option<clankerd_proto::guest::ExecStatus>,
+    status: Option<ExecStatus>,
     stdin: Option<Sender<Vec<u8>>>,
     readers: usize,
     done: Option<mpsc::Receiver<()>>,
@@ -105,8 +142,12 @@ fn params<T: serde::de::DeserializeOwned>(call: &Call) -> Result<T, (&'static st
 ///
 /// Runs the fake guest daemon. Arguments are
 /// `--config WORKLOAD.json --exit-file PATH --scratch DIR`, with the guest
-/// socket inherited on fd 3 via `LISTEN_FDS=1`.
+/// socket inherited on fd 3 via `LISTEN_FDS=1`. The single argument
+/// `kill-groups` runs the process group watcher instead.
 pub fn run_internal_fake_guest(args: &[String]) -> std::io::Result<()> {
+    if args == [KILL_GROUPS] {
+        return kill_groups();
+    }
     let mut config: Option<PathBuf> = None;
     let mut exit_file: Option<PathBuf> = None;
     let mut scratch: Option<PathBuf> = None;
@@ -126,6 +167,9 @@ pub fn run_internal_fake_guest(args: &[String]) -> std::io::Result<()> {
             "fake guest needs LISTEN_FDS=1 with a socket on fd 3",
         ));
     }
+    if unsafe { libc::fcntl(LISTEN_FD, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
     let listener = unsafe { UnixListener::from_raw_fd(LISTEN_FD) };
     let scratch_dir = scratch.unwrap_or_else(std::env::temp_dir);
     let shared = Arc::new(FakeState {
@@ -134,28 +178,26 @@ pub fn run_internal_fake_guest(args: &[String]) -> std::io::Result<()> {
             workload_pid: None,
             exit_code: None,
             shutdown_requested: false,
-            startup_complete: false,
-            exit_recorded: false,
-            attach_acknowledged: false,
-            expect_attach: workload.expect_attach,
         }),
         cv: Condvar::new(),
         attach: Arc::default(),
         execs: ExecRegistry::new(scratch_dir.clone(), workload.env.clone()),
+        groups: Groups::start()?,
     });
     let server_shared = shared.clone();
     std::thread::spawn(move || serve_connections(listener, server_shared));
     std::fs::create_dir_all(&scratch_dir)?;
-    let (child, spawn_code) = spawn_workload(&workload, &scratch_dir, &shared.attach);
+    let child = spawn_workload(&workload, &scratch_dir, &shared.attach);
     {
         let mut g = shared.inner.lock().unwrap();
         g.launched = true;
         if let Ok(child) = &child {
+            shared.groups.record(child.id());
             g.workload_pid = Some(child.id());
         }
     }
     shared.cv.notify_all();
-    supervise(child, spawn_code, shared, exit_file);
+    supervise(child, shared, exit_file);
     Ok(())
 }
 
@@ -167,101 +209,127 @@ fn serve_connections(listener: UnixListener, shared: Arc<FakeState>) {
     }
 }
 
-fn spawn_workload(
-    w: &Workload,
-    scratch: &Path,
-    attach: &Arc<AttachState>,
-) -> (Result<Child, i32>, Option<i32>) {
+fn spawn_workload(w: &Workload, scratch: &Path, attach: &Arc<AttachState>) -> Result<Child, i32> {
     let Some((prog, rest)) = w.argv.split_first() else {
         eprintln!("clankerd-internal-fake-guestd: no command to run");
-        return (Err(127), None);
+        return Err(127);
     };
     let mut cmd = Command::new(prog);
     cmd.args(rest)
         .current_dir(scratch)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .env_clear()
+        .env("PATH", DEFAULT_PATH);
     for kv in &w.env {
         if let Some((k, v)) = kv.split_once('=') {
             cmd.env(k, v);
         }
     }
-    let attach_wanted = w.tty || w.open_stdin || w.expect_attach;
-    if w.open_stdin {
-        cmd.stdin(Stdio::piped());
-    }
-    let mut child = match cmd.spawn() {
-        Ok(child) => child,
-        Err(e) => {
-            eprintln!("clankerd-internal-fake-guestd: cannot run {prog}: {e}");
-            let code = if e.kind() == std::io::ErrorKind::NotFound {
-                127
-            } else {
-                126
-            };
-            return (Err(code), None);
+    let WorkloadIo {
+        child,
+        stdin,
+        outputs,
+        master,
+    } = spawn_stdio(cmd, w).map_err(|e| {
+        eprintln!("clankerd-internal-fake-guestd: cannot run {prog}: {e}");
+        if e.kind() == std::io::ErrorKind::NotFound {
+            127
+        } else {
+            126
         }
-    };
+    })?;
+    let attach_wanted = w.tty || w.open_stdin || w.expect_attach;
     let (done_tx, done_rx) = mpsc::channel();
     if attach_wanted {
-        if let Some(stdin) = child.stdin.take() {
-            let (tx, rx) = mpsc::channel::<Vec<u8>>();
-            std::thread::spawn(move || {
-                let mut stdin = File::from(OwnedFd::from(stdin));
-                while let Ok(data) = rx.recv() {
-                    if stdin.write_all(&data).is_err() {
-                        break;
-                    }
-                }
-            });
-            attach.state.lock().unwrap().stdin = Some(tx);
-        }
-        attach.state.lock().unwrap().enabled = true;
+        let mut st = attach.state.lock().unwrap();
+        st.enabled = true;
+        st.readers = outputs.len();
+        st.done = Some(done_rx);
+        st.master = master;
+        st.stdin = stdin.map(|f| spawn_stdin_writer(f, w.tty));
     }
     // Reader threads tee output to the console and, when an attach is
     // expected, to the backlog / attached sink. This also keeps a
     // pipe-filling workload from blocking.
-    if let Some(stdout) = child.stdout.take() {
-        let this = attach.clone();
+    for (channel, file) in outputs {
+        let this = attach_wanted.then(|| attach.clone());
         let done = done_tx.clone();
         std::thread::spawn(move || {
-            read_output(stdout, false, attach_wanted.then_some(this));
+            read_output(file, channel, this);
             let _ = done.send(());
         });
     }
-    if let Some(stderr) = child.stderr.take() {
-        let this = attach.clone();
-        let done = done_tx.clone();
-        std::thread::spawn(move || {
-            read_output(stderr, true, attach_wanted.then_some(this));
-            let _ = done.send(());
-        });
-    }
-    if attach_wanted {
-        let mut st = attach.state.lock().unwrap();
-        st.readers = 2;
-        st.done = Some(done_rx);
-    }
-    (Ok(child), None)
+    Ok(child)
 }
 
-fn read_output<R: Read + Send + 'static>(
-    mut reader: R,
-    stderr: bool,
-    attach: Option<Arc<AttachState>>,
-) {
-    let channel = if stderr {
-        frame::CHANNEL_STDERR
+/// A spawned workload and the host ends of its stdio.
+struct WorkloadIo {
+    child: Child,
+    stdin: Option<File>,
+    outputs: Vec<(u8, File)>,
+    master: Option<Arc<OwnedFd>>,
+}
+
+/// Spawns on a PTY or pipes, in a process group of its own. Takes the command
+/// by value so that its copies of the PTY slave close on return.
+fn spawn_stdio(mut cmd: Command, w: &Workload) -> std::io::Result<WorkloadIo> {
+    if w.tty {
+        let (master, slave) = open_pty(None)?;
+        cmd.stdin(Stdio::from(slave.try_clone()?))
+            .stdout(Stdio::from(slave.try_clone()?))
+            .stderr(Stdio::from(slave));
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let child = cmd.spawn()?;
+        let stdin = if w.open_stdin {
+            Some(File::from(master.try_clone()?))
+        } else {
+            None
+        };
+        let output = File::from(master.try_clone()?);
+        Ok(WorkloadIo {
+            child,
+            stdin,
+            outputs: vec![(frame::CHANNEL_STDOUT, output)],
+            master: Some(Arc::new(master)),
+        })
     } else {
-        frame::CHANNEL_STDOUT
-    };
+        cmd.stdin(if w.open_stdin {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+        let mut child = cmd.spawn()?;
+        let stdin = child.stdin.take().map(|p| File::from(OwnedFd::from(p)));
+        let out = File::from(OwnedFd::from(child.stdout.take().unwrap()));
+        let err = File::from(OwnedFd::from(child.stderr.take().unwrap()));
+        Ok(WorkloadIo {
+            child,
+            stdin,
+            outputs: vec![(frame::CHANNEL_STDOUT, out), (frame::CHANNEL_STDERR, err)],
+            master: None,
+        })
+    }
+}
+
+fn read_output(mut reader: File, channel: u8, attach: Option<Arc<AttachState>>) {
     let mut buf = vec![0u8; 32 * 1024];
     while let Ok(n) = reader.read(&mut buf) {
         if n == 0 {
             break;
         }
-        if stderr {
+        if channel == frame::CHANNEL_STDERR {
             let _ = std::io::stderr().write_all(&buf[..n]);
             let _ = std::io::stderr().flush();
         } else {
@@ -274,30 +342,38 @@ fn read_output<R: Read + Send + 'static>(
     }
 }
 
-fn supervise(
-    child: Result<Child, i32>,
-    _spawn_code: Option<i32>,
-    shared: Arc<FakeState>,
-    exit_file: Option<PathBuf>,
-) {
-    let code = match child {
-        Ok(mut c) => {
-            let status = c.wait();
-            match status {
-                Ok(s) => s.code().unwrap_or_else(|| 128 + s.signal().unwrap_or(0)),
-                Err(_) => 255,
+/// The exit status in the guest's terms: Linux signal numbers and `128+n`.
+fn exit_status(waited: std::io::Result<ExitStatus>) -> ExecStatus {
+    match waited {
+        Ok(s) => {
+            let signal = s.signal().map(guest_signal);
+            ExecStatus {
+                exit_code: s.code().unwrap_or_else(|| 128 + signal.unwrap_or(0)),
+                signal,
             }
         }
-        Err(code) => code,
+        Err(_) => ExecStatus {
+            exit_code: 255,
+            signal: None,
+        },
+    }
+}
+
+fn supervise(child: Result<Child, i32>, shared: Arc<FakeState>, exit_file: Option<PathBuf>) {
+    let status = match child {
+        Ok(mut c) => exit_status(c.wait()),
+        Err(code) => ExecStatus {
+            exit_code: code,
+            signal: None,
+        },
     };
+    let code = status.exit_code;
     {
         let mut g = shared.inner.lock().unwrap();
         g.exit_code = Some(code);
+        g.workload_pid = None;
     }
-    shared.attach.finish(clankerd_proto::guest::ExecStatus {
-        exit_code: code,
-        signal: None,
-    });
+    shared.attach.finish(status);
     if let Some(exit_file) = &exit_file {
         let tmp = exit_file.with_extension("tmp");
         if let Err(e) =
@@ -328,16 +404,12 @@ fn serve(conn: UnixStream, shared: Arc<FakeState>) {
             let _ = reply(&mut out, Ok(serde_json::json!({})));
         }
         METHOD_STARTUP_COMPLETE => {
-            let mut g = shared.inner.lock().unwrap();
             let _ = reply(&mut out, Ok(serde_json::json!({})));
-            g.startup_complete = true;
-            drop(g);
-            shared.cv.notify_all();
         }
         METHOD_ACKNOWLEDGE_EXIT => match params::<ExitAcknowledgment>(&call) {
             Ok(ack) => {
-                let mut g = shared.inner.lock().unwrap();
-                if g.exit_code != Some(ack.exit_code) {
+                let exit_code = shared.inner.lock().unwrap().exit_code;
+                if exit_code != Some(ack.exit_code) {
                     let _ = reply(
                         &mut out,
                         Err((
@@ -347,13 +419,7 @@ fn serve(conn: UnixStream, shared: Arc<FakeState>) {
                     );
                 } else {
                     let _ = reply(&mut out, Ok(serde_json::json!({})));
-                    match ack.observer {
-                        ExitObserver::Recorded => g.exit_recorded = true,
-                        ExitObserver::Attached => g.attach_acknowledged = true,
-                    }
                 }
-                drop(g);
-                shared.cv.notify_all();
             }
             Err(e) => {
                 let _ = reply(&mut out, Err(e));
@@ -380,10 +446,7 @@ fn serve(conn: UnixStream, shared: Arc<FakeState>) {
             let shutdown = call.method == METHOD_SHUTDOWN && result.is_ok();
             let _ = reply(&mut out, result);
             if shutdown {
-                let mut g = shared.inner.lock().unwrap();
-                g.expect_attach = false;
-                g.shutdown_requested = true;
-                drop(g);
+                shared.inner.lock().unwrap().shutdown_requested = true;
                 shared.cv.notify_all();
             }
         }
@@ -477,14 +540,14 @@ fn attach(input: BufReader<UnixStream>, out: UnixStream, p: Value, shared: &Arc<
             return;
         }
     };
-    let _ = params;
-    shared.attach.run(input, out, shared);
+    shared.attach.run(params, input, out, shared);
 }
 
 // Attach implementation lives in the same module so it can share `AttachState`.
 impl AttachState {
     fn run(
         self: &Arc<Self>,
+        params: AttachParams,
         input: BufReader<UnixStream>,
         out: UnixStream,
         shared: &Arc<FakeState>,
@@ -494,7 +557,7 @@ impl AttachState {
             Err(_) => return,
         };
         let sink = Arc::new(Mutex::new(out));
-        {
+        let (stdin, master) = {
             let mut st = self.state.lock().unwrap();
             if !st.enabled {
                 let _ = reply(
@@ -516,6 +579,9 @@ impl AttachState {
             if reply(&mut conn, Ok(serde_json::json!({}))).is_err() {
                 return;
             }
+            if let (Some(size), Some(master)) = (&params.size, &st.master) {
+                set_winsize(master.as_raw_fd(), size.rows, size.cols);
+            }
             for (channel, data) in std::mem::take(&mut st.backlog) {
                 let _ = frame::write_chunks(&mut *sink.lock().unwrap(), channel, &data);
             }
@@ -528,30 +594,28 @@ impl AttachState {
                 return;
             }
             st.sink = Some(sink.clone());
-        }
-        // Pump input frames until EOF: stdin, resize (no PTY) and signals.
-        let mut input = input;
-        while let Ok(Some(frame)) = frame::read_frame(&mut input) {
-            match frame.channel {
-                frame::CHANNEL_STDIN => {
-                    if let Some(tx) = self.state.lock().unwrap().stdin.clone() {
-                        let _ = tx.send(frame.payload);
-                    }
+            (st.stdin.take(), st.master.clone())
+        };
+        let stdin = pump_input(
+            input,
+            |rows, cols| {
+                if let Some(master) = &master {
+                    set_winsize(master.as_raw_fd(), rows, cols);
                 }
-                frame::CHANNEL_SIGNAL => {
-                    if let Ok(p) = serde_json::from_slice::<SignalParams>(&frame.payload)
-                        && let Some(pid) = shared.inner.lock().unwrap().workload_pid
-                    {
-                        unsafe { libc::kill(pid as i32, host_signal(p.signal)) };
-                    }
+            },
+            |signal| {
+                if let Some(pid) = shared.inner.lock().unwrap().workload_pid {
+                    unsafe { libc::kill(pid as i32, host_signal(signal)) };
                 }
-                _ => {}
-            }
-        }
-        self.state.lock().unwrap().sink = None;
+            },
+            stdin,
+        );
+        let mut st = self.state.lock().unwrap();
+        st.sink = None;
+        st.stdin = stdin;
     }
 
-    fn finish(self: &Arc<Self>, status: clankerd_proto::guest::ExecStatus) {
+    fn finish(self: &Arc<Self>, status: ExecStatus) {
         let (done, readers) = {
             let mut st = self.state.lock().unwrap();
             if !st.enabled {
@@ -635,6 +699,29 @@ fn host_signal(signal: i32) -> i32 {
     signal
 }
 
+/// The inverse of [`host_signal`].
+#[cfg(target_os = "macos")]
+fn guest_signal(signal: i32) -> i32 {
+    match signal {
+        libc::SIGBUS => 7,
+        libc::SIGUSR1 => 10,
+        libc::SIGUSR2 => 12,
+        libc::SIGCHLD => 17,
+        libc::SIGCONT => 18,
+        libc::SIGSTOP => 19,
+        libc::SIGTSTP => 20,
+        libc::SIGURG => 23,
+        libc::SIGIO => 29,
+        libc::SIGSYS => 31,
+        other => other,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn guest_signal(signal: i32) -> i32 {
+    signal
+}
+
 struct ExecRegistry {
     scratch: PathBuf,
     base_env: Vec<String>,
@@ -650,7 +737,7 @@ struct ExecSession {
 struct ExecSessionState {
     started: bool,
     pid: Option<i32>,
-    exit: Option<clankerd_proto::guest::ExecStatus>,
+    exit: Option<ExecStatus>,
     master: Option<Arc<OwnedFd>>,
 }
 
@@ -787,7 +874,7 @@ impl ExecSink {
         }
     }
 
-    fn finish(&self, status: &clankerd_proto::guest::ExecStatus) {
+    fn finish(&self, status: &ExecStatus) {
         self.send(&Frame::new(
             frame::CHANNEL_STATUS,
             serde_json::to_vec(status).unwrap(),
@@ -811,7 +898,7 @@ struct Spawned {
 }
 
 impl ExecHandle {
-    fn run(self, input: BufReader<UnixStream>, mut out: UnixStream) {
+    fn run(self, input: BufReader<UnixStream>, mut out: UnixStream, groups: &Groups) {
         let Spawned {
             mut child,
             stdin,
@@ -819,7 +906,7 @@ impl ExecHandle {
         } = match self.spawn() {
             Ok(spawned) => spawned,
             Err((code, message)) => {
-                let status = clankerd_proto::guest::ExecStatus {
+                let status = ExecStatus {
                     exit_code: code,
                     signal: None,
                 };
@@ -832,6 +919,7 @@ impl ExecHandle {
                 return;
             }
         };
+        groups.record(child.id());
         self.session.state.lock().unwrap().pid = Some(child.id() as i32);
         if reply(&mut out, Ok(serde_json::json!({}))).is_err() {
             let _ = self.session.kill(libc::SIGKILL);
@@ -874,17 +962,7 @@ impl ExecHandle {
             });
         }
 
-        let waited = child.wait();
-        let status = match waited {
-            Ok(s) => clankerd_proto::guest::ExecStatus {
-                exit_code: s.code().unwrap_or_else(|| 128 + s.signal().unwrap_or(0)),
-                signal: s.signal(),
-            },
-            Err(_) => clankerd_proto::guest::ExecStatus {
-                exit_code: 255,
-                signal: None,
-            },
-        };
+        let status = exit_status(child.wait());
         let deadline = std::time::Instant::now() + DRAIN_GRACE;
         for _ in 0..readers {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
@@ -911,6 +989,7 @@ impl ExecHandle {
         } else {
             Path::new(&spec.working_dir)
         });
+        cmd.env_clear().env("PATH", DEFAULT_PATH);
         if spec.tty {
             cmd.env("TERM", "xterm");
         }
@@ -1005,20 +1084,7 @@ fn open_pty(size: Option<(u16, u16)>) -> std::io::Result<(OwnedFd, OwnedFd)> {
 fn spawn_stdin_writer(mut file: File, tty: bool) -> Sender<Vec<u8>> {
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     std::thread::spawn(move || {
-        // `script` sends ^D before the input when its stdin is a pipe;
-        // on a canonical PTY that would EOF the child before it reads.
-        // Drop leading ^Ds until real data arrives.
-        let mut leading = true;
-        for mut data in rx {
-            if leading {
-                while data.first() == Some(&0x04) {
-                    data.remove(0);
-                }
-                if data.is_empty() {
-                    continue;
-                }
-                leading = false;
-            }
+        for data in rx {
             if file.write_all(&data).is_err() {
                 return;
             }
@@ -1098,6 +1164,6 @@ fn exec_start(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, share
         Err(e) => {
             let _ = reply(&mut out, Err(e));
         }
-        Ok(handle) => handle.run(input, out),
+        Ok(handle) => handle.run(input, out, &shared.groups),
     }
 }
