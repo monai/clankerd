@@ -53,11 +53,6 @@ def helper_program(channel: str) -> str:
     return CHANNELS[channel]["helper_program"]
 
 
-def helper_log(channel: str) -> str:
-    # The helper log is the helper program name plus `.log`.
-    return f"{helper_program(channel)}.log"
-
-
 def default_state_dir(home: Path, directory: str) -> Path:
     return home / "Library" / "Application Support" / directory
 
@@ -72,19 +67,6 @@ def pool_range(channel: str) -> tuple[int, int]:
 
 def first_pool_subnet(channel: str) -> str:
     return f"192.168.{pool_range(channel)[0]}.0/24"
-
-
-def subnet_in_pool(subnet: str, channel: str) -> bool:
-    try:
-        address, prefix = subnet.split("/", 1)
-        octets = address.split(".")
-        if len(octets) != 4 or prefix != "24":
-            return False
-        third = int(octets[2])
-    except (ValueError, IndexError):
-        return False
-    first, last = pool_range(channel)
-    return first <= third <= last and octets[0] == "192" and octets[1] == "168" and octets[3] == "0"
 
 
 def version_output_ok(output: str, channel: str, version: str) -> bool:

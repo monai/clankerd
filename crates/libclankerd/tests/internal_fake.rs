@@ -1,6 +1,5 @@
-//! Internal fake hypervisor: populator unpacks a merged tar into a plain
-//! directory, and the VMM runs the workload as a host process serving the
-//! real guest protocol.
+//! Internal fake hypervisor cases that neither the bridge test nor
+//! `verify-package` drives.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -11,7 +10,7 @@ use std::sync::Mutex;
 use clankerd_commands::{CommonEngineOptions, EngineOptions};
 use libclankerd::{
     BaseDiskPopulator, Engine, ExecConfig, HostConfig, InternalFakePopulator, MachineConfig,
-    MachineHandle, MachineStatus,
+    MachineHandle,
 };
 
 static TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -77,29 +76,7 @@ fn build_tar(entries: &[(&str, &str)]) -> Vec<u8> {
     builder.into_inner().unwrap()
 }
 
-#[test]
-fn internal_fake_populator_unpacks_into_a_plain_directory() {
-    let _guard = TEST_LOCK.lock().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let base = dir.path().join("base.ext4");
-    std::fs::File::create(&base).unwrap();
-    let populator = InternalFakePopulator::new();
-    populator
-        .populate(
-            &base,
-            1 << 30,
-            &mut build_tar(&[("etc/hello", "hi\n"), ("usr/bin/tool", "x")]).as_slice(),
-        )
-        .unwrap();
-    assert!(base.is_dir());
-    assert_eq!(
-        std::fs::read_to_string(base.join("etc/hello")).unwrap(),
-        "hi\n"
-    );
-    assert!(base.join("usr/bin/tool").is_file());
-    assert!(populator.cached_disk_valid(&base).unwrap());
-}
-
+// Replaces pulling an image with case-clashing paths and reading the error.
 #[test]
 fn internal_fake_populator_rejects_case_clashes_naming_both() {
     let _guard = TEST_LOCK.lock().unwrap();
@@ -117,112 +94,7 @@ fn internal_fake_populator_rejects_case_clashes_naming_both() {
     assert!(err.message().contains("foo"), "{}", err.message());
 }
 
-#[test]
-fn internal_fake_vmm_runs_workload_as_host_process_and_stops() {
-    let _guard = TEST_LOCK.lock().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let engine = internal_fake_engine(&dir);
-    let machine = engine
-        .create(
-            Some("fake1"),
-            MachineConfig {
-                image: "placeholder:latest".into(),
-                entrypoint: vec!["/bin/sh".into(), "-c".into()],
-                cmd: vec!["echo hi; exit 3".into()],
-                ..Default::default()
-            },
-            HostConfig::default(),
-        )
-        .unwrap();
-    machine.start().unwrap();
-    // Workload exits, but the machine stays running until stopped.
-    let mut workload = None;
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while std::time::Instant::now() < deadline {
-        let info = machine.inspect().unwrap();
-        assert_eq!(info.state.status, MachineStatus::Running);
-        if matches!(
-            info.workload,
-            Some(libclankerd::WorkloadState::Exited { .. })
-        ) {
-            workload = info.workload;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert_eq!(
-        workload,
-        Some(libclankerd::WorkloadState::Exited { exit_code: 3 })
-    );
-    assert!(String::from_utf8_lossy(&machine.logs().unwrap()).contains("hi"));
-    machine.stop(Duration::from_secs(10)).unwrap();
-    let state = machine.inspect().unwrap().state;
-    assert_eq!(state.status, MachineStatus::Exited);
-    assert!(state.finished_at.is_some());
-    machine.remove(false).unwrap();
-}
-
-#[test]
-fn internal_fake_exec_separates_streams_returns_exit_code_and_honours_stdin() {
-    let _guard = TEST_LOCK.lock().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let engine = internal_fake_engine(&dir);
-    let machine = running_internal_fake(&engine, "exec1");
-
-    let exec = machine
-        .exec_create(ExecConfig {
-            cmd: vec![
-                "sh".into(),
-                "-c".into(),
-                "echo out; echo err >&2; exit 4".into(),
-            ],
-            ..Default::default()
-        })
-        .unwrap();
-    let mut streams = exec.start().unwrap();
-    assert_eq!(streams.wait().unwrap().exit_code, 4);
-    assert_eq!(read_all(&mut streams.stdout), b"out\n");
-    assert_eq!(read_all(&mut streams.stderr), b"err\n");
-
-    let exec = machine
-        .exec_create(ExecConfig {
-            cmd: vec!["cat".into()],
-            attach_stdin: true,
-            ..Default::default()
-        })
-        .unwrap();
-    let mut streams = exec.start().unwrap();
-    let mut stdin = streams.stdin.take().unwrap();
-    stdin.write_all(b"hello\n").unwrap();
-    stdin.close();
-    assert_eq!(streams.wait().unwrap().exit_code, 0);
-    assert_eq!(read_all(&mut streams.stdout), b"hello\n");
-
-    machine.stop(Duration::from_secs(10)).unwrap();
-    machine.remove(false).unwrap();
-}
-
-#[test]
-fn internal_fake_exec_is_refused_when_the_machine_is_not_running() {
-    let _guard = TEST_LOCK.lock().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let engine = internal_fake_engine(&dir);
-    let machine = running_internal_fake(&engine, "exec2");
-    machine.stop(Duration::from_secs(10)).unwrap();
-    let err = machine
-        .exec_create(ExecConfig {
-            cmd: vec!["true".into()],
-            ..Default::default()
-        })
-        .unwrap_err();
-    assert!(
-        err.message().contains("is not running"),
-        "{}",
-        err.message()
-    );
-    machine.remove(false).unwrap();
-}
-
+// Replaces resizing an `exec -it` terminal, pressing Ctrl-C in it and killing an exec.
 #[test]
 fn internal_fake_exec_tty_has_a_terminal_and_kill_reports_signal_deaths() {
     let _guard = TEST_LOCK.lock().unwrap();
@@ -320,6 +192,7 @@ fn internal_fake_exec_tty_has_a_terminal_and_kill_reports_signal_deaths() {
     machine.remove(false).unwrap();
 }
 
+// Replaces exec-ing a missing program and reading exit code 127 and its error.
 #[test]
 fn internal_fake_exec_applies_env_and_reports_missing_binary_as_127() {
     let _guard = TEST_LOCK.lock().unwrap();
