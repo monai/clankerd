@@ -6,30 +6,19 @@
 use std::time::Duration;
 
 use std::io::{Read, Write};
-use std::sync::Mutex;
+use std::sync::Arc;
 
-use clankerd_commands::{CommonEngineOptions, EngineOptions};
-use libclankerd::{Engine, ExecConfig, HostConfig, MachineConfig, MachineHandle};
-
-static TEST_LOCK: Mutex<()> = Mutex::new(());
+use libclankerd::{
+    Engine, EngineConfig, ExecConfig, HostConfig, InternalFakePopulator, InternalFakeVmm,
+    MachineConfig, MachineHandle,
+};
 
 fn internal_fake_engine(dir: &tempfile::TempDir) -> Engine {
-    // SAFETY: every test holds TEST_LOCK while the process-global environment is changed.
-    unsafe { std::env::set_var("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1") };
-    let options = EngineOptions {
-        common: CommonEngineOptions {
-            state_dir: Some(dir.path().join("state")),
-            insecure_registries: Vec::new(),
-        },
-        runtime_dir: Some(dir.path().join("run")),
-        cache_dir: None,
-        internal_vmspawn: Some(test_support::prebuilt_binary(
-            "clankerd-internal-fake-vmspawn",
-        )),
-        ..Default::default()
-    };
-    let mut cfg = options.config(false).unwrap();
-    cfg.cache_dir = None;
+    let mut cfg = EngineConfig::new(dir.path().join("state"), dir.path().join("run"));
+    cfg.vmm = Arc::new(InternalFakeVmm::new(test_support::prebuilt_binary(
+        "clankerd-internal-fake-vmspawn",
+    )));
+    cfg.populator = Some(Arc::new(InternalFakePopulator::new()));
     Engine::new(cfg).unwrap()
 }
 
@@ -60,7 +49,6 @@ fn read_all(r: &mut impl Read) -> Vec<u8> {
 // Replaces resizing an `exec -it` terminal, pressing Ctrl-C in it and killing an exec.
 #[test]
 fn internal_fake_exec_tty_has_a_terminal_and_kill_reports_signal_deaths() {
-    let _guard = TEST_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let engine = internal_fake_engine(&dir);
     let machine = running_internal_fake(&engine, "exec3");
@@ -158,7 +146,6 @@ fn internal_fake_exec_tty_has_a_terminal_and_kill_reports_signal_deaths() {
 // Replaces exec-ing a missing program and reading exit code 127 and its error.
 #[test]
 fn internal_fake_exec_applies_env_and_reports_missing_binary_as_127() {
-    let _guard = TEST_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let engine = internal_fake_engine(&dir);
     let machine = running_internal_fake(&engine, "exec4");
