@@ -257,8 +257,8 @@ def sudo_env(args, env):
 
 
 def check_fake_journey(cli, fake_env, channel, label, fail):
-    """Internal fake hypervisor journey for one packaged CLI: image, network, volume,
-    lifecycle, logs, exec (plain, stdin, terminal), stop/kill/restart/remove.
+    """Journey under CLANKERD_INTERNAL_HYPERVISOR_GUESTD for one packaged CLI: image,
+    network, volume, lifecycle, logs, exec (plain, stdin, terminal), stop/kill/restart/remove.
     Cleans up only what it created."""
     name = "ck-life"
     net = "ck-net"
@@ -765,7 +765,7 @@ def verify(args) -> int:
                             env=shared_fake, timeout=600,
                         )
                         if created_machine.returncode != 0:
-                            fail(f"{channel}-bundle-shared-create", "archive vmctl creates a machine under the internal fake hypervisor",
+                            fail(f"{channel}-bundle-shared-create", "archive vmctl creates a machine under CLANKERD_INTERNAL_HYPERVISOR_GUESTD",
                                  f"exit {created_machine.returncode}: {created_machine.stdout} {created_machine.stderr}")
                         else:
                             listed = run([str(bundle_cli), "machine", "ls", "--all", "--output", "json"], env=shared_fake, timeout=300)
@@ -781,9 +781,9 @@ def verify(args) -> int:
                         run([str(bundle_cli), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
 
         # Channels side by side, each in its default directories under a
-        # temporary HOME: the dev archive creates a machine under the internal
-        # fake hypervisor; the stable archive ls does not see it and the dev
-        # archive ls does.
+        # temporary HOME: the dev archive creates a machine under
+        # CLANKERD_INTERNAL_HYPERVISOR_GUESTD; the stable archive ls does not see
+        # it and the dev archive ls does.
         side_home = root / "home-side"
         side_home.mkdir()
         side_base = {**os.environ, "HOME": str(side_home)}

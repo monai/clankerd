@@ -41,13 +41,13 @@ Unverified: The existing native target covers bind semantics only. Named-volume 
 
 Use exact revision identifiers and actual results in a real handoff. Read the checked-in verification scaffold before requesting its group commands. Do not invent a command for a planned group.
 
-## Packaging check and internal fake hypervisor
+## Packaging check and internal hypervisor guestd
 
 `verify-package` is the one command that proves the packaged binaries. From
 the `stable` preset it builds both channels' `release` and `bundle-payload`
 outputs and checks both layouts of both channels: version/channel, the
-internal fake hypervisor machine flows for dev (with exec with and without a
-terminal, volumes, networks and images), real boots failing with a
+machine flows under `CLANKERD_INTERNAL_HYPERVISOR_GUESTD` for dev (with exec with
+and without a terminal, volumes, networks and images), real boots failing with a
 `Hypervisor.framework` error, side-by-side state and helpers, helper
 install/status/reinstall/uninstall, archive and bundle contents and
 signatures, checksums, a bad signing identity, notarization without
@@ -70,17 +70,19 @@ default state. The `dev` and `stable` presets do not require Homebrew.
 
 Machine flows on a Mac without nested virtualization (for example the
 packaging VM, where real boots fail with a `Hypervisor.framework` error) are
-proved in dev builds with the **internal fake hypervisor**, selected by
-`CLANKERD_INTERNAL_HYPERVISOR_GUESTD=<path to clankerd-internal-fake-guestd>`: `clankerd-vmspawn`
-runs that program instead of booting a machine. It runs workloads and exec as
-local host processes in a per-machine scratch directory, uses a plain
-directory as the root disk, attaches no network and reports no IP address.
-It is internal and unsupported: hidden from `--help`,
-`--describe-contract` and MCP tools. `verify-package` and `clankerd-ffi-smoke` use it. Keep the real-hypervisor host journeys
-below (`verify-host-lifecycle`, `verify-host-networking`, `verify-host-mcp`,
-`test-native`) for real Macs with nested virtualization, where guest boots,
-network traffic and signing identities are actually exercised. An internal
-fake hypervisor pass is not proof of a real boot.
+proved in dev builds with `CLANKERD_INTERNAL_HYPERVISOR_GUESTD=<path>`:
+`clankerd-vmspawn` runs that guest daemon program instead of booting a machine,
+and the root disk is a plain directory. On macOS the program is
+`clankerd-internal-fake-guestd`, which runs workloads and exec as local host
+processes, attaches no network and reports no IP address. On Linux it is the real
+`clankerd-guestd`. The variable is internal and unsupported: hidden from
+`--help`, `--describe-contract` and MCP tools, and ignored by stable builds.
+`verify-package` passes the fake's path; `clankerd-ffi-smoke` does not use it.
+Keep the real-hypervisor host journeys below (`verify-host-lifecycle`,
+`verify-host-networking`, `verify-host-mcp`, `test-native`) for real Macs with
+nested virtualization, where guest boots, network traffic and signing identities
+are actually exercised. A pass under `CLANKERD_INTERNAL_HYPERVISOR_GUESTD` is not
+proof of a real boot.
 
 ## Networking check
 

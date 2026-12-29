@@ -72,8 +72,8 @@ These CMake targets are macOS-only and use the `dev` or `stable` preset:
 - `verify-package` is one command for a full packaging check. From the
   `stable` preset it builds both channels' `release` and `bundle-payload`
   outputs, then checks both layouts of both channels: version/channel,
-  internal fake hypervisor machine flows for dev (with exec, volumes, networks
-  and images), real boots failing with a `Hypervisor.framework` error,
+  machine flows under `CLANKERD_INTERNAL_HYPERVISOR_GUESTD` for dev (with exec,
+  volumes, networks and images), real boots failing with a `Hypervisor.framework` error,
   side-by-side state and helpers, helper install/status/reinstall/uninstall,
   archive and bundle contents, signatures, entitlements, checksums, a bad
   signing identity, notarization without credentials, no Homebrew paths and
@@ -372,9 +372,9 @@ For Linux coverage, run the `coverage` CMake target. Reports are written to
 macOS-only paths; unprivileged runs also omit mounted-filesystem tests.
 
 On a Mac, run `verify-package` (from the `stable` preset) for the packaged
-binaries in both channels and layouts, with internal fake hypervisor machine
-flows only in dev, and `clankerd-ffi-smoke` for the `clankerd-ffi` Swift package. For real Hypervisor.framework
-boots, build the signed bundle and run `test-native` for bind semantics,
+binaries in both channels and layouts, with machine flows under
+`CLANKERD_INTERNAL_HYPERVISOR_GUESTD` only in dev, and `clankerd-ffi-smoke` for the
+`clankerd-ffi` Swift package. For real Hypervisor.framework boots, build the signed bundle and run `test-native` for bind semantics,
 `verify-host-lifecycle` for lifecycle assertions, or `verify-host-networking`
 for the one-command networking check (starts and stops, subnet choice,
 address timing, traffic and isolation of `--network none`) through CMake. The
