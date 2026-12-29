@@ -7,7 +7,7 @@ use std::net::Shutdown;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -118,9 +118,9 @@ impl Hypervisor for Libkrun {
     }
 }
 
-/// Internal: for clankerd's own tests. Not supported. Guestd from the boot
-/// directory as a local process, serving on `vsock_socket` like libkrun would.
-pub struct InternalLocalGuestd;
+/// Internal: for clankerd's own tests. Not supported. The guestd at this path as a
+/// local process, serving on `vsock_socket` like libkrun would.
+pub struct InternalLocalGuestd(pub PathBuf);
 
 impl Hypervisor for InternalLocalGuestd {
     fn boot(&self, spec: &SpawnSpec) -> Result<(), String> {
@@ -133,7 +133,7 @@ impl Hypervisor for InternalLocalGuestd {
             .append(true)
             .open(&spec.console_log)
             .map_err(|e| e.to_string())?;
-        let mut cmd = Command::new(spec.boot_dir.join(BOOT_GUESTD));
+        let mut cmd = Command::new(&self.0);
         if spec.populate {
             cmd.arg("--populate")
                 .arg("--guest-management-environment-root")
@@ -163,7 +163,7 @@ impl Hypervisor for InternalLocalGuestd {
         }
         cmd.spawn()
             .and_then(|mut c| c.wait())
-            .map_err(|e| format!("cannot run guestd: {e}"))?;
+            .map_err(|e| format!("cannot run {}: {e}", self.0.display()))?;
         drop(listener);
         let _ = fs::remove_file(&spec.vsock_socket);
         Ok(())

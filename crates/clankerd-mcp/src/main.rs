@@ -22,10 +22,6 @@ use std::sync::{Arc, Mutex};
 struct Options {
     #[command(flatten)]
     common: CommonEngineOptions,
-    /// Internal: for clankerd's own tests. Not supported. Run guestd locally without an image cache for Linux tests.
-    #[cfg(target_os = "linux")]
-    #[arg(long, hide = true)]
-    internal_local_guestd: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone)]
@@ -151,18 +147,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let matches = command.get_matches_mut();
     let options = <Options as clap::FromArgMatches>::from_arg_matches(&matches)
         .expect("clap arguments already validated");
-    #[cfg(target_os = "linux")]
-    let internal_local_guestd = options.internal_local_guestd;
-    #[cfg(not(target_os = "linux"))]
-    let internal_local_guestd = None;
-    let internal_local = internal_local_guestd.is_some();
-    let mut config = EngineOptions {
+    // The internal options come from the environment only.
+    let environment = EngineOptions::from_env();
+    let engine_options = EngineOptions {
         common: options.common,
-        internal_local_guestd,
+        internal_local_guestd: environment.internal_local_guestd,
+        internal_vmspawn: environment.internal_vmspawn,
+        internal_guest_management_environment_source: environment
+            .internal_guest_management_environment_source,
         ..EngineOptions::default()
-    }
-    .config(true)?;
-    if internal_local {
+    };
+    let mut config = engine_options.config(true)?;
+    if engine_options.internal_local_guestd.is_some() {
         config.cache_dir = None;
     }
     let engine = Engine::new(config)?;

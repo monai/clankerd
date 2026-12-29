@@ -21,7 +21,7 @@ pub struct EngineOptions {
     /// Runtime socket directory.
     #[arg(long, env = "CLANKERD_RUNTIME_DIR", value_name = "DIR")]
     pub runtime_dir: Option<PathBuf>,
-    /// Internal: for clankerd's own tests. Not supported. Run clankerd-guestd as a local process.
+    /// Internal: for clankerd's own tests. Not supported. Have clankerd-vmspawn run this program instead of booting a machine.
     #[arg(long, env = "CLANKERD_INTERNAL_LOCAL_GUESTD", hide = true)]
     pub internal_local_guestd: Option<PathBuf>,
     /// Image cache directory.

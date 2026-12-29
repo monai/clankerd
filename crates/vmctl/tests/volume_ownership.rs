@@ -7,8 +7,6 @@ use std::process::{Output, Stdio};
 fn a_competing_start_conflicts_before_readiness_and_after_the_winning_cli_exits() {
     let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
     let guestd = common::guestd();
-    let helper = common::built("clankerd-vmspawn");
-    let source = common::guest_management_environment_source();
     let _cleanup = common::cleanup_on_drop(dir.path(), &guestd);
     let wrapper = dir.path().join("start-gate");
     let waiting = dir.path().join("waiting");
@@ -20,17 +18,7 @@ fn a_competing_start_conflicts_before_readiness_and_after_the_winning_cli_exits(
     .unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    let command = |args: &[&str]| {
-        let mut cmd = common::command(dir.path(), &guestd, args);
-        cmd.env_remove("CLANKERD_INTERNAL_LOCAL_GUESTD")
-            .env("CLANKERD_INTERNAL_VMSPAWN", &helper)
-            .env(
-                "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
-                &source,
-            )
-            .env("CLANKERD_INTERNAL_VMSPAWN_LOCAL", "1");
-        cmd
-    };
+    let command = |args: &[&str]| common::command(dir.path(), &guestd, args);
     for name in ["winner", "contender"] {
         let out = command(&[
             "create",
@@ -55,7 +43,7 @@ fn a_competing_start_conflicts_before_readiness_and_after_the_winning_cli_exits(
 
     let mut winning_cli = command(&["start", "winner"])
         .env("CLANKERD_INTERNAL_VMSPAWN", &wrapper)
-        .env("REAL_HELPER", &helper)
+        .env("REAL_HELPER", common::vmspawn())
         .env("GATED_SPEC", machine.join("vmspawn.json"))
         .env("WAITING", &waiting)
         .env("RELEASE", &release)

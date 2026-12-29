@@ -4,8 +4,8 @@ use libclankerd::InternalFakePopulator;
 use libclankerd::network::NetworkAttachmentManager;
 #[cfg(not(clankerd_stable))]
 use libclankerd::vmm::InternalFakeVmm;
-use libclankerd::vmm::{InternalLocalProcessVmm, VmspawnVmm};
-use libclankerd::{EngineConfig, InternalLocalGuestdPopulator, VmspawnPopulator};
+use libclankerd::vmm::VmspawnVmm;
+use libclankerd::{EngineConfig, VmspawnPopulator};
 use std::{path::PathBuf, sync::Arc};
 
 impl EngineOptions {
@@ -52,11 +52,10 @@ impl EngineOptions {
             std::env::var_os("CLANKERD_INTERNAL_FAKE_HYPERVISOR").is_some_and(|v| v == "1");
         #[cfg(clankerd_stable)]
         let internal_fake = false;
-        let internal_local =
-            std::env::var_os("CLANKERD_INTERNAL_VMSPAWN_LOCAL").is_some_and(|v| v == "1");
-        let use_vmspawn = self.internal_local_guestd.is_none()
-            && (cfg!(target_os = "macos") || self.internal_vmspawn.is_some());
-        let vmspawn_uses_native_defaults = use_vmspawn && !internal_local;
+        let use_vmspawn = cfg!(target_os = "macos")
+            || self.internal_vmspawn.is_some()
+            || self.internal_local_guestd.is_some();
+        let vmspawn_uses_native_defaults = use_vmspawn && self.internal_local_guestd.is_none();
         cfg.cache_dir = if let Some(cache) = &self.cache_dir {
             Some(cache.clone())
         } else if wants_cache
@@ -72,11 +71,6 @@ impl EngineOptions {
         if internal_fake {
             #[cfg(not(clankerd_stable))]
             configure_internal_fake(&mut cfg, self.internal_vmspawn.as_ref());
-        } else if let Some(guestd) = &self.internal_local_guestd {
-            cfg.vmm = Arc::new(InternalLocalProcessVmm::new(guestd));
-            if let Some(root) = &self.internal_guest_management_environment_source {
-                cfg.populator = Some(Arc::new(InternalLocalGuestdPopulator::new(guestd, root)));
-            }
         } else if use_vmspawn {
             let layout = crate::locate_layout(
                 &std::fs::canonicalize(std::env::current_exe().expect("current executable path"))
@@ -95,9 +89,9 @@ impl EngineOptions {
                 internal_vmspawn,
                 internal_guest_management_environment_source,
             );
-            if internal_local {
-                vmm = vmm.internal_local();
-                populator = populator.internal_local();
+            if let Some(guestd) = &self.internal_local_guestd {
+                vmm = vmm.internal_guestd(guestd);
+                populator = populator.internal_guestd(guestd);
             }
             cfg.vmm = Arc::new(vmm);
             cfg.populator = Some(Arc::new(populator));

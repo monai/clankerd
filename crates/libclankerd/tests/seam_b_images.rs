@@ -20,9 +20,11 @@ use std::sync::atomic::Ordering;
 use clankerd_proto::rootdisk::{METHOD_UNPACK_TAR, UnpackSummary, UnpackTar};
 use clankerd_proto::varlink::{self, Call, Reply};
 use common::tarcompare::compare;
-use common::{Env, TarCapture, boot_dir_with_mke2fs, debugfs, e2fsck_clean, guestd_path};
-use libclankerd::vmm::InternalLocalProcessVmm;
-use libclankerd::{Engine, HostConfig, InternalLocalGuestdPopulator, MachineConfig, ROOT_DISK};
+use common::{
+    Env, TarCapture, debugfs, e2fsck_clean, guest_management_environment_source, guestd_path,
+    internal_guestd_vmm, vmspawn_path,
+};
+use libclankerd::{Engine, HostConfig, MachineConfig, ROOT_DISK, VmspawnPopulator};
 
 fn is_root() -> bool {
     unsafe { libc::geteuid() == 0 }
@@ -101,7 +103,7 @@ fn check_real_image(reference: &str) {
     }
     let env = Env::new();
     let populator = Arc::new(TarCapture::default());
-    let mut cfg = env.config(Arc::new(InternalLocalProcessVmm::new(guestd_path())));
+    let mut cfg = env.config(internal_guestd_vmm());
     cfg.cache_dir = Some(cache_dir(&env, "capture"));
     cfg.populator = Some(populator.clone());
     let engine = Engine::new(cfg).unwrap();
@@ -175,13 +177,12 @@ fn clankers_slim_populates_a_clean_ext4_disk() {
         return;
     }
     let env = Env::new();
-    let boot = boot_dir_with_mke2fs();
-    let mut cfg = env.config(Arc::new(InternalLocalProcessVmm::new(guestd_path())));
+    let mut cfg = env.config(internal_guestd_vmm());
     cfg.cache_dir = Some(cache_dir(&env, "real"));
-    cfg.populator = Some(Arc::new(InternalLocalGuestdPopulator::new(
-        guestd_path(),
-        boot.path(),
-    )));
+    cfg.populator = Some(Arc::new(
+        VmspawnPopulator::new(vmspawn_path(), guest_management_environment_source())
+            .internal_guestd(guestd_path()),
+    ));
     let engine = Engine::new(cfg).unwrap();
     let machine = engine
         .create(

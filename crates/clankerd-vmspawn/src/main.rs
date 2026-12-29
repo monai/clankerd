@@ -1,14 +1,14 @@
 //! clankerd-vmspawn: one helper process per machine; runs libkrun.
 //!
-//! Usage: `clankerd-vmspawn --spec SPEC.json [--internal-local]`
+//! Usage: `clankerd-vmspawn --spec SPEC.json [--internal-guestd PATH]`
 //!
 //! The listening socket for the machine's guestd endpoint arrives on fd 3
 //! (`LISTEN_FDS=1`). libkrun takes over this process and exits it when the
 //! guest powers off, so the helper outlives whoever started it. Failures are
 //! printed to stderr, which the starter collects in `vmspawn.log`.
 //!
-//! `--internal-local` (hidden) runs the boot directory's guestd as a local process
-//! instead of booting a VM, for development and tests on Linux.
+//! `--internal-guestd PATH` (hidden) runs the program at PATH as a local process
+//! instead of booting a VM, for development and tests.
 
 use std::os::fd::FromRawFd;
 use std::os::unix::net::UnixListener;
@@ -31,12 +31,15 @@ fn main() -> ExitCode {
 
 fn real_main() -> Result<(), String> {
     let mut spec_path = None;
-    let mut internal_local = false;
+    let mut internal_guestd = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--spec" => spec_path = args.next().map(PathBuf::from),
-            "--internal-local" => internal_local = true,
+            "--internal-guestd" => {
+                let path = args.next().ok_or("--internal-guestd needs a path")?;
+                internal_guestd = Some(PathBuf::from(path));
+            }
             "--volume-lock-fd" => {
                 let fd = args
                     .next()
@@ -64,10 +67,9 @@ fn real_main() -> Result<(), String> {
     }
     let listener = unsafe { UnixListener::from_raw_fd(LISTEN_FD) };
 
-    let hypervisor: Box<dyn Hypervisor> = if internal_local {
-        Box::new(InternalLocalGuestd)
-    } else {
-        Box::new(Libkrun)
+    let hypervisor: Box<dyn Hypervisor> = match internal_guestd {
+        Some(path) => Box::new(InternalLocalGuestd(path)),
+        None => Box::new(Libkrun),
     };
     reserve_descriptor_capacity()?;
     run(&spec, listener, hypervisor.as_ref())

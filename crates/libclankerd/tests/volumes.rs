@@ -1,4 +1,4 @@
-//! Seam A: named volumes and bind mounts. The stand-in VMM does not mount
+//! Seam A: named volumes and bind mounts. A local guestd does not mount
 //! anything (that is guestd's `--boot` job, verified on the M2); these tests
 //! cover what the library owns: the sparse file on the host, its lifetime, the
 //! size it asks the guest for, and the mounts handed to the VMM.
@@ -10,18 +10,21 @@ use std::sync::{Arc, Mutex};
 
 use clankerd_proto::guest::GuestMount;
 use common::*;
-use libclankerd::vmm::{BootHandle, BootSpec, InternalLocalProcessVmm};
+use libclankerd::vmm::{BootHandle, BootSpec, VmspawnVmm};
 use libclankerd::{BindSemantics, Engine, ErrorKind, HostConfig, Mount, Vmm};
 
 const MIB: u64 = 1 << 20;
 
-/// Wraps the local-process VMM and remembers every `BootSpec` it was given.
+/// Wraps the VMM and remembers every `BootSpec` it was given.
 struct Recording {
-    inner: InternalLocalProcessVmm,
+    inner: Arc<VmspawnVmm>,
     specs: Mutex<Vec<BootSpec>>,
 }
 
 impl Vmm for Recording {
+    fn owns_forwarding(&self) -> bool {
+        self.inner.owns_forwarding()
+    }
     fn boot(
         &self,
         spec: &BootSpec,
@@ -34,7 +37,7 @@ impl Vmm for Recording {
 
 fn recording(env: &Env) -> (Engine, Arc<Recording>) {
     let vmm = Arc::new(Recording {
-        inner: InternalLocalProcessVmm::new(guestd_path()),
+        inner: internal_guestd_vmm(),
         specs: Mutex::default(),
     });
     let engine = Engine::new(env.config(vmm.clone())).unwrap();
@@ -165,7 +168,7 @@ fn volume_boot_mappings_preserve_order_targets_and_sizes_with_or_without_a_root(
         for count in [0, 1, 2, 27] {
             let env = Env::new();
             let vmm = Arc::new(Recording {
-                inner: InternalLocalProcessVmm::new(guestd_path()),
+                inner: internal_guestd_vmm(),
                 specs: Mutex::default(),
             });
             let mut cfg = env.config(vmm.clone());

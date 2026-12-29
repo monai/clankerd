@@ -227,8 +227,7 @@ def check_default_state(cli, channel, fail):
         env = {**os.environ, "HOME": str(home), "CLANKERD_RUNTIME_DIR": str(runtime)}
         for var in ("CLANKERD_STATE_DIR", "CLANKERD_CACHE_DIR",
                     "CLANKERD_INTERNAL_FAKE_HYPERVISOR",
-                    "CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
-                    "CLANKERD_INTERNAL_LOCAL_GUESTD"):
+                    "CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD"):
             env.pop(var, None)
         result = run([cli, "machine", "ls", "--all", "--output", "json"], env=env, timeout=120)
         if result.returncode != 0:
@@ -660,8 +659,7 @@ def verify(args) -> int:
                 "CLANKERD_RUNTIME_DIR": str(runtime),
                 "CLANKERD_CACHE_DIR": str(cache),
             }
-            for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
-                        "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+            for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
                 base_env.pop(var, None)
             if channel == "dev":
                 fake_env = {**base_env, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
@@ -733,8 +731,7 @@ def verify(args) -> int:
                     "CLANKERD_RUNTIME_DIR": str(bundle_runtime),
                     "CLANKERD_CACHE_DIR": str(root / "cache"),
                 }
-                for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
-                            "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+                for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
                     bundle_base.pop(var, None)
                 if channel == "dev":
                     bundle_fake = {**bundle_base, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
@@ -761,8 +758,7 @@ def verify(args) -> int:
                         "CLANKERD_RUNTIME_DIR": str(shared_runtime),
                         "CLANKERD_CACHE_DIR": str(root / "cache"),
                     }
-                    for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
-                                "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+                    for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
                         shared_base.pop(var, None)
                     shared_fake = {**shared_base, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
                     shared_name = "ck-bundle-shared"
@@ -796,8 +792,7 @@ def verify(args) -> int:
         side_home.mkdir()
         side_base = {**os.environ, "HOME": str(side_home)}
         for var in ("CLANKERD_STATE_DIR", "CLANKERD_RUNTIME_DIR", "CLANKERD_CACHE_DIR",
-                    "CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
-                    "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+                    "CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
             side_base.pop(var, None)
         side_dev = {**side_base, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
         dev_cli = str(prefix / f"bin/{CHANNELS['dev']['cli']}")
@@ -825,7 +820,7 @@ def verify(args) -> int:
         side_envs = {}
         for channel in ("stable", "dev"):
             env = {**os.environ, "CLANKERD_STATE_DIR": str(side_root / f"state-{channel}"), "CLANKERD_RUNTIME_DIR": str(side_root / f"run-{channel}"), "CLANKERD_CACHE_DIR": str(side_root / "cache")}
-            for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+            for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
                 env.pop(var, None)
             side_envs[channel] = env
         side_envs["dev"]["CLANKERD_INTERNAL_FAKE_HYPERVISOR"] = "1"

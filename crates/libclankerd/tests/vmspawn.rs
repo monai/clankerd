@@ -1,7 +1,7 @@
 //! Seam A over the real production path: Engine -> VmspawnVmm -> the
 //! clankerd-vmspawn helper process -> guestd from a boot directory.
 //!
-//! Only the hypervisor is replaced: on Linux `clankerd-vmspawn --internal-local`
+//! Only the hypervisor is replaced: on Linux `clankerd-vmspawn --internal-guestd`
 //! runs the boot directory's guestd as a local process where macOS would call
 //! libkrun. Failure cases use scripts standing in for a vmspawn that dies.
 
@@ -16,9 +16,10 @@ use common::*;
 use libclankerd::vmm::VmspawnVmm;
 use libclankerd::{ErrorKind, MachineStatus};
 
-fn internal_local_vmm() -> Arc<VmspawnVmm> {
+fn internal_guestd_vmm() -> Arc<VmspawnVmm> {
     Arc::new(
-        VmspawnVmm::new(vmspawn_path(), guest_management_environment_source()).internal_local(),
+        VmspawnVmm::new(vmspawn_path(), guest_management_environment_source())
+            .internal_guestd(guestd_path()),
     )
 }
 
@@ -32,7 +33,7 @@ fn script(dir: &Path, body: &str) -> PathBuf {
 #[test]
 fn run_returns_the_exit_code_through_the_helper() {
     let env = Env::new();
-    let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+    let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
     let m = create(&engine, "viahelper", "echo booted; exit 5");
     m.start().unwrap();
     assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 5);
@@ -42,7 +43,7 @@ fn run_returns_the_exit_code_through_the_helper() {
 #[test]
 fn logs_show_what_the_guest_printed() {
     let env = Env::new();
-    let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+    let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
     let m = create(&engine, "chatty", "echo from-the-guest");
     m.start().unwrap();
     common::finish_workload_and_stop(&m).unwrap();
@@ -55,7 +56,7 @@ fn the_helper_outlives_the_library_process() {
     let env = Env::new();
     let marker = env.root().join("go");
     {
-        let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+        let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
         let m = create(
             &engine,
             "survivor",
@@ -66,7 +67,7 @@ fn the_helper_outlives_the_library_process() {
         );
         m.start().unwrap();
     }
-    let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+    let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
     let m = engine.get("survivor").unwrap();
     assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Running);
     std::fs::write(&marker, "").unwrap();
@@ -80,8 +81,9 @@ fn missing_installed_libkrun_fails_fast_with_loader_instructions() {
         env.root(),
         "echo 'dyld[42]: Library not loaded: @rpath/libkrun.1.dylib' >&2; exit 1",
     );
-    let vmm =
-        Arc::new(VmspawnVmm::new(fake, guest_management_environment_source()).internal_local());
+    let vmm = Arc::new(
+        VmspawnVmm::new(fake, guest_management_environment_source()).internal_guestd(guestd_path()),
+    );
     let mut cfg = env.config(vmm);
     cfg.start_timeout = Duration::from_secs(20);
     let engine = libclankerd::Engine::new(cfg).unwrap();
@@ -107,7 +109,7 @@ fn helper_failure_text_reaches_the_caller() {
         "echo 'clankerd-vmspawn: the hypervisor entitlement is missing: sign it' >&2; exit 1",
     );
     let engine = libclankerd::Engine::new(env.config(Arc::new(
-        VmspawnVmm::new(fake, guest_management_environment_source()).internal_local(),
+        VmspawnVmm::new(fake, guest_management_environment_source()).internal_guestd(guestd_path()),
     )))
     .unwrap();
     let m = create(&engine, "noent", "exit 0");
@@ -124,7 +126,7 @@ fn a_silent_workload_helper_crash_preserves_its_signal() {
     let env = Env::new();
     let fake = script(env.root(), "kill -TERM $$");
     let engine = libclankerd::Engine::new(env.config(Arc::new(
-        VmspawnVmm::new(fake, guest_management_environment_source()).internal_local(),
+        VmspawnVmm::new(fake, guest_management_environment_source()).internal_guestd(guestd_path()),
     )))
     .unwrap();
     let m = create(&engine, "silent", "exit 0");
@@ -157,7 +159,7 @@ fn guest_console_errors_explain_a_helper_that_exits_successfully() {
         "echo 'clankerd-guestd: mount ext4 /dev/vda: Invalid argument' > \"$(dirname \"$2\")/console.log\"; exit 0",
     );
     let engine = libclankerd::Engine::new(env.config(Arc::new(
-        VmspawnVmm::new(fake, guest_management_environment_source()).internal_local(),
+        VmspawnVmm::new(fake, guest_management_environment_source()).internal_guestd(guestd_path()),
     )))
     .unwrap();
     let m = create(&engine, "guest-failed", "exit 0");
@@ -174,9 +176,12 @@ fn guest_console_errors_explain_a_helper_that_exits_successfully() {
 fn stale_libkrun_listener_is_removed_before_the_next_helper_starts() {
     let env = Env::new();
     let fake = script(env.root(), "exit 1");
-    let engine = libclankerd::Engine::new(env.config(Arc::new(
-        VmspawnVmm::new(&fake, guest_management_environment_source()).internal_local(),
-    )))
+    let engine = libclankerd::Engine::new(
+        env.config(Arc::new(
+            VmspawnVmm::new(&fake, guest_management_environment_source())
+                .internal_guestd(guestd_path()),
+        )),
+    )
     .unwrap();
     let machine = create(&engine, "restart", "sleep 60");
     let socket = env
@@ -257,7 +262,7 @@ fn a_machine_with_a_root_disk_hands_it_to_the_helper() {
     let env = Env::new();
     let registry = Registry::start();
     registry.push("test/app", "v1", &[layer(&[("hello", b"hi")])]);
-    let mut cfg = env.config(internal_local_vmm());
+    let mut cfg = env.config(internal_guestd_vmm());
     cfg.cache_dir = Some(env.root().join("cache"));
     cfg.populator = Some(Arc::new(TarCapture::default()));
     cfg.insecure_registries = vec![registry.addr.clone()];
@@ -290,7 +295,7 @@ fn a_machine_with_a_root_disk_hands_it_to_the_helper() {
 fn helper_protocol_preserves_semantics_and_access_independently() {
     use libclankerd::{BindSemantics, HostConfig, Mount};
     let env = Env::new();
-    let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+    let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
     let mounts = [
         (BindSemantics::Simplified, false, "/simple-rw"),
         (BindSemantics::Simplified, true, "/simple-ro"),
@@ -338,7 +343,8 @@ fn helper_protocol_preserves_semantics_and_access_independently() {
 fn the_helper_receives_all_volume_disks_in_mount_order() {
     let env = Env::new();
     let vmm = Arc::new(
-        VmspawnVmm::new(vmspawn_path(), guest_management_environment_source()).internal_local(),
+        VmspawnVmm::new(vmspawn_path(), guest_management_environment_source())
+            .internal_guestd(guestd_path()),
     );
     let engine = libclankerd::Engine::new(env.config(vmm)).unwrap();
     let machine = engine
@@ -369,7 +375,7 @@ fn the_helper_receives_all_volume_disks_in_mount_order() {
 #[test]
 fn a_machine_without_an_image_boots_from_the_boot_directory_alone() {
     let env = Env::new();
-    let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+    let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
     let m = create(&engine, "bootdir", "exit 0");
     m.start().unwrap();
     common::finish_workload_and_stop(&m).unwrap();
@@ -381,7 +387,7 @@ fn startup_acknowledgment_failure_leaves_a_terminal_retryable_machine() {
     use clankerd_proto::guest::{Event, METHOD_STARTUP_COMPLETE};
     use clankerd_proto::varlink::{self, Call, Reply};
     use libclankerd::Vmm;
-    use libclankerd::vmm::{BootHandle, BootSpec, InternalLocalProcessVmm};
+    use libclankerd::vmm::{BootHandle, BootSpec, VmspawnVmm};
     use std::os::unix::net::UnixListener;
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
@@ -390,7 +396,7 @@ fn startup_acknowledgment_failure_leaves_a_terminal_retryable_machine() {
     struct AckFailure {
         first: AtomicBool,
         disconnect: bool,
-        inner: InternalLocalProcessVmm,
+        inner: Arc<VmspawnVmm>,
     }
     impl Vmm for AckFailure {
         fn boot(
@@ -453,7 +459,7 @@ fn startup_acknowledgment_failure_leaves_a_terminal_retryable_machine() {
         let vmm = Arc::new(AckFailure {
             first: AtomicBool::new(true),
             disconnect,
-            inner: InternalLocalProcessVmm::new(guestd_path()),
+            inner: internal_guestd_vmm(),
         });
         let engine = libclankerd::Engine::new(env.config(vmm)).unwrap();
         let machine = create(&engine, "retry", "exit 7");
@@ -485,7 +491,7 @@ fn forwarding_control_handles_delayed_requests_and_classifies_errors() {
     use std::io::Write;
     use std::os::unix::net::UnixStream;
     let env = Env::new();
-    let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+    let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
     let machine = create(&engine, "control", "sleep 60");
     machine.start().unwrap();
     let spec = spawn_spec(&env, machine.id());
@@ -559,7 +565,7 @@ fn root_disk_capacity_and_contents_survive_discard_and_restart() {
     use std::io::{Read, Write};
     for missing in [1, 4096, 65536] {
         let env = Env::new();
-        let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+        let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
         let machine = create(&engine, "root", "sleep 60");
         let disk = env
             .root()
@@ -590,13 +596,13 @@ fn root_disk_capacity_and_contents_survive_discard_and_restart() {
 #[test]
 fn force_remove_finishes_machine_writers_before_deleting_state() {
     let env = Env::new();
-    let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+    let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
     for index in 0..100 {
         let machine = create(&engine, &format!("remove-{index}"), "sleep 60");
         machine.start().unwrap();
         let pid = machine.inspect().unwrap().state.pid.unwrap();
         let other = (index % 2 == 1)
-            .then(|| libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap());
+            .then(|| libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap());
         let machine = match &other {
             Some(other) => other.get(machine.id()).unwrap(),
             None => machine,
@@ -646,7 +652,7 @@ fn configured_unix_socket_survives_library_exit_and_machine_restart() {
         assert_eq!(&response, b"hello");
     };
     {
-        let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+        let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
         let m = engine
             .create(
                 Some("socket"),
@@ -664,7 +670,7 @@ fn configured_unix_socket_survives_library_exit_and_machine_restart() {
         fetch();
     }
     fetch();
-    let engine = libclankerd::Engine::new(env.config(internal_local_vmm())).unwrap();
+    let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
     let m = engine.get("socket").unwrap();
     m.stop(Duration::from_secs(3)).unwrap();
     m.start().unwrap();
@@ -686,8 +692,10 @@ fn helper_descriptor_capacity_is_raised_within_its_inherited_hard_limit_only() {
     let native = vmspawn_path();
     std::fs::write(&wrapper, format!("#!/usr/bin/env python3\nimport os,resource,sys\nresource.setrlimit(resource.RLIMIT_NOFILE,(64,512))\nos.execv({native:?},[{native:?},*sys.argv[1:]])\n", native=native.to_string_lossy())).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let vmm =
-        Arc::new(VmspawnVmm::new(wrapper, guest_management_environment_source()).internal_local());
+    let vmm = Arc::new(
+        VmspawnVmm::new(wrapper, guest_management_environment_source())
+            .internal_guestd(guestd_path()),
+    );
     let engine = libclankerd::Engine::new(env.config(vmm)).unwrap();
     let observed = env.root().join("child-limits");
     let machine = create(

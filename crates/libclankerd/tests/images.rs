@@ -13,10 +13,10 @@ use std::sync::atomic::Ordering;
 
 use common::registry::{Registry, layer};
 use common::{
-    Env, TarCapture, boot_dir_with_mke2fs, debugfs, e2fsck_clean, guestd_path, is_root, sh,
+    Env, TarCapture, debugfs, e2fsck_clean, guest_management_environment_source, guestd_path,
+    internal_guestd_vmm, is_root, sh, vmspawn_path,
 };
-use libclankerd::vmm::InternalLocalProcessVmm;
-use libclankerd::{Engine, ErrorKind, HostConfig, InternalLocalGuestdPopulator, ROOT_DISK};
+use libclankerd::{Engine, ErrorKind, HostConfig, ROOT_DISK, VmspawnPopulator};
 
 struct Fixture {
     env: Env,
@@ -29,7 +29,7 @@ fn fixture() -> Fixture {
     let env = Env::new();
     let registry = Registry::start();
     let populator = Arc::new(TarCapture::default());
-    let mut cfg = env.config(Arc::new(InternalLocalProcessVmm::new(guestd_path())));
+    let mut cfg = env.config(internal_guestd_vmm());
     cfg.cache_dir = Some(env.root().join("cache"));
     cfg.populator = Some(populator.clone());
     cfg.insecure_registries = vec![registry.addr.clone()];
@@ -274,13 +274,12 @@ fn root_disk_of_a_machine_is_a_clean_ext4_holding_the_image() {
             ("usr/bin/tool", b"#!/bin/sh\n"),
         ])],
     );
-    let boot = boot_dir_with_mke2fs();
-    let mut cfg = env.config(Arc::new(InternalLocalProcessVmm::new(guestd_path())));
+    let mut cfg = env.config(internal_guestd_vmm());
     cfg.cache_dir = Some(env.root().join("cache"));
-    cfg.populator = Some(Arc::new(InternalLocalGuestdPopulator::new(
-        guestd_path(),
-        boot.path(),
-    )));
+    cfg.populator = Some(Arc::new(
+        VmspawnPopulator::new(vmspawn_path(), guest_management_environment_source())
+            .internal_guestd(guestd_path()),
+    ));
     cfg.insecure_registries = vec![registry.addr.clone()];
     let engine = Engine::new(cfg).unwrap();
 

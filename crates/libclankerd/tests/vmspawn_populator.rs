@@ -1,6 +1,6 @@
 //! Seam A for the population boot through the helper: `VmspawnPopulator`
 //! boots the clankerd-vmspawn helper against the blank disk, streams it the
-//! merged tar and lets guestd unpack it. On Linux the helper's `--internal-local`
+//! merged tar and lets guestd unpack it. On Linux the helper's `--internal-guestd`
 //! runs guestd as a local process where macOS would call libkrun, and a
 //! directory stands in for the block device (mounting needs root; that part is
 //! covered by the root-gated test and by seam B).
@@ -14,7 +14,6 @@ use std::sync::Arc;
 
 use common::registry::{Registry, layer};
 use common::*;
-use libclankerd::vmm::InternalLocalProcessVmm;
 use libclankerd::{
     BaseDiskPopulator, Engine, ErrorKind, HostConfig, MachineConfig, VmspawnPopulator,
 };
@@ -54,8 +53,8 @@ fn guest_dir() -> tempfile::TempDir {
     boot
 }
 
-fn internal_local_populator(guest_dir: &Path) -> VmspawnPopulator {
-    VmspawnPopulator::new(vmspawn_path(), guest_dir).internal_local()
+fn internal_guestd_populator(guest_dir: &Path) -> VmspawnPopulator {
+    VmspawnPopulator::new(vmspawn_path(), guest_dir).internal_guestd(guestd_path())
 }
 
 #[test]
@@ -69,7 +68,7 @@ fn the_tar_is_unpacked_by_guestd_behind_the_helper() {
         ("etc/hostname", b"box\n", 0o644),
         ("bin/tool", b"#!/bin/sh\n", 0o755),
     ]);
-    internal_local_populator(guest.path())
+    internal_guestd_populator(guest.path())
         .populate(&target, 1 << 30, &mut Cursor::new(tar))
         .unwrap();
 
@@ -92,7 +91,7 @@ fn a_missing_mke2fs_is_reported_before_anything_boots() {
     std::fs::copy(guestd_path(), guest.path().join("usr/sbin/clankerd-guestd")).unwrap();
     let target = env.root().join("disk");
     std::fs::create_dir(&target).unwrap();
-    let err = internal_local_populator(guest.path())
+    let err = internal_guestd_populator(guest.path())
         .populate(&target, 1 << 30, &mut Cursor::new(Vec::new()))
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Unavailable);
@@ -170,9 +169,9 @@ fn engine_creates_a_machine_with_a_clean_populated_disk() {
         &[layer(&[("hello", b"hi"), ("etc/os-release", b"ID=test\n")])],
     );
     let guest = guest_dir();
-    let mut cfg = env.config(Arc::new(InternalLocalProcessVmm::new(guestd_path())));
+    let mut cfg = env.config(internal_guestd_vmm());
     cfg.cache_dir = Some(env.root().join("cache"));
-    cfg.populator = Some(Arc::new(internal_local_populator(guest.path())));
+    cfg.populator = Some(Arc::new(internal_guestd_populator(guest.path())));
     cfg.insecure_registries = vec![registry.addr.clone()];
     let engine = Engine::new(cfg).unwrap();
     let m = engine

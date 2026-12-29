@@ -7,8 +7,7 @@ mod common;
 use std::sync::Arc;
 
 use common::registry::{Registry, layer};
-use common::{Env, TarCapture, guestd_path};
-use libclankerd::vmm::InternalLocalProcessVmm;
+use common::{Env, TarCapture, internal_guestd_vmm};
 use libclankerd::{Engine, ErrorKind, HostConfig, MachineConfig, MachineHandle};
 
 struct Fixture {
@@ -20,7 +19,7 @@ struct Fixture {
 fn fixture() -> Fixture {
     let env = Env::new();
     let registry = Registry::start();
-    let mut cfg = env.config(Arc::new(InternalLocalProcessVmm::new(guestd_path())));
+    let mut cfg = env.config(internal_guestd_vmm());
     cfg.cache_dir = Some(env.root().join("cache"));
     cfg.populator = Some(Arc::new(TarCapture::default()));
     cfg.insecure_registries = vec![registry.addr.clone()];

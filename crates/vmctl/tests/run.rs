@@ -1,21 +1,18 @@
 //! CLI smoke: `vmctl run` returns the command's exit code; ps/inspect/rm work.
-//! The VMM is the local-process stand-in (see libclankerd::vmm).
+//! guestd runs as a local process behind clankerd-vmspawn.
 
 mod common;
 
-use std::process::Command;
-
-use common::{built, command, guestd, vmctl};
+use common::{command, guestd, vmctl};
 
 #[test]
 fn immediate_foreground_commands_preserve_output_and_exit_codes() {
     let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
     let guestd = guestd();
     let _cleanup = common::cleanup_on_drop(dir.path(), &guestd);
-    let helper = built("clankerd-vmspawn");
-    for i in 0..10 {
+    for i in 0..5 {
         let name = format!("quick-{i}");
-        let mut run = command(
+        let output = command(
             dir.path(),
             &guestd,
             &[
@@ -28,17 +25,9 @@ fn immediate_foreground_commands_preserve_output_and_exit_codes() {
                 "-c",
                 "printf quick-output; exit 7",
             ],
-        );
-        if i >= 5 {
-            run.env_remove("CLANKERD_INTERNAL_LOCAL_GUESTD")
-                .env("CLANKERD_INTERNAL_VMSPAWN", &helper)
-                .env(
-                    "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
-                    common::guest_management_environment_source(),
-                )
-                .env("CLANKERD_INTERNAL_VMSPAWN_LOCAL", "1");
-        }
-        let output = run.output().unwrap();
+        )
+        .output()
+        .unwrap();
         assert_eq!(
             output.status.code(),
             Some(7),
@@ -140,52 +129,10 @@ fn detached_run_ps_inspect_rm() {
 }
 
 #[test]
-fn foreground_run_streams_through_the_vmspawn_helper() {
-    let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
-    let (guestd, vmspawn) = (guestd(), built("clankerd-vmspawn"));
-    let _cleanup = common::cleanup_on_drop(dir.path(), &guestd);
-    let v = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_vmctl"))
-            .args(args)
-            .env("CLANKERD_STATE_DIR", dir.path().join("state"))
-            .env("CLANKERD_RUNTIME_DIR", dir.path().join("run"))
-            .env("CLANKERD_INTERNAL_VMSPAWN", &vmspawn)
-            .env(
-                "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
-                common::guest_management_environment_source(),
-            )
-            .env("CLANKERD_INTERNAL_VMSPAWN_LOCAL", "1")
-            .output()
-            .unwrap()
-    };
-    let run = [
-        "run",
-        "--name",
-        "m",
-        "img",
-        "sh",
-        "-c",
-        "echo hi-vm; exit 4",
-    ];
-    let out = v(&run);
-    assert_eq!(out.status.code(), Some(4));
-    assert_eq!(out.stdout, b"hi-vm\n");
-    assert_eq!(v(&["inspect", "m"]).status.code(), Some(1));
-}
-
-#[test]
 fn a_missing_helper_binary_is_reported_by_path() {
     let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_vmctl"))
-        .args(["run", "img", "true"])
-        .env("CLANKERD_STATE_DIR", dir.path().join("state"))
-        .env("CLANKERD_RUNTIME_DIR", dir.path().join("run"))
+    let out = command(dir.path(), &guestd(), &["run", "img", "true"])
         .env("CLANKERD_INTERNAL_VMSPAWN", "/no/such/clankerd-vmspawn")
-        .env("CLANKERD_INTERNAL_VMSPAWN_LOCAL", "1")
-        .env(
-            "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
-            common::guest_management_environment_source(),
-        )
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(1));

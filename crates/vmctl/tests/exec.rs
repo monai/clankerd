@@ -1,4 +1,4 @@
-//! CLI seam: `vmctl exec` against a machine on the local-process VMM stand-in,
+//! CLI seam: `vmctl exec` against a machine whose guestd is a local process,
 //! including a real pseudo-terminal for `-it` and the terminal-restore guarantees.
 
 mod common;

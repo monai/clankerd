@@ -1,6 +1,6 @@
-//! guestd as booted by clankerd-vmspawn: no exit file (the boot directory is
-//! read-only), the workload read from a config file, and a clear error when
-//! there is nowhere to listen.
+//! guestd as booted by clankerd-vmspawn: the workload read from a config file,
+//! its exit reported over events, and a clear error when there is nowhere to
+//! listen.
 
 use std::io::BufReader;
 use std::os::fd::AsRawFd;
@@ -22,7 +22,7 @@ fn config(dir: &std::path::Path, script: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn runs_without_an_exit_file_and_reports_exit_over_events() {
+fn reports_exit_over_events() {
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("g.sock");
     let listener = UnixListener::bind(&sock).unwrap();

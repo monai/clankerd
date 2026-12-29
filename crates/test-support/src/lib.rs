@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Cargo is the source of truth for executable paths, including instrumented builds.
@@ -68,6 +68,25 @@ pub fn built_fake_vmspawn() -> PathBuf {
             "clankerd-internal-fake-guestd",
         ],
     )
+}
+
+/// Lays out a guest management environment of stubs under `root`, for runs that
+/// boot no machine and so execute nothing from it.
+#[cfg(unix)]
+pub fn write_guest_management_environment(root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    for name in ["sbin", "usr/sbin"] {
+        std::fs::create_dir_all(root.join(name)).unwrap();
+    }
+    for name in [
+        "sbin/mke2fs",
+        "sbin/dhcpcd",
+        "usr/sbin/resize2fs",
+        "usr/sbin/clankerd-guestd",
+    ] {
+        std::fs::write(root.join(name), "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(root.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
 }
 
 #[cfg(unix)]

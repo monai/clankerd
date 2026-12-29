@@ -2,18 +2,13 @@
 //! and serves `io.clankerd.Guest.Events` on a socket inherited via `LISTEN_FDS`
 //! (a unix socket standing in for vsock). Real VM boot uses the packaged guest management environment.
 //!
-//! Usage: `clankerd-guestd --config WORKLOAD.json [--exit-file PATH]
+//! Usage: `clankerd-guestd --config WORKLOAD.json
 //! [--vsock-port N] [--host-socket PATH | --host-vsock-port N]`
 //!
 //! The listening socket is either inherited via `LISTEN_FDS` (local-process
 //! stand-in) or an `AF_VSOCK` listener on `--vsock-port` (real VM). The host
 //! tunnel endpoint is a unix socket (`--host-socket`) or a vsock port on the
 //! host (`--host-vsock-port`).
-//!
-//! The optional exit file receives the workload's exit code so the result
-//! survives the death of whoever was subscribed. Inside a VM the boot directory
-//! is read-only by convention, so the host side (clankerd-vmspawn) records it
-//! from the `Exited` event instead.
 //!
 //! Population boot (`--populate`, no workload): serves only the root-disk
 //! methods (format, unpack tar, populate disk) with the packaged e2fsprogs from
@@ -176,7 +171,6 @@ fn main() {
         _ => {}
     }
     let mut config = None;
-    let mut exit_file = None;
     let mut host_socket = None;
     let mut host_vsock_port = None;
     let mut vsock_port = None;
@@ -188,7 +182,6 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--config" => config = args.next().map(PathBuf::from),
-            "--exit-file" => exit_file = args.next().map(PathBuf::from),
             "--host-socket" => host_socket = args.next().map(PathBuf::from),
             "--host-vsock-port" => {
                 host_vsock_port = Some(port_arg(args.next(), "--host-vsock-port"))
@@ -313,7 +306,7 @@ fn main() {
         shared.inner.lock().unwrap().launch = WorkloadLaunch::Started;
         shared.cv.notify_all();
         let shared = shared.clone();
-        std::thread::spawn(move || supervise(child, shared, exit_file));
+        std::thread::spawn(move || supervise(child, shared));
     }
     server.join().unwrap();
 }
@@ -420,11 +413,7 @@ fn spawn_workload(w: &Workload, attach: &Arc<attach::Attach>) -> Result<std::pro
 }
 
 /// Records the command result, then waits for an explicit machine shutdown.
-fn supervise(
-    child: Result<std::process::Child, i32>,
-    shared: Arc<DaemonState>,
-    exit_file: Option<PathBuf>,
-) {
+fn supervise(child: Result<std::process::Child, i32>, shared: Arc<DaemonState>) {
     let (code, signal) = match child {
         Ok(mut c) => {
             let status = c.wait();
@@ -449,20 +438,6 @@ fn supervise(
         exit_code: code,
         signal,
     });
-    let mut exit_recorded = false;
-    if let Some(exit_file) = exit_file {
-        let tmp = exit_file.with_extension("tmp");
-        match std::fs::write(&tmp, code.to_string())
-            .and_then(|()| std::fs::rename(&tmp, &exit_file))
-        {
-            Ok(()) => exit_recorded = true,
-            Err(e) => eprintln!("clankerd-guestd: recording workload exit: {e}"),
-        }
-    }
-    {
-        let mut g = shared.inner.lock().unwrap();
-        g.exit_recorded |= exit_recorded;
-    }
     shared.cv.notify_all();
 
     {

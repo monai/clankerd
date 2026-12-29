@@ -90,15 +90,30 @@ fn state_directory_uses_per_user_defaults_then_environment_then_flag() {
     assert!(env_state.join("cache").is_dir());
 }
 
+#[cfg(target_os = "linux")]
+fn internal_local_guestd(command: &mut Command, dir: &std::path::Path) {
+    let guestd = test_support::build_binary("clankerd-guestd");
+    let environment = dir.join("environment");
+    test_support::write_guest_management_environment(&environment);
+    command
+        .env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd)
+        .env(
+            "CLANKERD_INTERNAL_VMSPAWN",
+            test_support::build_binary("clankerd-vmspawn"),
+        )
+        .env(
+            "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+            environment,
+        );
+}
+
 #[test]
 fn lists_canonical_tools_and_returns_structured_results() {
     let dir = tempfile::tempdir().unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"));
     command.arg("--state-dir").arg(dir.path());
     #[cfg(target_os = "linux")]
-    command
-        .arg("--internal-local-guestd")
-        .arg(test_support::build_binary("clankerd-guestd"));
+    internal_local_guestd(&mut command, dir.path());
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -384,11 +399,10 @@ fn lists_canonical_tools_and_returns_structured_results() {
 #[test]
 fn foreground_run_retains_a_prefix_of_each_output_stream() {
     let dir = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"))
-        .arg("--state-dir")
-        .arg(dir.path())
-        .arg("--internal-local-guestd")
-        .arg(test_support::build_binary("clankerd-guestd"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"));
+    command.arg("--state-dir").arg(dir.path());
+    internal_local_guestd(&mut command, dir.path());
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

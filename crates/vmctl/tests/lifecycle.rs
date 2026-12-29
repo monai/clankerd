@@ -1,6 +1,6 @@
 //! CLI: detached runs, `create`/`start`, `stop` (graceful, kill after the
 //! timeout) and `kill`, and the `run` flags that shape the workload
-//! (`--entrypoint`, `-e`, `-u`, `-w`). The VMM is the local-process stand-in.
+//! (`--entrypoint`, `-e`, `-u`, `-w`). guestd is a local process.
 
 #[path = "../../libclankerd/tests/common/registry.rs"]
 mod registry;

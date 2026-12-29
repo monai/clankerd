@@ -82,7 +82,7 @@ pub use internal_fake_guestd::run_internal_fake_guest;
 pub use internal_fake_populator::InternalFakePopulator;
 pub use machine::{MachineHandle, MachineInfo, MachineSummary};
 pub use mount::{BindSemantics, Mount, parse_size};
-pub use rootdisk::{BaseDiskPopulator, InternalLocalGuestdPopulator};
+pub use rootdisk::BaseDiskPopulator;
 pub use signal::parse_signal;
 pub use state::{MachineState, MachineStatus, WaitResult};
 pub use tunnel::GuestBinding;

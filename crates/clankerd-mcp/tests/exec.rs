@@ -5,7 +5,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use libclankerd::vmm::InternalLocalProcessVmm;
+use libclankerd::vmm::VmspawnVmm;
 use libclankerd::{Engine, EngineConfig, HostConfig, MachineConfig, MachineHandle};
 use serde_json::{Value, json};
 
@@ -79,7 +79,10 @@ impl Fixture {
         let state = dir.path().join("state");
         let mut config = EngineConfig::scoped(&state);
         config.cache_dir = None;
-        config.vmm = Arc::new(InternalLocalProcessVmm::new(guestd));
+        let vmspawn = test_support::build_binary("clankerd-vmspawn");
+        let environment = dir.path().join("environment");
+        test_support::write_guest_management_environment(&environment);
+        config.vmm = Arc::new(VmspawnVmm::new(&vmspawn, &environment).internal_guestd(guestd));
         let engine = Engine::new(config).unwrap();
         let machine = engine
             .create(
@@ -98,8 +101,12 @@ impl Fixture {
         let mut child = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"))
             .arg("--state-dir")
             .arg(state)
-            .arg("--internal-local-guestd")
-            .arg(guestd)
+            .env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd)
+            .env("CLANKERD_INTERNAL_VMSPAWN", vmspawn)
+            .env(
+                "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+                environment,
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

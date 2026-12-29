@@ -6,17 +6,13 @@
 //! merged tar over the protocol and lets guestd format the disk with the
 //! packaged mke2fs and unpack the tar with real Linux semantics.
 //!
-//! * [`InternalLocalGuestdPopulator`]: the Linux stand-in; guestd runs as a local
-//!   process (as root, since it mounts) with a unix socket for vsock.
-//! * The libkrun-backed populator arrives with the VMM ticket.
+//! [`crate::VmspawnPopulator`] runs the population boot.
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::os::fd::AsRawFd;
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::os::unix::process::CommandExt;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use clankerd_proto::rootdisk::{
     METHOD_FINISH_POPULATION, METHOD_POPULATE_DISK, PopulateDisk, write_tar_stream,
@@ -36,64 +32,6 @@ pub trait BaseDiskPopulator: Send + Sync {
     /// `base_disk` is an existing (empty) file; the populator makes it `size` bytes,
     /// formats it and unpacks the tar read from `tar` onto it.
     fn populate(&self, base_disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()>;
-}
-
-/// Internal: for clankerd's own tests. Not supported. Runs guestd as a local process in `--populate` mode. Needs root (mount).
-#[derive(Debug, Clone)]
-pub struct InternalLocalGuestdPopulator {
-    guestd: PathBuf,
-    boot_dir: PathBuf,
-}
-
-impl InternalLocalGuestdPopulator {
-    /// `boot_dir` holds the packaged e2fsprogs binaries (mke2fs).
-    pub fn new(guestd: impl Into<PathBuf>, boot_dir: impl Into<PathBuf>) -> Self {
-        InternalLocalGuestdPopulator {
-            guestd: guestd.into(),
-            boot_dir: boot_dir.into(),
-        }
-    }
-}
-
-impl BaseDiskPopulator for InternalLocalGuestdPopulator {
-    fn populate(&self, base_disk: &Path, size: u64, tar: &mut dyn Read) -> Result<()> {
-        if unsafe { libc::geteuid() } != 0 {
-            return Err(Error::unavailable(
-                "populating a root disk locally needs root (guestd mounts the disk); \
-                 run as root or use a VM backend",
-            ));
-        }
-        let dir = tempfile::Builder::new().prefix("clankerd-pop").tempdir()?;
-        let socket = dir.path().join("guest.sock");
-        let listener = UnixListener::bind(&socket)?;
-        let fd = listener.as_raw_fd();
-        let mut cmd = Command::new(&self.guestd);
-        cmd.arg("--populate")
-            .arg("--guest-management-environment-root")
-            .arg(&self.boot_dir)
-            .env("LISTEN_FDS", "1")
-            .stdin(Stdio::null());
-        unsafe {
-            cmd.pre_exec(move || {
-                if fd == 3 {
-                    let flags = libc::fcntl(3, libc::F_GETFD);
-                    libc::fcntl(3, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
-                } else if libc::dup2(fd, 3) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let mut child = cmd.spawn().map_err(|e| {
-            Error::unavailable(format!("cannot start {}: {e}", self.guestd.display()))
-        })?;
-        let result = populate_over(&socket, base_disk, size, tar);
-        if result.is_err() {
-            let _ = child.kill();
-        }
-        let _ = child.wait();
-        result
-    }
 }
 
 /// Frames the tar, reads the reply, then acknowledges it on a new connection.

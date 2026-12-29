@@ -1,5 +1,5 @@
 //! CLI: typed and shorthand mounts, explicit volume sizing/removal and the
-//! `volume` subcommands. The VMM is the local-process stand-in, so these check
+//! `volume` subcommands. guestd is a local process, so these check
 //! what the CLI hands the library and what lands on the host.
 
 mod common;

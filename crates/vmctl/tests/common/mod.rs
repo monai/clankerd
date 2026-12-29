@@ -1,8 +1,7 @@
-//! Helpers shared by the CLI tests: the guestd stand-in, vmctl invocations
+//! Helpers shared by the CLI tests: the local guestd, vmctl invocations
 //! over a temp state directory, and polling.
 #![allow(dead_code)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
@@ -13,13 +12,24 @@ pub fn guestd() -> PathBuf {
     built("clankerd-guestd")
 }
 
-/// `vmctl args...` over the state in `dir`, on the local-process VMM stand-in.
+/// Built once: a test runs many commands.
+pub fn vmspawn() -> PathBuf {
+    static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| built("clankerd-vmspawn")).clone()
+}
+
+/// `vmctl args...` over the state in `dir`, with guestd as a local process.
 pub fn command(dir: &Path, guestd: &Path, args: &[&str]) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_vmctl"));
     c.args(args)
         .env("CLANKERD_STATE_DIR", dir.join("state"))
         .env("CLANKERD_RUNTIME_DIR", dir.join("run"))
-        .env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd);
+        .env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd)
+        .env("CLANKERD_INTERNAL_VMSPAWN", vmspawn())
+        .env(
+            "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+            guest_management_environment_source(),
+        );
     c
 }
 
@@ -66,23 +76,11 @@ impl Drop for Cleanup {
     }
 }
 
-/// A guest management environment for the local launcher; no alternate flat layout.
-pub fn guest_management_environment_source() -> PathBuf {
+fn guest_management_environment_source() -> PathBuf {
     static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().unwrap();
-        for name in ["sbin", "usr/sbin"] {
-            std::fs::create_dir_all(root.path().join(name)).unwrap();
-        }
-        std::fs::copy(guestd(), root.path().join("usr/sbin/clankerd-guestd")).unwrap();
-        for name in ["sbin/mke2fs", "sbin/dhcpcd", "usr/sbin/resize2fs"] {
-            std::fs::write(root.path().join(name), "#!/bin/sh\nexit 0\n").unwrap();
-            std::fs::set_permissions(
-                root.path().join(name),
-                std::fs::Permissions::from_mode(0o755),
-            )
-            .unwrap();
-        }
+        test_support::write_guest_management_environment(root.path());
         root
     })
     .path()

@@ -1,17 +1,14 @@
 //! The `Vmm` extension point: whatever boots a machine and runs guestd in it.
 //!
 //! [`VmspawnVmm`] (the clankerd-vmspawn helper, running libkrun) is the
-//! production implementation; [`InternalLocalProcessVmm`] runs guestd as a local process and is the stand-in used
-//! by seam A tests and development.
+//! production implementation.
 
 #[cfg(not(clankerd_stable))]
 mod internal_fake;
-mod process;
 mod vmspawn;
 
 #[cfg(not(clankerd_stable))]
 pub use internal_fake::InternalFakeVmm;
-pub use process::InternalLocalProcessVmm;
 pub use vmspawn::VmspawnVmm;
 pub(crate) use vmspawn::{explain_exit, spawn_helper};
 
@@ -56,16 +53,16 @@ pub struct BootSpec {
     pub workload: Workload,
     /// The machine's ext4 root disk, when it was built from an image. A VMM
     /// that boots a real VM attaches it as the first block device and has
-    /// guestd pivot into it; the local stand-in ignores it.
+    /// guestd pivot into it; a guestd run as a local process ignores it.
     pub root_disk: Option<PathBuf>,
     pub cpus: Option<u32>,
     pub memory: Option<u64>,
     /// The machine's volume disks (sparse raw ext4), in mount order after
     /// the optional root disk. guestd formats, grows and mounts them per
-    /// `workload.mounts`; the local stand-in ignores it.
+    /// `workload.mounts`; a local guestd ignores it.
     pub volume_disks: Vec<PathBuf>,
     /// Host directories to share over virtio-fs, mounted by tag per
-    /// `workload.mounts`; the local stand-in ignores them.
+    /// `workload.mounts`; a local guestd ignores them.
     pub shares: Vec<Share>,
     /// The machine's native network attachment. The VM runner acquires its
     /// packet descriptor from the helper before booting libkrun.
