@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Run a Cargo build or clippy, then delete the debug units no latest run produced."""
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -48,8 +47,7 @@ def build(command):
     debug = Path(os.environ["CARGO_TARGET_DIR"]).resolve() / "debug"
     records = debug / ".ckbuild-units"
     records.mkdir(exist_ok=True)
-    key = hashlib.sha256(" ".join(command[1:]).encode()).hexdigest()[:16]
-    (records / key).write_text("\n".join(sorted(units(messages, debug))))
+    (records / command[1]).write_text("\n".join(sorted(units(messages, debug))))
     kept = {unit for record in records.iterdir() for unit in record.read_text().split()}
     for folder in ("deps", "examples", ".fingerprint", "build"):
         for entry in os.scandir(debug / folder) if (debug / folder).is_dir() else ():
@@ -60,6 +58,20 @@ def build(command):
                 else:
                     os.unlink(entry.path)
     return messages
+
+
+def check_one_copy():
+    """Fail when a crate of this workspace has more than one compiled copy."""
+    deps = Path(os.environ["CARGO_TARGET_DIR"]) / "debug" / "deps"
+    crates = Path(__file__).resolve().parents[2] / "crates"
+    failed = False
+    for crate in sorted(path.name.replace("-", "_") for path in crates.iterdir()):
+        copies = sorted(deps.glob(f"lib{crate}-*.rlib"))
+        if len(copies) > 1:
+            failed = True
+            print(f"{crate} has {len(copies)} compiled copies in {deps}: build every crate "
+                  "together, with --workspace and the same flags", file=sys.stderr)
+    sys.exit(failed)
 
 
 def size(folder):
@@ -80,7 +92,9 @@ def warn_if_large():
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--warn-if-large":
+    if sys.argv[1] == "--check-one-copy":
+        check_one_copy()
+    elif sys.argv[1] == "--warn-if-large":
         warn_if_large()
     else:
         build(sys.argv[1:])

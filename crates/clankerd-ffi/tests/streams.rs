@@ -47,7 +47,7 @@ fn setup() -> (tempfile::TempDir, PathBuf) {
         std::env::set_var("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1");
         std::env::set_var(
             "CLANKERD_INTERNAL_VMSPAWN",
-            test_support::built_fake_vmspawn(),
+            test_support::build_binary("clankerd-internal-fake-vmspawn"),
         );
         std::env::set_var("CLANKERD_STATE_DIR", &state);
         std::env::set_var("CLANKERD_RUNTIME_DIR", scratch.path().join("runtime"));

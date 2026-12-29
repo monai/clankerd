@@ -7,25 +7,23 @@ endif()
 add_custom_target(test-build
     COMMAND "${Python3_EXECUTABLE}" -u -m unittest discover -q -s cmake/tests -p "test_*.py"
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+set(run_tests "${Python3_EXECUTABLE}" -u "${CLANKERD_SOURCE_DIR}/cmake/scripts/run-tests.py" "${CLANKERD_CARGO_EXECUTABLE}")
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
-    set(test_env ${check_env})
     if(CKBUILD_BUNDLED_LIBRARIES)
         # Test executables live in deps/, out of reach of @executable_path/lib.
-        list(TRANSFORM test_env APPEND "${separator}-Clink-arg=-Wl,-rpath,${CKBUILD_BUNDLED_LIB_DIR}" REGEX "^CARGO_ENCODED_RUSTFLAGS=")
+        # Every debug build takes the same flags, so each crate compiles once.
+        list(TRANSFORM check_env APPEND "${separator}-Clink-arg=-Wl,-rpath,${CKBUILD_BUNDLED_LIB_DIR}" REGEX "^CARGO_ENCODED_RUSTFLAGS=")
     endif()
     add_custom_target(test-rust
-        COMMAND "${CMAKE_COMMAND}" -E env ${test_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace --exclude clankerd-guestd --lib --bins
-        COMMAND "${CMAKE_COMMAND}" -E env ${test_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p clankerd-proto --test spawn
-        COMMAND "${CMAKE_COMMAND}" -E env ${test_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p libkrun-sys --test errors
-        COMMAND "${CMAKE_COMMAND}" -E env ${test_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p vmctl --test version --test native_bind_semantics
+        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_tests} --lib --bins
+        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_tests} --test spawn --test errors --test version --test native_bind_semantics
         WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     if(CKBUILD_BUNDLED_LIBRARIES)
         add_dependencies(test-rust bundled-libraries)
     endif()
-    set(clippy_excludes --exclude clankerd-guestd)
     add_custom_target(test-linux COMMAND "${CMAKE_COMMAND}" -E echo "Linux guest tests require a Linux execution context" COMMAND "${CMAKE_COMMAND}" -E false)
     add_custom_target(test-native
-        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}" "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p vmctl --test native_bind_semantics -- --ignored --test-threads=1
+        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}" "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace --test native_bind_semantics -- --ignored --test-threads=1
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     set(linux_env ${check_env})
@@ -40,9 +38,7 @@ elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
         list(APPEND linux_env "CLANKERD_INTERNAL_TEST_TOOLS=${tools}")
         set(linux_prerequisites guest-management-environment)
     endif()
-    add_custom_target(test-linux
-        COMMAND "${CMAKE_COMMAND}" -E env ${linux_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --workspace --all-targets
-        COMMAND "${CMAKE_COMMAND}" -E env ${linux_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace DEPENDS ${linux_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+    add_custom_target(test-linux COMMAND "${CMAKE_COMMAND}" -E env ${linux_env} ${run_tests} DEPENDS ${linux_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     add_custom_target(test-rust DEPENDS test-linux)
     add_custom_target(test-native COMMAND "${CMAKE_COMMAND}" -E echo "Native VM tests require Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 else()
@@ -69,16 +65,17 @@ add_custom_target(lint-c-format
 add_custom_target(check-generated
     COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
     COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/generated/swift"
-    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" run --locked -q -p clankerd-ffi-gen -- --output-dir "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --workspace --all-targets
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_TARGET_DIR}/debug/clankerd-ffi-gen" --output-dir "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
     COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-generated.py "${CLANKERD_SOURCE_DIR}/crates/clankerd-ffi/src" "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
-    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" build --locked -q -p clankerd-ffi -p clankerd-uniffi-bindgen
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_TARGET_DIR}/debug/uniffi-bindgen" generate --language swift --no-format --out-dir "${CMAKE_BINARY_DIR}/generated/swift" "${CLANKERD_CARGO_TARGET_DIR}/debug/libclankerd_ffi.a"
     COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-swift.py "${CMAKE_BINARY_DIR}/generated/swift" "${CLANKERD_SOURCE_DIR}/swift/ClankerdFFI"
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 add_custom_target(lint
     DEPENDS lint-c-format check-generated
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" fmt --all -- --check
-    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" clippy --locked --workspace ${clippy_excludes} --all-targets -- -D warnings
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" clippy --locked --workspace --all-targets -- -D warnings
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} --check-one-copy
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} --warn-if-large
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 else()
@@ -94,11 +91,11 @@ endif()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     add_custom_target(verify-host-lifecycle
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}"
-            "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p vmctl --test native_verification -- lifecycle_preserves_machine_after_workload_exit_and_disk_across_boots --exact --ignored --nocapture --test-threads=1
+            "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace --test native_verification -- lifecycle_preserves_machine_after_workload_exit_and_disk_across_boots --exact --ignored --nocapture --test-threads=1
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     add_custom_target(verify-host-networking
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}"
-            "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p vmctl --test native_verification -- networking_check_reports_address_timing_reuse_and_idle_silence --exact --ignored --nocapture --test-threads=1
+            "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace --test native_verification -- networking_check_reports_address_timing_reuse_and_idle_silence --exact --ignored --nocapture --test-threads=1
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     add_custom_target(verify-host-mcp
         COMMAND "${Python3_EXECUTABLE}" cmake/scripts/smoke-mcp.py "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${CKBUILD_MCP_PROGRAM}"
@@ -113,7 +110,7 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     # copied to a staging tree, regenerated from the freshly built library,
     # and built there so the source tree is never written by the target.
     add_custom_target(clankerd-ffi-smoke
-        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --release -p clankerd-ffi -p clankerd-uniffi-bindgen
+        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --release --workspace
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/swift/ClankerdFFI"
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/swift/generated"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CLANKERD_SOURCE_DIR}/swift/ClankerdFFI" "${CMAKE_BINARY_DIR}/swift/ClankerdFFI"

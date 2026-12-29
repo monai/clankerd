@@ -29,7 +29,7 @@ fn drives_every_command_through_generated_methods() {
     let scratch = tempfile::tempdir().expect("scratch dir");
     let runtime = scratch.path().join("runtime");
     let cache = scratch.path().join("cache");
-    let fake_vmspawn = test_support::built_fake_vmspawn();
+    let fake_vmspawn = test_support::build_binary("clankerd-internal-fake-vmspawn");
     // SAFETY: single test in this binary; environment is read when the
     // engine opens.
     unsafe {

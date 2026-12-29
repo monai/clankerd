@@ -10,6 +10,8 @@
 //! tunnel endpoint is a unix socket (`--host-socket`) or a vsock port on the
 //! host (`--host-vsock-port`).
 //!
+//! Linux only: elsewhere this is an empty program.
+//!
 //! Population boot (`--populate`, no workload): serves only the root-disk
 //! methods (format, unpack tar, populate disk) with the packaged e2fsprogs from
 //! `--guest-management-environment-root` (required for local formatting); `--lenient-ownership` is a
@@ -23,26 +25,45 @@
 //! workload root, mounts /proc, /sys, /dev and cgroup2, delegates cgroup controllers,
 //! sets the clock from the host and writes `/.clankerdenv` (`boot`).
 
+#[cfg(target_os = "linux")]
 mod attach;
+#[cfg(target_os = "linux")]
 mod boot;
+#[cfg(target_os = "linux")]
 mod network;
+#[cfg(target_os = "linux")]
 mod poll;
+#[cfg(target_os = "linux")]
 mod power;
+#[cfg(target_os = "linux")]
 mod rootdisk;
+#[cfg(target_os = "linux")]
 mod tunnel;
+#[cfg(target_os = "linux")]
 mod unpack;
+#[cfg(target_os = "linux")]
 mod vsock;
+#[cfg(target_os = "linux")]
 mod workload_environment;
 
+#[cfg(target_os = "linux")]
 use std::io::BufReader;
+#[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, FromRawFd};
+#[cfg(target_os = "linux")]
 use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(target_os = "linux")]
 use std::os::unix::process::ExitStatusExt;
+#[cfg(target_os = "linux")]
 use std::path::PathBuf;
+#[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
+#[cfg(target_os = "linux")]
 use std::sync::{Arc, Condvar, Mutex};
+#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
 use clankerd_proto::guest::{
     ERROR_CONFLICT, Event, ExitAcknowledgment, ExitObserver, METHOD_ACKNOWLEDGE_EXIT,
     METHOD_ATTACH, METHOD_EVENTS, METHOD_EXEC_CREATE, METHOD_EXEC_INSPECT, METHOD_EXEC_KILL,
@@ -50,20 +71,31 @@ use clankerd_proto::guest::{
     METHOD_MOUNTS_PREPARED, METHOD_SET_CLOCK, METHOD_SHUTDOWN, METHOD_STARTUP_COMPLETE,
     METHOD_WORKLOAD_STATE, ShutdownParams, SignalParams, Workload, WorkloadState,
 };
+#[cfg(target_os = "linux")]
 use clankerd_proto::varlink::{self, Call, Reply};
+#[cfg(target_os = "linux")]
 use serde_json::Value;
 
+#[cfg(target_os = "linux")]
 mod exec;
+#[cfg(target_os = "linux")]
 mod user;
+#[cfg(target_os = "linux")]
 mod volume;
 
+#[cfg(target_os = "linux")]
 const LISTEN_FD: i32 = 3;
+#[cfg(target_os = "linux")]
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+#[cfg(target_os = "linux")]
 const DRAIN_LIMIT: Duration = Duration::from_secs(5);
+#[cfg(target_os = "linux")]
 const MOUNT_RELEASE_LIMIT: Duration = Duration::from_secs(30);
 
+#[cfg(target_os = "linux")]
 static ROOT_DISK_BOOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(target_os = "linux")]
 struct DaemonState {
     inner: Mutex<Inner>,
     cv: Condvar,
@@ -71,6 +103,7 @@ struct DaemonState {
     attach: Arc<attach::Attach>,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Default, PartialEq, Eq)]
 enum WorkloadLaunch {
     MountsPrepared,
@@ -79,6 +112,7 @@ enum WorkloadLaunch {
     Started,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Default)]
 struct Inner {
     launch: WorkloadLaunch,
@@ -92,11 +126,13 @@ struct Inner {
     attach_acknowledged: bool,
 }
 
+#[cfg(target_os = "linux")]
 struct RunningWorkload {
     pidfd: std::fs::File,
     namespace: Option<std::fs::File>,
 }
 
+#[cfg(target_os = "linux")]
 impl RunningWorkload {
     fn new(pid: u32) -> std::io::Result<Self> {
         let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0u32) };
@@ -137,6 +173,7 @@ impl RunningWorkload {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Inner {
     fn require_workload(&self) -> Result<&Arc<RunningWorkload>, exec::Failure> {
         let Some(workload) = self.workload.as_ref().filter(|w| !w.has_exited()) else {
@@ -154,6 +191,7 @@ impl Inner {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("network-hook") => {
@@ -311,6 +349,7 @@ fn main() {
     server.join().unwrap();
 }
 
+#[cfg(target_os = "linux")]
 fn serve_connections(
     listener: Listener,
     shared: Arc<DaemonState>,
@@ -328,18 +367,21 @@ fn serve_connections(
     }
 }
 
+#[cfg(target_os = "linux")]
 fn port_arg(value: Option<String>, flag: &str) -> u32 {
     value
         .and_then(|v| v.parse().ok())
         .unwrap_or_else(|| die(&format!("{flag} needs a port number")))
 }
 
+#[cfg(target_os = "linux")]
 /// The listening socket; connections are served identically either way.
 enum Listener {
     Unix(UnixListener),
     Vsock(std::os::fd::OwnedFd),
 }
 
+#[cfg(target_os = "linux")]
 impl Listener {
     fn accept(&self) -> Option<UnixStream> {
         match self {
@@ -355,11 +397,13 @@ impl Listener {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn die(msg: &str) -> ! {
     eprintln!("clankerd-guestd: {msg}");
     std::process::exit(2)
 }
 
+#[cfg(target_os = "linux")]
 /// Spawns the workload; a failure to exec maps to Docker's 127 / 126 exit codes.
 fn spawn_workload(w: &Workload, attach: &Arc<attach::Attach>) -> Result<std::process::Child, i32> {
     let Some((prog, rest)) = w.argv.split_first() else {
@@ -412,6 +456,7 @@ fn spawn_workload(w: &Workload, attach: &Arc<attach::Attach>) -> Result<std::pro
     })
 }
 
+#[cfg(target_os = "linux")]
 /// Records the command result, then waits for an explicit machine shutdown.
 fn supervise(child: Result<std::process::Child, i32>, shared: Arc<DaemonState>) {
     let (code, signal) = match child {
@@ -485,6 +530,7 @@ fn supervise(child: Result<std::process::Child, i32>, shared: Arc<DaemonState>) 
     power::exit_machine()
 }
 
+#[cfg(target_os = "linux")]
 fn serve(
     conn: UnixStream,
     shared: Arc<DaemonState>,
@@ -613,6 +659,7 @@ fn serve(
     }
 }
 
+#[cfg(target_os = "linux")]
 /// Shutdown requests machine teardown; other signals target the OCI command only.
 fn signal_workload(call: &Call, shared: &DaemonState) -> Result<Value, exec::Failure> {
     let shutdown = call.method == METHOD_SHUTDOWN;
@@ -637,11 +684,13 @@ fn signal_workload(call: &Call, shared: &DaemonState) -> Result<Value, exec::Fai
     Ok(serde_json::json!({}))
 }
 
+#[cfg(target_os = "linux")]
 fn end_stream(shared: &DaemonState) {
     shared.inner.lock().unwrap().streams -= 1;
     shared.cv.notify_all();
 }
 
+#[cfg(target_os = "linux")]
 fn reply(out: &mut UnixStream, result: Result<Value, exec::Failure>) -> std::io::Result<()> {
     let reply = match result {
         Ok(parameters) => Reply {
@@ -658,11 +707,13 @@ fn reply(out: &mut UnixStream, result: Result<Value, exec::Failure>) -> std::io:
     varlink::write(out, &reply)
 }
 
+#[cfg(target_os = "linux")]
 fn params<T: serde::de::DeserializeOwned>(call: &Call) -> Result<T, exec::Failure> {
     serde_json::from_value(call.parameters.clone())
         .map_err(|e| (varlink::ERROR_INVALID_PARAMETER, e.to_string()))
 }
 
+#[cfg(target_os = "linux")]
 fn exec_call(call: &Call, shared: &DaemonState) -> Result<Value, exec::Failure> {
     fn json<T: serde::Serialize>(v: &T) -> Value {
         serde_json::to_value(v).unwrap()
@@ -682,6 +733,7 @@ fn exec_call(call: &Call, shared: &DaemonState) -> Result<Value, exec::Failure> 
     }
 }
 
+#[cfg(target_os = "linux")]
 /// Upgrades the connection and runs the exec as a framed stream.
 fn exec_start(
     input: BufReader<UnixStream>,
@@ -707,6 +759,7 @@ fn exec_start(
     }
 }
 
+#[cfg(target_os = "linux")]
 /// Upgrades the connection and attaches it to the workload's terminal or stdio.
 fn attach(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, shared: &Arc<DaemonState>) {
     let params = match serde_json::from_value::<clankerd_proto::guest::AttachParams>(p) {
@@ -733,6 +786,7 @@ fn attach(input: BufReader<UnixStream>, mut out: UnixStream, p: Value, shared: &
     end_stream(shared);
 }
 
+#[cfg(target_os = "linux")]
 fn events(out: &mut UnixStream, shared: &DaemonState) -> std::io::Result<()> {
     let reply = |event: &Event, continues| Reply {
         parameters: serde_json::to_value(event).unwrap(),
@@ -786,3 +840,6 @@ fn events(out: &mut UnixStream, shared: &DaemonState) -> std::io::Result<()> {
     drop(g);
     varlink::write(out, &reply(&Event::Exited { exit_code: code }, false))
 }
+
+#[cfg(not(target_os = "linux"))]
+fn main() {}

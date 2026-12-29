@@ -1,7 +1,10 @@
+#[cfg(target_os = "linux")]
 use std::{fs, thread, time::Duration};
+#[cfg(target_os = "linux")]
 fn read(p: &str) -> String {
     fs::read_to_string(p).unwrap_or_default()
 }
+#[cfg(target_os = "linux")]
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("sleep") => loop {
@@ -64,3 +67,6 @@ fn main() {
         }
     }
 }
+
+#[cfg(not(target_os = "linux"))]
+fn main() {}

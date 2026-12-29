@@ -24,13 +24,13 @@ def cargo(*args, env=None, capture=False, toolchain=None, check=True):
 
 
 def prebuild(env, toolchain=None):
-    process = cargo("build", "--locked", "--message-format=json", "-p", "clankerd-guestd",
-                   "-p", "clankerd-vmspawn", "--bins", env=env, capture=True,
-                   toolchain=toolchain, check=False)
+    process = cargo("build", "--locked", "--workspace", "--all-targets", "--message-format=json",
+                    env=env, capture=True, toolchain=toolchain, check=False)
     paths = {}
     for line in process.stdout.splitlines():
         message = json.loads(line)
-        if message.get("reason") == "compiler-artifact" and message.get("executable"):
+        if (message.get("reason") == "compiler-artifact" and message.get("executable")
+                and not message["profile"]["test"]):
             paths[message["target"]["name"]] = message["executable"]
         elif message.get("reason") == "compiler-message":
             print(message["message"].get("rendered", ""), file=sys.stderr, end="")

@@ -41,9 +41,7 @@ jobs:
         env:
           CLANKERD_INTERNAL_TEST_NETWORK: "1"
         run: |
-          sudo -E env "PATH=$PATH" "HOME=$HOME" mise exec -- cargo test --locked -p clankerd-guestd --test seam_b -- --nocapture 2>&1 | tee seam-b.log
-          sudo -E env "PATH=$PATH" "HOME=$HOME" mise exec -- cargo test --locked -p clankerd-guestd --bin clankerd-guestd volume -- --nocapture 2>&1 | tee -a seam-b.log
-          sudo -E env "PATH=$PATH" "HOME=$HOME" mise exec -- cargo test --locked -p libclankerd --test images --test seam_b_images -- --nocapture 2>&1 | tee -a seam-b.log
+          sudo -E env "PATH=$PATH" "HOME=$HOME" CARGO_TARGET_DIR="$PWD/build/cmake/cargo/build" mise exec -- python3 cmake/scripts/run-tests.py cargo -- --nocapture seam_b volume images 2>&1 | tee seam-b.log
           if grep -q '^SKIPPED' seam-b.log; then echo "seam B tests were skipped:"; grep '^SKIPPED' seam-b.log; exit 1; fi
 
       - name: Rust coverage (lines and branches)
