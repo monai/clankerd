@@ -34,7 +34,7 @@ impl Vmm for Recording {
 
 fn recording(env: &Env) -> (Engine, Arc<Recording>) {
     let vmm = Arc::new(Recording {
-        inner: internal_guestd_vmm(),
+        inner: internal_hypervisor_guestd_vmm(),
         specs: Mutex::default(),
     });
     let engine = Engine::new(env.config(vmm.clone())).unwrap();

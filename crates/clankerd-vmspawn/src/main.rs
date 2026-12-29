@@ -1,13 +1,13 @@
 //! clankerd-vmspawn: one helper process per machine; runs libkrun.
 //!
-//! Usage: `clankerd-vmspawn --spec SPEC.json [--internal-guestd PATH]`
+//! Usage: `clankerd-vmspawn --spec SPEC.json [--internal-hypervisor-guestd PATH]`
 //!
 //! The listening socket for the machine's guestd endpoint arrives on fd 3
 //! (`LISTEN_FDS=1`). libkrun takes over this process and exits it when the
 //! guest powers off, so the helper outlives whoever started it. Failures are
 //! printed to stderr, which the starter collects in `vmspawn.log`.
 //!
-//! `--internal-guestd PATH` (hidden) runs the program at PATH as a local process
+//! `--internal-hypervisor-guestd PATH` (hidden) runs the program at PATH as a local process
 //! instead of booting a VM, for development and tests.
 
 use std::os::fd::FromRawFd;
@@ -17,7 +17,9 @@ use std::process::ExitCode;
 
 use clankerd_proto::listen_fds::FIRST_FD as LISTEN_FD;
 use clankerd_proto::spawn::SpawnSpec;
-use clankerd_vmspawn::{Hypervisor, InternalLocalGuestd, Libkrun, run};
+#[cfg(not(clankerd_stable))]
+use clankerd_vmspawn::InternalHypervisorGuestd;
+use clankerd_vmspawn::{Hypervisor, Libkrun, run};
 
 fn main() -> ExitCode {
     match real_main() {
@@ -31,14 +33,18 @@ fn main() -> ExitCode {
 
 fn real_main() -> Result<(), String> {
     let mut spec_path = None;
-    let mut internal_guestd = None;
+    #[cfg(not(clankerd_stable))]
+    let mut internal_hypervisor_guestd = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--spec" => spec_path = args.next().map(PathBuf::from),
-            "--internal-guestd" => {
-                let path = args.next().ok_or("--internal-guestd needs a path")?;
-                internal_guestd = Some(PathBuf::from(path));
+            #[cfg(not(clankerd_stable))]
+            "--internal-hypervisor-guestd" => {
+                let path = args
+                    .next()
+                    .ok_or("--internal-hypervisor-guestd needs a path")?;
+                internal_hypervisor_guestd = Some(PathBuf::from(path));
             }
             "--volume-lock-fd" => {
                 let fd = args
@@ -67,9 +73,11 @@ fn real_main() -> Result<(), String> {
     }
     let listener = unsafe { UnixListener::from_raw_fd(LISTEN_FD) };
 
-    let hypervisor: Box<dyn Hypervisor> = match internal_guestd {
-        Some(path) => Box::new(InternalLocalGuestd(path)),
-        None => Box::new(Libkrun),
+    let hypervisor: Box<dyn Hypervisor> = Box::new(Libkrun);
+    #[cfg(not(clankerd_stable))]
+    let hypervisor: Box<dyn Hypervisor> = match internal_hypervisor_guestd {
+        Some(path) => Box::new(InternalHypervisorGuestd(path)),
+        None => hypervisor,
     };
     reserve_descriptor_capacity()?;
     run(&spec, listener, hypervisor.as_ref())

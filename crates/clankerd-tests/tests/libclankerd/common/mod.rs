@@ -27,11 +27,13 @@ pub fn vmspawn_path() -> PathBuf {
         .clone()
 }
 
-pub fn internal_guestd_vmm() -> Arc<VmspawnVmm> {
-    Arc::new(VmspawnVmm::internal_guestd(vmspawn_path(), guestd_path()))
+pub fn internal_hypervisor_guestd_vmm() -> Arc<VmspawnVmm> {
+    Arc::new(VmspawnVmm::internal_hypervisor_guestd(
+        vmspawn_path(),
+        guestd_path(),
+    ))
 }
 
-/// Answers the forwarding readiness query like `clankerd-vmspawn` does, for a scripted guest.
 pub fn serve_forwarding_ready(spec: &libclankerd::vmm::BootSpec) {
     use clankerd_proto::varlink::{self, Call, Reply};
     let _ = std::fs::remove_file(&spec.forwarding.control_socket);
@@ -85,7 +87,7 @@ impl Env {
     }
 
     pub fn engine(&self) -> Engine {
-        Engine::new(self.config(internal_guestd_vmm())).unwrap()
+        Engine::new(self.config(internal_hypervisor_guestd_vmm())).unwrap()
     }
 
     pub fn root(&self) -> &Path {
@@ -198,7 +200,7 @@ pub fn finish_workload_and_stop(
 }
 
 /// What a population boot by a local guestd uses from the guest management environment.
-pub fn guest_management_environment_source() -> PathBuf {
+pub fn guest_management_environment() -> PathBuf {
     static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().unwrap();

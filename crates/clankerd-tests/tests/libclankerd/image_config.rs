@@ -7,7 +7,7 @@ use super::common;
 use std::sync::Arc;
 
 use common::registry::{Registry, layer};
-use common::{Env, TarCapture, internal_guestd_vmm};
+use common::{Env, TarCapture, internal_hypervisor_guestd_vmm};
 use libclankerd::{Engine, HostConfig, MachineConfig, MachineHandle};
 
 struct Fixture {
@@ -19,7 +19,7 @@ struct Fixture {
 fn fixture() -> Fixture {
     let env = Env::new();
     let registry = Registry::start();
-    let mut cfg = env.config(internal_guestd_vmm());
+    let mut cfg = env.config(internal_hypervisor_guestd_vmm());
     cfg.cache_dir = Some(env.root().join("cache"));
     cfg.populator = Some(Arc::new(TarCapture::default()));
     cfg.insecure_registries = vec![registry.addr.clone()];

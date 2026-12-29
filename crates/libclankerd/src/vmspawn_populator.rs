@@ -8,7 +8,7 @@
 //! formats the disk, unpacks the tar on it and powers the VM off. Nothing
 //! filesystem-level runs on the host.
 //!
-//! On Linux the same path runs with the helper's `--internal-guestd`: guestd is a
+//! On Linux the same path runs with the helper's `--internal-hypervisor-guestd`: guestd is a
 //! local process and a directory can stand in for the block device.
 
 use std::fs::{self, File};
@@ -36,43 +36,44 @@ const POWER_OFF_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone)]
 pub struct VmspawnPopulator {
     vmspawn: PathBuf,
-    guest_management_environment_source: PathBuf,
-    internal_guestd: Option<PathBuf>,
+    guest_management_environment: PathBuf,
+    internal_hypervisor_guestd: Option<PathBuf>,
 }
 
 impl VmspawnPopulator {
     /// Uses the host launcher and the packaged guest management environment.
     pub fn new(
         vmspawn: impl Into<PathBuf>,
-        guest_management_environment_source: impl Into<PathBuf>,
+        guest_management_environment: impl Into<PathBuf>,
     ) -> Self {
         VmspawnPopulator {
             vmspawn: vmspawn.into(),
-            guest_management_environment_source: guest_management_environment_source.into(),
-            internal_guestd: None,
+            guest_management_environment: guest_management_environment.into(),
+            internal_hypervisor_guestd: None,
         }
     }
 
     /// Internal: for clankerd's own tests. Not supported. The helper runs the guestd at `path` as a local
     /// process instead of booting a VM, and `base_disk` may be a directory.
-    pub fn internal_guestd(mut self, path: impl Into<PathBuf>) -> Self {
-        self.internal_guestd = Some(path.into());
+    #[cfg(not(clankerd_stable))]
+    pub fn internal_hypervisor_guestd(mut self, path: impl Into<PathBuf>) -> Self {
+        self.internal_hypervisor_guestd = Some(path.into());
         self
     }
 
     fn prepare_boot_dir(&self, boot: &Path) -> Result<()> {
-        let required = if self.internal_guestd.is_some() {
+        let required = if self.internal_hypervisor_guestd.is_some() {
             &["sbin/mke2fs"]
         } else {
             BOOT_REQUIRED
         };
-        place(&self.guest_management_environment_source, boot, required)
+        place(&self.guest_management_environment, boot, required)
     }
 }
 
 impl BaseDiskPopulator for VmspawnPopulator {
     fn cached_disk_valid(&self, base_disk: &Path) -> Result<bool> {
-        if self.internal_guestd.is_some() {
+        if self.internal_hypervisor_guestd.is_some() {
             return Ok(true);
         }
         if !fs::metadata(base_disk)?.is_file() {
@@ -124,14 +125,14 @@ impl BaseDiskPopulator for VmspawnPopulator {
             &spec_file,
             &log,
             &listener,
-            self.internal_guestd.as_deref(),
+            self.internal_hypervisor_guestd.as_deref(),
             &crate::vmm::VolumeLocks::default(),
         )?;
         drop(listener);
 
         let result: Result<()> = (|| {
             wait_ready(&socket, &mut child, &log)?;
-            let device = if self.internal_guestd.is_some() {
+            let device = if self.internal_hypervisor_guestd.is_some() {
                 base_disk.to_path_buf()
             } else {
                 PathBuf::from(ROOT_DEVICE)

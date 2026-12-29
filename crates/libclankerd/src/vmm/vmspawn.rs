@@ -33,38 +33,45 @@ pub struct VmspawnVmm {
 #[derive(Debug, Clone)]
 enum Guestd {
     GuestManagementEnvironment(PathBuf),
-    Internal(PathBuf),
+    #[cfg(not(clankerd_stable))]
+    InternalHypervisor(PathBuf),
 }
 
 impl VmspawnVmm {
     /// Uses the host launcher and the packaged guest management environment.
     pub fn new(
         vmspawn: impl Into<PathBuf>,
-        guest_management_environment_source: impl Into<PathBuf>,
+        guest_management_environment: impl Into<PathBuf>,
     ) -> Self {
         VmspawnVmm {
             vmspawn: vmspawn.into(),
-            guestd: Guestd::GuestManagementEnvironment(guest_management_environment_source.into()),
+            guestd: Guestd::GuestManagementEnvironment(guest_management_environment.into()),
         }
     }
 
     /// Internal: for clankerd's own tests. Not supported. The helper runs the guestd at `path` as a local
     /// process instead of booting a VM, so the full path works on Linux. `boot/` holds only the
     /// workload.
-    pub fn internal_guestd(vmspawn: impl Into<PathBuf>, path: impl Into<PathBuf>) -> Self {
+    #[cfg(not(clankerd_stable))]
+    pub fn internal_hypervisor_guestd(
+        vmspawn: impl Into<PathBuf>,
+        path: impl Into<PathBuf>,
+    ) -> Self {
         VmspawnVmm {
             vmspawn: vmspawn.into(),
-            guestd: Guestd::Internal(path.into()),
+            guestd: Guestd::InternalHypervisor(path.into()),
         }
     }
 
-    fn internal_guestd_path(&self) -> Option<&Path> {
+    fn internal_hypervisor_guestd_path(&self) -> Option<&Path> {
         match &self.guestd {
-            Guestd::Internal(path) => Some(path),
+            #[cfg(not(clankerd_stable))]
+            Guestd::InternalHypervisor(path) => Some(path),
             Guestd::GuestManagementEnvironment(_) => None,
         }
     }
 
+    #[cfg_attr(clankerd_stable, allow(irrefutable_let_patterns))]
     fn prepare_boot_dir(&self, boot: &Path, spec: &BootSpec) -> Result<()> {
         fs::create_dir_all(boot)?;
         if let Guestd::GuestManagementEnvironment(source) = &self.guestd {
@@ -81,7 +88,7 @@ impl VmspawnVmm {
 
 impl Vmm for VmspawnVmm {
     fn initializes_volume_attachments(&self) -> bool {
-        self.internal_guestd_path().is_none()
+        self.internal_hypervisor_guestd_path().is_none()
     }
 
     fn boot(&self, spec: &BootSpec, locks: &VolumeLocks) -> Result<BootHandle> {
@@ -133,7 +140,7 @@ impl Vmm for VmspawnVmm {
             &spec_file,
             &spec.machine_dir.join(LOG_FILE),
             &listener,
-            self.internal_guestd_path(),
+            self.internal_hypervisor_guestd_path(),
             locks,
         )?;
         let pid = child.id();
@@ -185,7 +192,7 @@ pub(crate) fn spawn_helper(
     spec_file: &Path,
     log_path: &Path,
     listener: &UnixListener,
-    internal_guestd: Option<&Path>,
+    internal_hypervisor_guestd: Option<&Path>,
     locks: &VolumeLocks,
 ) -> Result<Child> {
     let fd = listener.as_raw_fd();
@@ -207,8 +214,8 @@ pub(crate) fn spawn_helper(
         .open(log_path)?;
     let mut cmd = Command::new(vmspawn);
     cmd.arg("--spec").arg(spec_file);
-    if let Some(path) = internal_guestd {
-        cmd.arg("--internal-guestd").arg(path);
+    if let Some(path) = internal_hypervisor_guestd {
+        cmd.arg("--internal-hypervisor-guestd").arg(path);
     }
     for fd in &lock_fds {
         cmd.arg("--volume-lock-fd").arg(fd.as_raw_fd().to_string());

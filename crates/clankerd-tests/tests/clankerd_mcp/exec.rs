@@ -83,7 +83,7 @@ impl Running {
         let mut config = EngineConfig::scoped(&state);
         config.cache_dir = None;
         let vmspawn = test_support::prebuilt_binary("clankerd-vmspawn");
-        config.vmm = Arc::new(VmspawnVmm::internal_guestd(&vmspawn, &guestd));
+        config.vmm = Arc::new(VmspawnVmm::internal_hypervisor_guestd(&vmspawn, &guestd));
         let engine = Engine::new(config).unwrap();
         let machine = engine
             .create(

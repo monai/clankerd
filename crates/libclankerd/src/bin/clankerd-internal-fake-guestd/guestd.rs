@@ -1,12 +1,4 @@
-//! Internal: not supported. The fake guest daemon: takes `clankerd-guestd`'s command line from `clankerd-vmspawn --internal-guestd`, serves the real `io.clankerd.Guest` varlink
-//! protocol on the handed-over socket, but runs the workload as a host process
-//! in a scratch directory next to its config instead of inside a VM. It supports
-//! only run, exec, logs, events, stop and remove; `--populate` makes the root disk a
-//! plain directory. Stdout and
-//! stderr are inherited from this process's console file, so `logs` shows
-//! real output. Exec runs local host processes through the guest protocol,
-//! with a real PTY when a terminal is requested, plus `Attach` for
-//! foreground runs.
+//! Internal: not supported. The fake guest daemon.
 //!
 //! Process groups: the workload and every exec run in their own group. The
 //! daemon writes each group id to a watcher process (this program run with
@@ -206,8 +198,6 @@ pub fn run() -> std::io::Result<()> {
     Ok(())
 }
 
-/// Serves the root-disk population boot: `Events` reports ready, `PopulateDisk`
-/// replaces the device with a directory, `FinishPopulation` ends the daemon.
 fn serve_population(listener: UnixListener) -> std::io::Result<()> {
     for conn in listener.incoming() {
         let mut out = conn?;

@@ -13,8 +13,8 @@ use std::sync::atomic::Ordering;
 
 use common::registry::{Registry, layer};
 use common::{
-    Env, TarCapture, debugfs, e2fsck_clean, guest_management_environment_source, guestd_path,
-    internal_guestd_vmm, is_root, sh, vmspawn_path,
+    Env, TarCapture, debugfs, e2fsck_clean, guest_management_environment, guestd_path,
+    internal_hypervisor_guestd_vmm, is_root, sh, vmspawn_path,
 };
 use libclankerd::{Engine, ErrorKind, HostConfig, ROOT_DISK, VmspawnPopulator};
 
@@ -29,7 +29,7 @@ fn fixture() -> Fixture {
     let env = Env::new();
     let registry = Registry::start();
     let populator = Arc::new(TarCapture::default());
-    let mut cfg = env.config(internal_guestd_vmm());
+    let mut cfg = env.config(internal_hypervisor_guestd_vmm());
     cfg.cache_dir = Some(env.root().join("cache"));
     cfg.populator = Some(populator.clone());
     cfg.insecure_registries = vec![registry.addr.clone()];
@@ -234,11 +234,11 @@ fn root_disk_of_a_machine_is_a_clean_ext4_holding_the_image() {
             ("usr/bin/tool", b"#!/bin/sh\n"),
         ])],
     );
-    let mut cfg = env.config(internal_guestd_vmm());
+    let mut cfg = env.config(internal_hypervisor_guestd_vmm());
     cfg.cache_dir = Some(env.root().join("cache"));
     cfg.populator = Some(Arc::new(
-        VmspawnPopulator::new(vmspawn_path(), guest_management_environment_source())
-            .internal_guestd(guestd_path()),
+        VmspawnPopulator::new(vmspawn_path(), guest_management_environment())
+            .internal_hypervisor_guestd(guestd_path()),
     ));
     cfg.insecure_registries = vec![registry.addr.clone()];
     let engine = Engine::new(cfg).unwrap();

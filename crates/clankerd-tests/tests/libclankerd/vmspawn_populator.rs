@@ -31,8 +31,8 @@ fn guest_dir() -> tempfile::TempDir {
     boot
 }
 
-fn internal_guestd_populator(guest_dir: &Path) -> VmspawnPopulator {
-    VmspawnPopulator::new(vmspawn_path(), guest_dir).internal_guestd(guestd_path())
+fn internal_hypervisor_guestd_populator(guest_dir: &Path) -> VmspawnPopulator {
+    VmspawnPopulator::new(vmspawn_path(), guest_dir).internal_hypervisor_guestd(guestd_path())
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn a_missing_mke2fs_is_reported_before_anything_boots() {
     let guest = tempfile::tempdir().unwrap();
     let target = env.root().join("disk");
     std::fs::create_dir(&target).unwrap();
-    let err = internal_guestd_populator(guest.path())
+    let err = internal_hypervisor_guestd_populator(guest.path())
         .populate(&target, 1 << 30, &mut Cursor::new(Vec::new()))
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Unavailable);

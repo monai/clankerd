@@ -22,7 +22,7 @@ pub struct EngineOptions {
     #[arg(long, env = "CLANKERD_RUNTIME_DIR", value_name = "DIR")]
     pub runtime_dir: Option<PathBuf>,
     /// Internal: for clankerd's own tests. Not supported. Have clankerd-vmspawn run this program instead of booting a machine.
-    #[cfg_attr(clankerd_stable, arg(long, hide = true))]
+    #[cfg_attr(clankerd_stable, arg(skip))]
     #[cfg_attr(
         not(clankerd_stable),
         arg(long, env = "CLANKERD_INTERNAL_HYPERVISOR_GUESTD", hide = true)

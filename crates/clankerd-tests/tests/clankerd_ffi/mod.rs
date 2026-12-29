@@ -28,8 +28,6 @@ fn local_image() -> &'static str {
 // Concurrent population boots race for loop devices.
 static POPULATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// A scratch directory and an engine over it, or `None` with a notice when
-/// not root: populating a root disk mounts it. Keep the guard while the test runs.
 fn open_engine(
     test: &str,
 ) -> Option<(
@@ -49,7 +47,6 @@ fn open_engine(
     Some((scratch, engine, serial))
 }
 
-/// Engine options for a run of `clankerd-guestd` under `clankerd-vmspawn`, all state under `scratch`.
 fn engine_options(scratch: &Path) -> ClankerdEngineOptions {
     ClankerdEngineOptions {
         state_dir: Some(scratch.join("state").to_string_lossy().into_owned()),
@@ -67,7 +64,7 @@ fn engine_options(scratch: &Path) -> ClankerdEngineOptions {
                 .into_owned(),
         ),
         internal_hypervisor_guest_management_environment: Some(
-            crate::libclankerd::common::guest_management_environment_source()
+            crate::libclankerd::common::guest_management_environment()
                 .to_string_lossy()
                 .into_owned(),
         ),

@@ -62,7 +62,7 @@ fn rig() -> Rig {
 fn rig_with_service(service: Arc<network::Service>) -> Rig {
     let env = Env::new();
     let vmm = Arc::new(Recording {
-        inner: internal_guestd_vmm(),
+        inner: internal_hypervisor_guestd_vmm(),
         specs: Mutex::default(),
         service: service.clone(),
     });

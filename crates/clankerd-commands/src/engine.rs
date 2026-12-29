@@ -74,18 +74,21 @@ impl EngineOptions {
                 .internal_hypervisor_guest_management_environment
                 .clone()
                 .unwrap_or(layout.guest_management_environment);
-            let mut populator = VmspawnPopulator::new(
+            let populator = VmspawnPopulator::new(
                 &internal_hypervisor_vmspawn,
                 &internal_hypervisor_guest_management_environment,
             );
-            let vmm = if let Some(guestd) = &self.internal_hypervisor_guestd {
-                populator = populator.internal_guestd(guestd);
-                VmspawnVmm::internal_guestd(internal_hypervisor_vmspawn, guestd)
-            } else {
-                VmspawnVmm::new(
-                    internal_hypervisor_vmspawn,
-                    internal_hypervisor_guest_management_environment,
-                )
+            let vmm = VmspawnVmm::new(
+                &internal_hypervisor_vmspawn,
+                &internal_hypervisor_guest_management_environment,
+            );
+            #[cfg(not(clankerd_stable))]
+            let (vmm, populator) = match &self.internal_hypervisor_guestd {
+                Some(guestd) => (
+                    VmspawnVmm::internal_hypervisor_guestd(&internal_hypervisor_vmspawn, guestd),
+                    populator.internal_hypervisor_guestd(guestd),
+                ),
+                None => (vmm, populator),
             };
             cfg.vmm = Arc::new(vmm);
             cfg.populator = Some(Arc::new(populator));

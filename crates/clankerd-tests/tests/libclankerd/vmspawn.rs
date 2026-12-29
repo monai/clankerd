@@ -1,7 +1,7 @@
 //! Seam A over the real production path: Engine -> VmspawnVmm -> the
 //! clankerd-vmspawn helper process -> guestd.
 //!
-//! Only the hypervisor is replaced: on Linux `clankerd-vmspawn --internal-guestd`
+//! Only the hypervisor is replaced: on Linux `clankerd-vmspawn --internal-hypervisor-guestd`
 //! runs the built guestd as a local process where macOS would call
 //! libkrun. Failure cases use scripts standing in for a vmspawn that dies.
 
@@ -16,8 +16,11 @@ use common::*;
 use libclankerd::vmm::VmspawnVmm;
 use libclankerd::{ErrorKind, MachineStatus};
 
-fn internal_guestd_vmm() -> Arc<VmspawnVmm> {
-    Arc::new(VmspawnVmm::internal_guestd(vmspawn_path(), guestd_path()))
+fn internal_hypervisor_guestd_vmm() -> Arc<VmspawnVmm> {
+    Arc::new(VmspawnVmm::internal_hypervisor_guestd(
+        vmspawn_path(),
+        guestd_path(),
+    ))
 }
 
 fn script(dir: &Path, body: &str) -> PathBuf {
@@ -34,7 +37,7 @@ fn missing_installed_libkrun_fails_fast_with_loader_instructions() {
         env.root(),
         "echo 'dyld[42]: Library not loaded: @rpath/libkrun.1.dylib' >&2; exit 1",
     );
-    let vmm = Arc::new(VmspawnVmm::internal_guestd(fake, guestd_path()));
+    let vmm = Arc::new(VmspawnVmm::internal_hypervisor_guestd(fake, guestd_path()));
     let mut cfg = env.config(vmm);
     cfg.start_timeout = Duration::from_secs(20);
     let engine = libclankerd::Engine::new(cfg).unwrap();
@@ -59,9 +62,9 @@ fn helper_failure_text_reaches_the_caller() {
         env.root(),
         "echo 'clankerd-vmspawn: the hypervisor entitlement is missing: sign it' >&2; exit 1",
     );
-    let engine = libclankerd::Engine::new(
-        env.config(Arc::new(VmspawnVmm::internal_guestd(fake, guestd_path()))),
-    )
+    let engine = libclankerd::Engine::new(env.config(Arc::new(
+        VmspawnVmm::internal_hypervisor_guestd(fake, guestd_path()),
+    )))
     .unwrap();
     let m = create(&engine, "noent", "exit 0");
     let err = m.start().unwrap_err();
@@ -79,9 +82,9 @@ fn guest_console_errors_explain_a_helper_that_exits_successfully() {
         env.root(),
         "echo 'clankerd-guestd: mount ext4 /dev/vda: Invalid argument' > \"$(dirname \"$2\")/console.log\"; exit 0",
     );
-    let engine = libclankerd::Engine::new(
-        env.config(Arc::new(VmspawnVmm::internal_guestd(fake, guestd_path()))),
-    )
+    let engine = libclankerd::Engine::new(env.config(Arc::new(
+        VmspawnVmm::internal_hypervisor_guestd(fake, guestd_path()),
+    )))
     .unwrap();
     let m = create(&engine, "guest-failed", "exit 0");
     let err = m.start().unwrap_err();
@@ -171,7 +174,7 @@ fn startup_acknowledgment_failure_leaves_a_terminal_retryable_machine() {
         let vmm = Arc::new(AckFailure {
             first: AtomicBool::new(true),
             disconnect,
-            inner: internal_guestd_vmm(),
+            inner: internal_hypervisor_guestd_vmm(),
         });
         let engine = libclankerd::Engine::new(env.config(vmm)).unwrap();
         let machine = create(&engine, "retry", "exit 7");
@@ -201,7 +204,7 @@ fn root_disk_capacity_and_contents_survive_discard_and_restart() {
     use std::io::{Read, Write};
     let missing = 65536;
     let env = Env::new();
-    let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
+    let engine = libclankerd::Engine::new(env.config(internal_hypervisor_guestd_vmm())).unwrap();
     let machine = create(&engine, "root", "sleep 60");
     let disk = env
         .root()
@@ -250,7 +253,8 @@ fn configured_unix_socket_survives_library_exit_and_machine_restart() {
         assert_eq!(&response, b"hello");
     };
     {
-        let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
+        let engine =
+            libclankerd::Engine::new(env.config(internal_hypervisor_guestd_vmm())).unwrap();
         let m = engine
             .create(
                 Some("socket"),
@@ -268,7 +272,7 @@ fn configured_unix_socket_survives_library_exit_and_machine_restart() {
         fetch();
     }
     fetch();
-    let engine = libclankerd::Engine::new(env.config(internal_guestd_vmm())).unwrap();
+    let engine = libclankerd::Engine::new(env.config(internal_hypervisor_guestd_vmm())).unwrap();
     let m = engine.get("socket").unwrap();
     m.stop(Duration::from_secs(3)).unwrap();
     m.start().unwrap();
