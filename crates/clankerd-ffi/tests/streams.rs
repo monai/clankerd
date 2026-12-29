@@ -3,26 +3,38 @@
 //!
 //! Seam: the public `clankerd-ffi` engine against the internal fake,
 //! the same seam as `bridge.rs`. The async `next()` methods are driven
-//! with a tiny polling `block_on`: they block internally until a chunk
-//! is ready, so one poll runs each call to completion.
+//! with a tiny `block_on` that parks until the stream wakes it.
 
+use clankerd_commands::results::WorkloadRecord;
 use clankerd_ffi::*;
 use std::path::PathBuf;
 use std::process::Command;
-use std::task::{Context, Poll, Waker};
-// Poll is used by name in block_on below.
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
+use std::time::{Duration, Instant};
 
 const IMAGE: &str = "alpine:3.20";
 
-// Both tests drive the process-global CLANKERD_* environment; run serially.
+// The tests drive the process-global CLANKERD_* environment; run serially.
 static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+struct ThreadWaker(std::thread::Thread);
+
+impl Wake for ThreadWaker {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
 fn block_on<F: std::future::Future>(future: F) -> F::Output {
-    let waker = Waker::noop();
-    let mut cx = Context::from_waker(waker);
-    match std::pin::pin!(future).poll(&mut cx) {
-        Poll::Ready(output) => output,
-        Poll::Pending => panic!("async next() must complete on poll"),
+    let waker = Waker::from(Arc::new(ThreadWaker(std::thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return output;
+        }
+        std::thread::park();
     }
 }
 
@@ -119,7 +131,9 @@ fn engine_open_refresh_events_and_helper_status() {
         .expect("kill");
     let mut saw_exit = false;
     for _ in 0..4 {
-        let event = block_on(events.next()).expect("event");
+        let event = block_on(events.next())
+            .expect("event")
+            .expect("stream not ended");
         if event.machine_name == "ev-stream"
             && matches!(event.action.as_str(), "exited" | "killed" | "dead")
         {
@@ -390,4 +404,128 @@ fn failed_foreground_run_leaves_no_machine() {
         .map(|machine| (machine.name, machine.state.status))
         .collect();
     assert!(left.is_empty(), "machines left behind: {left:?}");
+}
+
+fn exec_args(machine: &str, script: &str) -> MachineExecArgs {
+    MachineExecArgs {
+        machine: machine.to_owned(),
+        cmd: vec!["sh".to_owned(), "-c".to_owned(), script.to_owned()],
+        ..Default::default()
+    }
+}
+
+fn remove(engine: &ClankerdEngine, machines: Vec<String>) {
+    let removed = engine
+        .machine_rm(MachineRmArgs {
+            force: true,
+            machines,
+        })
+        .expect("machine rm");
+    assert!(removed.iter().all(|op| op.success), "{removed:?}");
+}
+
+#[test]
+fn exec_delivers_stderr_before_later_stdout() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    let _scratch = setup();
+    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    engine
+        .machine_run(run_args("o1", &["sleep", "600"]))
+        .expect("detached run");
+
+    let started = Instant::now();
+    let exec = engine
+        .machine_exec(exec_args("o1", "echo err >&2; sleep 3; echo out"))
+        .expect("machine exec");
+    let next = || block_on(exec.next()).expect("exec next");
+    assert_eq!(next(), Some(OutputChunk::Stderr(b"err\n".to_vec())));
+    let first = started.elapsed();
+    assert!(first < Duration::from_secs(1), "stderr took {first:?}");
+    assert_eq!(next(), Some(OutputChunk::Stdout(b"out\n".to_vec())));
+    assert_eq!(next(), Some(OutputChunk::Exit(0)));
+    assert_eq!(next(), None);
+    remove(&engine, vec!["o1".to_owned()]);
+}
+
+#[test]
+fn events_report_a_machine_that_ran_between_two_polls() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    let _scratch = setup();
+    let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
+    let events = engine.events().expect("events stream");
+
+    // More unread events than the stream holds: its poller blocks, so it
+    // does not poll again until they are read.
+    let fillers: Vec<String> = (0..9).map(|index| format!("filler{index}")).collect();
+    for name in &fillers {
+        engine
+            .machine_create(MachineCreateArgs {
+                name: Some(name.clone()),
+                network: Some("none".to_owned()),
+                image: IMAGE.to_owned(),
+                ..Default::default()
+            })
+            .expect("machine create");
+    }
+    std::thread::sleep(Duration::from_millis(500));
+
+    let second = engine_open(BridgeEngineOptions::default()).expect("second engine");
+    second
+        .machine_run(run_args("quick", &["true"]))
+        .expect("detached run");
+    // The fake keeps a machine running after its workload exits, so the
+    // second engine stops it: its whole run is then between the two polls.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let found = second
+            .machine_inspect(MachineInspectArgs {
+                machines: vec!["quick".to_owned()],
+            })
+            .expect("inspect quick");
+        let workload = &found.records[0].workload;
+        if matches!(workload, Some(WorkloadRecord::Exited { .. })) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "quick did not exit: {workload:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let stopped = second
+        .machine_stop(MachineStopArgs {
+            time: Some(10),
+            machines: vec!["quick".to_owned()],
+        })
+        .expect("stop quick");
+    assert!(stopped[0].success, "{stopped:?}");
+
+    let mut seen = Vec::new();
+    while !seen
+        .iter()
+        .any(|event: &EngineEvent| event.machine_name == "quick" && event.action == "exited")
+    {
+        let event = block_on(events.next()).expect("event");
+        seen.push(event.expect("stream not ended"));
+    }
+    let listed: Vec<String> = seen
+        .iter()
+        .map(|e| format!("{} {} {:?}", e.action, e.machine_name, e.exit_code))
+        .collect();
+    println!("events:\n{}", listed.join("\n"));
+    let quick: Vec<_> = listed
+        .iter()
+        .filter(|line| line.contains("quick"))
+        .collect();
+    assert_eq!(
+        quick,
+        [
+            "created quick None",
+            "started quick None",
+            "exited quick Some(0)"
+        ],
+        "all events: {listed:#?}"
+    );
+
+    remove(&second, [fillers, vec!["quick".to_owned()]].concat());
 }

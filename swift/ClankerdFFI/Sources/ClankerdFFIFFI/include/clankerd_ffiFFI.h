@@ -403,6 +403,11 @@ uint64_t uniffi_clankerd_ffi_fn_clone_engineeventsstream(uint64_t handle, RustCa
 void uniffi_clankerd_ffi_fn_free_engineeventsstream(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_ENGINEEVENTSSTREAM_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_ENGINEEVENTSSTREAM_CANCEL
+void uniffi_clankerd_ffi_fn_method_engineeventsstream_cancel(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_ENGINEEVENTSSTREAM_NEXT
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_ENGINEEVENTSSTREAM_NEXT
 uint64_t uniffi_clankerd_ffi_fn_method_engineeventsstream_next(uint64_t ptr
@@ -466,6 +471,11 @@ uint64_t uniffi_clankerd_ffi_fn_clone_machinelogsstream(uint64_t handle, RustCal
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_MACHINELOGSSTREAM
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_FREE_MACHINELOGSSTREAM
 void uniffi_clankerd_ffi_fn_free_machinelogsstream(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINELOGSSTREAM_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINELOGSSTREAM_CANCEL
+void uniffi_clankerd_ffi_fn_method_machinelogsstream_cancel(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINELOGSSTREAM_COLLECT
@@ -947,6 +957,12 @@ uint16_t uniffi_clankerd_ffi_checksum_method_clankerdengine_volume_rm(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_ENGINEEVENTSSTREAM_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_ENGINEEVENTSSTREAM_CANCEL
+uint16_t uniffi_clankerd_ffi_checksum_method_engineeventsstream_cancel(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_ENGINEEVENTSSTREAM_NEXT
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_ENGINEEVENTSSTREAM_NEXT
 uint16_t uniffi_clankerd_ffi_checksum_method_engineeventsstream_next(void
@@ -986,6 +1002,12 @@ uint16_t uniffi_clankerd_ffi_checksum_method_machineexecstream_next(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_STDIN_WRITER
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINEEXECSTREAM_STDIN_WRITER
 uint16_t uniffi_clankerd_ffi_checksum_method_machineexecstream_stdin_writer(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINELOGSSTREAM_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINELOGSSTREAM_CANCEL
+uint16_t uniffi_clankerd_ffi_checksum_method_machinelogsstream_cancel(void
     
 );
 #endif

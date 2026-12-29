@@ -1233,8 +1233,8 @@ public func FfiConverterTypeClankerdEngine_lift(_ handle: UInt64) throws -> Clan
 
 
 /**
- * The engine's events. Polls `refresh()` and the machine list, so
- * changes made by other processes (CLI, MCP) appear within a poll
+ * The engine's events. A thread polls `refresh()` and the machine list,
+ * so changes made by other processes (CLI, MCP) appear within a poll
  * interval; events from this point on only. `Engine::events()` is
  * not used: it only emits changes made through this process's
  * engine, so external changes would be missed without a refresh
@@ -1242,12 +1242,20 @@ public func FfiConverterTypeClankerdEngine_lift(_ handle: UInt64) throws -> Clan
  */
 public protocol EngineEventsStreamProtocol: AnyObject, Sendable {
     
-    func next() async throws  -> EngineEvent
+    /**
+     * Ends the stream and stops its poll thread.
+     */
+    func cancel() 
+    
+    /**
+     * The next event, or `None` after `cancel()`.
+     */
+    func next() async throws  -> EngineEvent?
     
 }
 /**
- * The engine's events. Polls `refresh()` and the machine list, so
- * changes made by other processes (CLI, MCP) appear within a poll
+ * The engine's events. A thread polls `refresh()` and the machine list,
+ * so changes made by other processes (CLI, MCP) appear within a poll
  * interval; events from this point on only. `Engine::events()` is
  * not used: it only emits changes made through this process's
  * engine, so external changes would be missed without a refresh
@@ -1306,7 +1314,21 @@ open class EngineEventsStream: EngineEventsStreamProtocol, @unchecked Sendable {
     
 
     
-open func next()async throws  -> EngineEvent  {
+    /**
+     * Ends the stream and stops its poll thread.
+     */
+open func cancel()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_engineeventsstream_cancel(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The next event, or `None` after `cancel()`.
+     */
+open func next()async throws  -> EngineEvent?  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
@@ -1317,7 +1339,7 @@ open func next()async throws  -> EngineEvent  {
             pollFunc: ffi_clankerd_ffi_rust_future_poll_rust_buffer,
             completeFunc: ffi_clankerd_ffi_rust_future_complete_rust_buffer,
             freeFunc: ffi_clankerd_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterTypeEngineEvent_lift,
+            liftFunc: FfiConverterOptionTypeEngineEvent.lift,
             errorHandler: FfiConverterTypeClankerdError_lift
         )
 }
@@ -1513,7 +1535,7 @@ public func FfiConverterTypeExecStdinWriter_lift(_ handle: UInt64) throws -> Exe
 public protocol MachineExecStreamProtocol: AnyObject, Sendable {
     
     /**
-     * Stops the guest process now, as dropping the stream does.
+     * Ends the stream and kills the guest process, as dropping it does.
      */
     func cancel() 
     
@@ -1583,7 +1605,7 @@ open class MachineExecStream: MachineExecStreamProtocol, @unchecked Sendable {
 
     
     /**
-     * Stops the guest process now, as dropping the stream does.
+     * Ends the stream and kills the guest process, as dropping it does.
      */
 open func cancel()  {try! rustCall() {
         uniffiCallStatus in
@@ -1685,6 +1707,11 @@ public func FfiConverterTypeMachineExecStream_lift(_ handle: UInt64) throws -> M
  */
 public protocol MachineLogsStreamProtocol: AnyObject, Sendable {
     
+    /**
+     * Ends the stream and frees the loaded output.
+     */
+    func cancel() 
+    
     func collect() throws  -> CollectedOutput
     
     func next() async throws  -> Data?
@@ -1748,6 +1775,17 @@ open class MachineLogsStream: MachineLogsStreamProtocol, @unchecked Sendable {
 
     
 
+    
+    /**
+     * Ends the stream and frees the loaded output.
+     */
+open func cancel()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_machinelogsstream_cancel(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
     
 open func collect()throws  -> CollectedOutput  {
     return try  FfiConverterTypeCollectedOutput_lift(try rustCallWithError(FfiConverterTypeClankerdError_lift) {
@@ -1827,12 +1865,13 @@ public func FfiConverterTypeMachineLogsStream_lift(_ handle: UInt64) throws -> M
 /**
  * Stream returned by a foreground `machine run`. Like `machine exec`,
  * plus the machine is stopped and removed when the run exits (or the
- * stream is dropped first), as the CLI does.
+ * stream is cancelled or dropped first), as the CLI does.
  */
 public protocol MachineRunStreamProtocol: AnyObject, Sendable {
     
     /**
-     * Stops and removes the machine now, as dropping the stream does.
+     * Ends the stream, then stops and removes the machine, as dropping
+     * it does.
      */
     func cancel() 
     
@@ -1846,7 +1885,7 @@ public protocol MachineRunStreamProtocol: AnyObject, Sendable {
 /**
  * Stream returned by a foreground `machine run`. Like `machine exec`,
  * plus the machine is stopped and removed when the run exits (or the
- * stream is dropped first), as the CLI does.
+ * stream is cancelled or dropped first), as the CLI does.
  */
 open class MachineRunStream: MachineRunStreamProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -1902,7 +1941,8 @@ open class MachineRunStream: MachineRunStreamProtocol, @unchecked Sendable {
 
     
     /**
-     * Stops and removes the machine now, as dropping the stream does.
+     * Ends the stream, then stops and removes the machine, as dropping
+     * it does.
      */
 open func cancel()  {try! rustCall() {
         uniffiCallStatus in
@@ -4525,6 +4565,30 @@ fileprivate struct FfiConverterOptionTypeExecStdinWriter: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeEngineEvent: FfiConverterRustBuffer {
+    typealias SwiftType = EngineEvent?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeEngineEvent.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeEngineEvent.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeNetworkMode: FfiConverterRustBuffer {
     typealias SwiftType = NetworkMode?
 
@@ -4976,7 +5040,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_clankerd_ffi_checksum_method_clankerdengine_volume_rm() != 27219) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_clankerd_ffi_checksum_method_engineeventsstream_next() != 16858) {
+    if (uniffi_clankerd_ffi_checksum_method_engineeventsstream_cancel() != 3051) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_engineeventsstream_next() != 40031) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_method_execstdinwriter_close() != 46886) {
@@ -4985,7 +5052,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_clankerd_ffi_checksum_method_execstdinwriter_write() != 41858) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_clankerd_ffi_checksum_method_machineexecstream_cancel() != 29020) {
+    if (uniffi_clankerd_ffi_checksum_method_machineexecstream_cancel() != 62057) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_method_machineexecstream_collect() != 746) {
@@ -4997,13 +5064,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_clankerd_ffi_checksum_method_machineexecstream_stdin_writer() != 4320) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_clankerd_ffi_checksum_method_machinelogsstream_cancel() != 16936) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_clankerd_ffi_checksum_method_machinelogsstream_collect() != 33257) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_method_machinelogsstream_next() != 63125) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_clankerd_ffi_checksum_method_machinerunstream_cancel() != 33795) {
+    if (uniffi_clankerd_ffi_checksum_method_machinerunstream_cancel() != 8882) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_method_machinerunstream_collect() != 43149) {

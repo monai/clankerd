@@ -3,7 +3,7 @@ import Foundation
 
 // bridge-smoke: exercises the typed bridge the way the tickets ask.
 // No subcommand: the original resource counts (tickets 13/14).
-// Subcommands: events, exec, exec-stdin, exec-cancel, logs, refresh,
+// Subcommands: events, events-cancel, exec, exec-stdin, exec-cancel, logs, refresh,
 // helper-status, open.
 
 func fail(_ error: Error) -> Never {
@@ -76,6 +76,21 @@ do {
             }
             FileHandle.standardOutput.write(Data(line.utf8))
         }
+
+    case "events-cancel":
+        let engine = try engineOpen(options: defaultOptions())
+        let events = try engine.events()
+        let task = Task {
+            do {
+                for try await event in events.stream() {
+                    print("\(event.action) \(event.machineName)")
+                }
+            } catch { fail(error) }
+        }
+        try await Task.sleep(for: .seconds(1))
+        task.cancel()
+        _ = await task.value
+        print("cancelled")
 
     case "exec", "exec-cancel":
         guard args.count >= 3 else { fail(ClankerdError.InvalidParameter(message: "usage: bridge-smoke exec <machine> <cmd...>")) }

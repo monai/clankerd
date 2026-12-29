@@ -599,12 +599,14 @@ use clankerd_commands::{
     Command, EngineOptions, MachineCommand, create, execute, finish_foreground, parse_command,
 };
 use libclankerd::{Engine, ErrorKind, ExecConfig, INHERIT_WORKING_DIR, MachineStatus};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
+use std::future::{Future, poll_fn};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError};
+use std::sync::{Arc, Mutex, Once};
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 uniffi::setup_scaffolding!();
@@ -718,9 +720,8 @@ fn diagnostic_to_error(diagnostic: Diagnostic) -> ClankerdError {
     }
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
+fn unix_ms(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
 }
@@ -775,70 +776,163 @@ impl ExecStdinWriter {
     }
 }
 
-/// Pumps an `ExecStreams` into one channel, alternating stdout and
-/// stderr so neither starves, then reports the exit status. The stdin
-/// writer is taken out first so the caller can feed it independently.
-fn spawn_pump(
-    mut streams: libclankerd::ExecStreams,
-) -> (Receiver<Pumped>, Option<Arc<ExecStdinWriter>>) {
-    let stdin = streams
-        .stdin
-        .take()
-        .map(|stdin| Arc::new(ExecStdinWriter {
-            stdin: Mutex::new(Some(stdin)),
-        }));
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut stdout_done = false;
-        let mut stderr_done = false;
-        while !stdout_done || !stderr_done {
-            if !stdout_done {
-                match read_chunk(&mut streams.stdout) {
-                    Some(chunk) => {
-                        if tx.send(Pumped::Stdout(chunk)).is_err() {
-                            return;
-                        }
-                    }
-                    None => stdout_done = true,
-                }
-            }
-            if !stderr_done {
-                match read_chunk(&mut streams.stderr) {
-                    Some(chunk) => {
-                        if tx.send(Pumped::Stderr(chunk)).is_err() {
-                            return;
-                        }
-                    }
-                    None => stderr_done = true,
-                }
-            }
-        }
-        match streams.wait() {
-            Ok(status) => {
-                let _ = tx.send(Pumped::Exit(status.exit_code));
-            }
-            Err(error) => {
-                let _ = tx.send(Pumped::Error(error.to_string()));
-            }
-        }
-    });
-    (rx, stdin)
-}
+/// Items a stream's producer thread may run ahead of `next()`.
+const STREAM_CAPACITY: usize = 8;
 
-fn drain_collect(rx: Receiver<Pumped>) -> Result<CollectedOutput, ClankerdError> {
-    let mut out = CollectedOutput::default();
-    while let Ok(pumped) = rx.recv() {
-        match pumped {
-            Pumped::Stdout(bytes) => out.stdout.extend(bytes),
-            Pumped::Stderr(bytes) => out.stderr.extend(bytes),
-            Pumped::Exit(code) => {
-                out.exit_code = Some(code);
-                return Ok(out);
-            }
-            Pumped::Error(message) => return Err(ClankerdError::System { message }),
+/// The tasks waiting in `next()`.
+#[derive(Default)]
+struct Wakers(Mutex<Vec<Waker>>);
+
+impl Wakers {
+    fn register(&self, waker: &Waker) {
+        self.0.lock().unwrap().push(waker.clone());
+    }
+
+    fn wake(&self) {
+        for waker in std::mem::take(&mut *self.0.lock().unwrap()) {
+            waker.wake();
         }
     }
-    Ok(out)
+}
+
+/// The writing end of a stream's channel.
+struct Producer<T> {
+    tx: Option<SyncSender<T>>,
+    wakers: Arc<Wakers>,
+}
+
+impl<T> Producer<T> {
+    /// Blocks while the channel is full; `false` once the stream is gone.
+    fn send(&self, item: T) -> bool {
+        let sent = self.tx.as_ref().is_some_and(|tx| tx.send(item).is_ok());
+        self.wakers.wake();
+        sent
+    }
+}
+
+impl<T> Clone for Producer<T> {
+    fn clone(&self) -> Self {
+        Self {
+            tx: self.tx.clone(),
+            wakers: self.wakers.clone(),
+        }
+    }
+}
+
+impl<T> Drop for Producer<T> {
+    fn drop(&mut self) {
+        // Disconnect before waking, so `next()` sees the end.
+        self.tx = None;
+        self.wakers.wake();
+    }
+}
+
+/// The reading end of a stream's channel. `cancel()` drops the receiver,
+/// which releases a blocked producer and ends a pending `next()`.
+struct Consumer<T> {
+    rx: Mutex<Option<Receiver<T>>>,
+    wakers: Arc<Wakers>,
+}
+
+impl<T> Consumer<T> {
+    fn poll(&self, context: &mut Context<'_>) -> Poll<Option<T>> {
+        // Register first: a send after `try_recv` then still wakes us.
+        self.wakers.register(context.waker());
+        match self.rx.lock().unwrap().as_ref().map(Receiver::try_recv) {
+            Some(Ok(item)) => Poll::Ready(Some(item)),
+            Some(Err(TryRecvError::Empty)) => Poll::Pending,
+            Some(Err(TryRecvError::Disconnected)) | None => Poll::Ready(None),
+        }
+    }
+
+    async fn next(&self) -> Option<T> {
+        poll_fn(|context| self.poll(context)).await
+    }
+
+    fn cancel(&self) {
+        let receiver = self.rx.lock().unwrap().take();
+        drop(receiver);
+        self.wakers.wake();
+    }
+}
+
+fn stream_channel<T>() -> (Producer<T>, Consumer<T>) {
+    let (tx, rx) = mpsc::sync_channel(STREAM_CAPACITY);
+    let wakers = Arc::new(Wakers::default());
+    (
+        Producer {
+            tx: Some(tx),
+            wakers: wakers.clone(),
+        },
+        Consumer {
+            rx: Mutex::new(Some(rx)),
+            wakers,
+        },
+    )
+}
+
+struct ThreadWaker(std::thread::Thread);
+
+impl Wake for ThreadWaker {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Drives a `next()` to completion for the blocking `collect()`.
+fn block_on<F: Future>(future: F) -> F::Output {
+    let waker = Waker::from(Arc::new(ThreadWaker(std::thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        std::thread::park();
+    }
+}
+
+fn forward(
+    reader: &mut libclankerd::ExecOutput,
+    producer: &Producer<Pumped>,
+    item: fn(Vec<u8>) -> Pumped,
+) {
+    while let Some(chunk) = read_chunk(reader) {
+        if !producer.send(item(chunk)) {
+            return;
+        }
+    }
+}
+
+/// Reads stdout and stderr each on its own thread into one channel, then
+/// calls `on_exit` and reports the exit status. The stdin writer is taken
+/// out first so the caller can feed it independently.
+fn spawn_pump(
+    mut streams: libclankerd::ExecStreams,
+    on_exit: impl FnOnce() + Send + 'static,
+) -> (Consumer<Pumped>, Option<Arc<ExecStdinWriter>>) {
+    let stdin = streams.stdin.take().map(|stdin| {
+        Arc::new(ExecStdinWriter {
+            stdin: Mutex::new(Some(stdin)),
+        })
+    });
+    let (producer, consumer) = stream_channel();
+    std::thread::spawn(move || {
+        let mut stderr = std::mem::replace(&mut streams.stderr, libclankerd::ExecOutput::empty());
+        let stderr_producer = producer.clone();
+        let stderr_reader = std::thread::spawn(move || {
+            forward(&mut stderr, &stderr_producer, Pumped::Stderr);
+        });
+        forward(&mut streams.stdout, &producer, Pumped::Stdout);
+        stderr_reader.join().expect("stderr reader");
+        let status = streams.wait();
+        on_exit();
+        producer.send(match status {
+            Ok(status) => Pumped::Exit(status.exit_code),
+            Err(error) => Pumped::Error(error.to_string()),
+        });
+    });
+    (consumer, stdin)
 }
 
 fn close_stdin(writer: &Option<Arc<ExecStdinWriter>>) {
@@ -910,66 +1004,69 @@ impl MachineLogsStream {
         *pos = end;
         Ok(Some(chunk))
     }
+
+    /// Ends the stream and frees the loaded output.
+    pub fn cancel(&self) {
+        *self.state.lock().unwrap() = LogsState::Loaded {
+            data: Vec::new(),
+            pos: 0,
+        };
+    }
 }
 
 /// Shared pump state for `machine exec` and foreground `machine run`:
 /// both pump `ExecStreams` through the same channel and differ only in
-/// what exit / drop do to the guest process / machine.
+/// what exit, cancel and drop do to the guest process / machine.
 struct PumpedStream {
-    rx: Mutex<Option<Receiver<Pumped>>>,
+    consumer: Consumer<Pumped>,
     stdin_writer: Option<Arc<ExecStdinWriter>>,
-    finished: AtomicBool,
+    collected: AtomicBool,
 }
 
 impl PumpedStream {
-    fn new(streams: libclankerd::ExecStreams) -> Self {
-        let (rx, stdin_writer) = spawn_pump(streams);
+    fn new(streams: libclankerd::ExecStreams, on_exit: impl FnOnce() + Send + 'static) -> Self {
+        let (consumer, stdin_writer) = spawn_pump(streams, on_exit);
         Self {
-            rx: Mutex::new(Some(rx)),
+            consumer,
             stdin_writer,
-            finished: AtomicBool::new(false),
+            collected: AtomicBool::new(false),
         }
     }
 
     fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
-        let rx = self
-            .rx
-            .lock()
-            .unwrap()
-            .take()
-            .ok_or_else(|| ClankerdError::InvalidParameter {
+        if self.collected.swap(true, Ordering::Relaxed) {
+            return Err(ClankerdError::InvalidParameter {
                 message: "stream already collected".to_owned(),
-            })?;
+            });
+        }
         close_stdin(&self.stdin_writer);
-        let out = drain_collect(rx)?;
-        self.finished.store(true, Ordering::Relaxed);
+        let mut out = CollectedOutput::default();
+        while let Some(pumped) = block_on(self.consumer.next()) {
+            match pumped {
+                Pumped::Stdout(bytes) => out.stdout.extend(bytes),
+                Pumped::Stderr(bytes) => out.stderr.extend(bytes),
+                Pumped::Exit(code) => {
+                    out.exit_code = Some(code);
+                    break;
+                }
+                Pumped::Error(message) => return Err(ClankerdError::System { message }),
+            }
+        }
         Ok(out)
     }
 
-    fn next_pumped(&self) -> Result<Option<Pumped>, ClankerdError> {
-        let mut rx = self.rx.lock().unwrap();
-        let Some(rx) = rx.as_mut() else {
-            return Ok(None);
-        };
-        match rx.recv() {
-            Ok(pumped) => Ok(Some(pumped)),
-            Err(_) => {
-                self.finished.store(true, Ordering::Relaxed);
-                Ok(None)
-            }
+    async fn next(&self) -> Result<Option<OutputChunk>, ClankerdError> {
+        match self.consumer.next().await {
+            None => Ok(None),
+            Some(Pumped::Stdout(bytes)) => Ok(Some(OutputChunk::Stdout(bytes))),
+            Some(Pumped::Stderr(bytes)) => Ok(Some(OutputChunk::Stderr(bytes))),
+            Some(Pumped::Exit(code)) => Ok(Some(OutputChunk::Exit(code))),
+            Some(Pumped::Error(message)) => Err(ClankerdError::System { message }),
         }
     }
 
     fn stdin_writer(&self) -> Option<Arc<ExecStdinWriter>> {
         self.stdin_writer.clone()
-    }
-
-    fn is_finished(&self) -> bool {
-        self.finished.load(Ordering::Relaxed)
-    }
-
-    fn mark_finished(&self) {
-        self.finished.store(true, Ordering::Relaxed);
     }
 }
 
@@ -979,14 +1076,18 @@ impl PumpedStream {
 #[derive(uniffi::Object)]
 pub struct MachineExecStream {
     pumped: PumpedStream,
-    exec: Option<libclankerd::Exec>,
+    exec: libclankerd::Exec,
+    finished: Arc<AtomicBool>,
 }
 
 impl MachineExecStream {
     fn new(streams: libclankerd::ExecStreams, exec: libclankerd::Exec) -> Self {
+        let finished = Arc::new(AtomicBool::new(false));
+        let exited = finished.clone();
         Self {
-            pumped: PumpedStream::new(streams),
-            exec: Some(exec),
+            pumped: PumpedStream::new(streams, move || exited.store(true, Ordering::Relaxed)),
+            exec,
+            finished,
         }
     }
 }
@@ -998,101 +1099,100 @@ impl MachineExecStream {
     }
 
     pub async fn next(&self) -> Result<Option<OutputChunk>, ClankerdError> {
-        match self.pumped.next_pumped()? {
-            None => Ok(None),
-            Some(Pumped::Stdout(bytes)) => Ok(Some(OutputChunk::Stdout(bytes))),
-            Some(Pumped::Stderr(bytes)) => Ok(Some(OutputChunk::Stderr(bytes))),
-            Some(Pumped::Exit(code)) => {
-                self.pumped.mark_finished();
-                Ok(Some(OutputChunk::Exit(code)))
-            }
-            Some(Pumped::Error(message)) => Err(ClankerdError::System { message }),
-        }
+        self.pumped.next().await
     }
 
     pub fn stdin_writer(&self) -> Option<Arc<ExecStdinWriter>> {
         self.pumped.stdin_writer()
     }
 
-    /// Stops the guest process now, as dropping the stream does.
+    /// Ends the stream and kills the guest process, as dropping it does.
     pub fn cancel(&self) {
-        if let Some(exec) = &self.exec {
-            let _ = exec.kill(libc::SIGKILL);
-        }
+        self.pumped.consumer.cancel();
+        let _ = self.exec.kill(libc::SIGKILL);
+        close_stdin(&self.pumped.stdin_writer);
     }
 }
 
 impl Drop for MachineExecStream {
     fn drop(&mut self) {
-        if !self.pumped.is_finished()
-            && let Some(exec) = &self.exec
-        {
-            let _ = exec.kill(libc::SIGKILL);
+        if !self.finished.load(Ordering::Relaxed) {
+            let _ = self.exec.kill(libc::SIGKILL);
         }
+    }
+}
+
+/// Stops and removes a foreground run's machine, once.
+struct RunCleanup {
+    machine: libclankerd::MachineHandle,
+    once: Once,
+}
+
+impl RunCleanup {
+    /// A failure is reported on stderr, as the CLI does.
+    fn run(&self) {
+        self.once.call_once(|| {
+            if let Err(error) = finish_foreground(&self.machine) {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "Error: {}: cleanup: {error}",
+                    self.machine.id()
+                );
+            }
+        });
     }
 }
 
 /// Stream returned by a foreground `machine run`. Like `machine exec`,
 /// plus the machine is stopped and removed when the run exits (or the
-/// stream is dropped first), as the CLI does.
+/// stream is cancelled or dropped first), as the CLI does.
 #[derive(uniffi::Object)]
 pub struct MachineRunStream {
-    machine: libclankerd::MachineHandle,
     pumped: PumpedStream,
+    cleanup: Arc<RunCleanup>,
 }
 
 impl MachineRunStream {
     fn new(machine: libclankerd::MachineHandle, streams: libclankerd::ExecStreams) -> Self {
-        Self {
+        let cleanup = Arc::new(RunCleanup {
             machine,
-            pumped: PumpedStream::new(streams),
+            once: Once::new(),
+        });
+        let on_exit = cleanup.clone();
+        Self {
+            pumped: PumpedStream::new(streams, move || on_exit.run()),
+            cleanup,
         }
-    }
-
-    fn finish_run(&self) -> Result<(), ClankerdError> {
-        self.pumped.mark_finished();
-        finish_foreground(&self.machine).map_err(ClankerdError::from)
     }
 }
 
 #[uniffi::export]
 impl MachineRunStream {
     pub fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
-        let out = self.pumped.collect()?;
-        self.finish_run()?;
-        Ok(out)
+        self.pumped.collect()
     }
 
     pub async fn next(&self) -> Result<Option<OutputChunk>, ClankerdError> {
-        match self.pumped.next_pumped()? {
-            None => Ok(None),
-            Some(Pumped::Stdout(bytes)) => Ok(Some(OutputChunk::Stdout(bytes))),
-            Some(Pumped::Stderr(bytes)) => Ok(Some(OutputChunk::Stderr(bytes))),
-            Some(Pumped::Exit(code)) => {
-                self.finish_run()?;
-                Ok(Some(OutputChunk::Exit(code)))
-            }
-            Some(Pumped::Error(message)) => Err(ClankerdError::System { message }),
-        }
+        self.pumped.next().await
     }
 
     pub fn stdin_writer(&self) -> Option<Arc<ExecStdinWriter>> {
         self.pumped.stdin_writer()
     }
 
-    /// Stops and removes the machine now, as dropping the stream does.
+    /// Ends the stream, then stops and removes the machine, as dropping
+    /// it does.
     pub fn cancel(&self) {
-        if !self.pumped.is_finished() {
-            let _ = finish_foreground(&self.machine);
-        }
+        self.pumped.consumer.cancel();
+        self.cleanup.run();
+        close_stdin(&self.pumped.stdin_writer);
     }
 }
 
 impl Drop for MachineRunStream {
     fn drop(&mut self) {
-        if !self.pumped.is_finished() {
-            let _ = finish_foreground(&self.machine);
-        }
+        self.pumped.consumer.cancel();
+        self.cleanup.run();
     }
 }
 
@@ -1165,15 +1265,16 @@ impl ClankerdEngine {
             .engine
             .list(true)
             .map_err(ClankerdError::from)?
-            .into_iter()
-            .map(|summary| (summary.id.clone(), snapshot_of(&summary)))
+            .iter()
+            .map(|summary| (summary.id.clone(), snapshot_of(summary)))
             .collect();
+        let (producer, consumer) = stream_channel();
+        let (stop, stopped) = mpsc::sync_channel(0);
+        let engine = self.engine.clone();
+        std::thread::spawn(move || poll_events(engine, snapshot, producer, stopped));
         Ok(Arc::new(EngineEventsStream {
-            engine: self.engine.clone(),
-            state: Mutex::new(EventsState {
-                snapshot,
-                pending: VecDeque::new(),
-            }),
+            consumer,
+            stop: Mutex::new(Some(stop)),
         }))
     }
 }
@@ -1190,143 +1291,121 @@ pub struct EngineEvent {
 
 struct MachineSnapshot {
     name: String,
-    status: MachineStatus,
-    exit_code: Option<i32>,
-}
-
-struct EventsState {
-    snapshot: HashMap<String, MachineSnapshot>,
-    pending: VecDeque<EngineEvent>,
-}
-
-/// The engine's events. Polls `refresh()` and the machine list, so
-/// changes made by other processes (CLI, MCP) appear within a poll
-/// interval; events from this point on only. `Engine::events()` is
-/// not used: it only emits changes made through this process's
-/// engine, so external changes would be missed without a refresh
-/// and list diff.
-#[derive(uniffi::Object)]
-pub struct EngineEventsStream {
-    engine: Engine,
-    state: Mutex<EventsState>,
+    started_at: Option<SystemTime>,
+    finished_at: Option<SystemTime>,
 }
 
 fn snapshot_of(summary: &libclankerd::MachineSummary) -> MachineSnapshot {
     MachineSnapshot {
         name: summary.name.clone(),
-        status: summary.state.status,
-        exit_code: matches!(
-            summary.state.status,
-            MachineStatus::Exited | MachineStatus::Dead
-        )
-        .then_some(summary.state.exit_code),
+        started_at: summary.state.started_at,
+        finished_at: summary.state.finished_at,
     }
 }
 
-fn event_for(
+fn event(
     id: &str,
     name: &str,
     action: &str,
     exit_code: Option<i32>,
+    time: SystemTime,
 ) -> EngineEvent {
     EngineEvent {
         action: action.to_owned(),
         machine_id: id.to_owned(),
         machine_name: name.to_owned(),
         exit_code,
-        time_ms: now_ms(),
+        time_ms: unix_ms(time),
     }
 }
 
-fn exit_action(exit_code: Option<i32>) -> &'static str {
-    if exit_code == Some(137) {
-        "killed"
-    } else {
-        "exited"
+/// The changes since `snapshot`, oldest first, from what the store holds
+/// now: a machine's latest start and exit, not the ones before them.
+fn changes(
+    engine: &Engine,
+    snapshot: &mut HashMap<String, MachineSnapshot>,
+) -> Result<Vec<EngineEvent>, ClankerdError> {
+    engine.refresh().map_err(ClankerdError::from)?;
+    let listed = engine.list(true).map_err(ClankerdError::from)?;
+    let mut events = Vec::new();
+    let mut current = HashMap::new();
+    for summary in &listed {
+        let (id, name) = (&summary.id, &summary.name);
+        let previous = snapshot.remove(id);
+        if previous.is_none() {
+            events.push(event(id, name, "created", None, summary.created));
+        }
+        if let Some(time) = summary.state.started_at
+            && previous.as_ref().and_then(|p| p.started_at) != Some(time)
+        {
+            events.push(event(id, name, "started", None, time));
+        }
+        if let Some(time) = summary.state.finished_at
+            && summary.state.status != MachineStatus::Running
+            && previous.as_ref().and_then(|p| p.finished_at) != Some(time)
+        {
+            let code = Some(summary.state.exit_code);
+            events.push(event(id, name, "exited", code, time));
+        }
+        current.insert(id.clone(), snapshot_of(summary));
     }
+    // What is left in the old snapshot is gone from the store.
+    for (id, previous) in snapshot.drain() {
+        let now = SystemTime::now();
+        events.push(event(&id, &previous.name, "removed", None, now));
+    }
+    events.sort_by_key(|event| event.time_ms);
+    *snapshot = current;
+    Ok(events)
+}
+
+/// Polls until the stream is cancelled or dropped.
+fn poll_events(
+    engine: Engine,
+    mut snapshot: HashMap<String, MachineSnapshot>,
+    producer: Producer<Result<EngineEvent, ClankerdError>>,
+    stopped: Receiver<()>,
+) {
+    loop {
+        let items = match changes(&engine, &mut snapshot) {
+            Ok(events) => events.into_iter().map(Ok).collect(),
+            Err(error) => vec![Err(error)],
+        };
+        for item in items {
+            if !producer.send(item) {
+                return;
+            }
+        }
+        if stopped.recv_timeout(Duration::from_millis(100)) == Err(RecvTimeoutError::Disconnected) {
+            return;
+        }
+    }
+}
+
+/// The engine's events. A thread polls `refresh()` and the machine list,
+/// so changes made by other processes (CLI, MCP) appear within a poll
+/// interval; events from this point on only. `Engine::events()` is
+/// not used: it only emits changes made through this process's
+/// engine, so external changes would be missed without a refresh
+/// and list diff.
+#[derive(uniffi::Object)]
+pub struct EngineEventsStream {
+    consumer: Consumer<Result<EngineEvent, ClankerdError>>,
+    /// Dropping it stops the poll thread.
+    stop: Mutex<Option<SyncSender<()>>>,
 }
 
 #[uniffi::export]
 impl EngineEventsStream {
-    pub async fn next(&self) -> Result<EngineEvent, ClankerdError> {
-        loop {
-            if let Some(event) = self.state.lock().unwrap().pending.pop_front() {
-                return Ok(event);
-            }
-            self.engine.refresh().map_err(ClankerdError::from)?;
-            let listed = self.engine.list(true).map_err(ClankerdError::from)?;
-            {
-                let mut state = self.state.lock().unwrap();
-                for summary in &listed {
-                    let current = snapshot_of(summary);
-                    match state.snapshot.get(&summary.id) {
-                        None => {
-                            let action = match current.status {
-                                MachineStatus::Running => Some("started"),
-                                MachineStatus::Created => Some("created"),
-                                MachineStatus::Exited | MachineStatus::Dead => {
-                                    Some(exit_action(current.exit_code))
-                                }
-                            };
-                            if let Some(action) = action {
-                                state.pending.push_back(event_for(
-                                    &summary.id,
-                                    &summary.name,
-                                    action,
-                                    current.exit_code,
-                                ));
-                            }
-                        }
-                        Some(previous)
-                            if previous.status != current.status
-                                && current.status == MachineStatus::Running =>
-                        {
-                            state.pending.push_back(event_for(
-                                &summary.id,
-                                &summary.name,
-                                "started",
-                                None,
-                            ));
-                        }
-                        Some(previous)
-                            if previous.status == MachineStatus::Running
-                                && current.status != MachineStatus::Running =>
-                        {
-                            state.pending.push_back(event_for(
-                                &summary.id,
-                                &summary.name,
-                                exit_action(current.exit_code),
-                                current.exit_code,
-                            ));
-                        }
-                        _ => {}
-                    }
-                    state.snapshot.insert(summary.id.clone(), current);
-                }
-                let mut gone: Vec<String> = state
-                    .snapshot
-                    .keys()
-                    .filter(|id| !listed.iter().any(|summary| &summary.id == *id))
-                    .cloned()
-                    .collect();
-                gone.sort();
-                for id in gone {
-                    if let Some(previous) = state.snapshot.remove(&id) {
-                        state.pending.push_back(EngineEvent {
-                            action: "removed".to_owned(),
-                            machine_id: id,
-                            machine_name: previous.name,
-                            exit_code: None,
-                            time_ms: now_ms(),
-                        });
-                    }
-                }
-            }
-            if let Some(event) = self.state.lock().unwrap().pending.pop_front() {
-                return Ok(event);
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
+    /// The next event, or `None` after `cancel()`.
+    pub async fn next(&self) -> Result<Option<EngineEvent>, ClankerdError> {
+        self.consumer.next().await.transpose()
+    }
+
+    /// Ends the stream and stops its poll thread.
+    pub fn cancel(&self) {
+        self.consumer.cancel();
+        self.stop.lock().unwrap().take();
     }
 }
 
