@@ -3,6 +3,7 @@
 use super::common;
 
 use std::io::{Read, Write};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -24,10 +25,25 @@ fn tty(script: &str) -> ExecConfig {
 }
 
 /// A running machine whose main process just sleeps, ready for exec.
-fn running(engine: &Engine, name: &str) -> MachineHandle {
-    let m = create(engine, name, "sleep 600");
-    m.start().unwrap();
-    m
+struct Running {
+    machine: MachineHandle,
+    engine: Engine,
+    env: Env,
+}
+
+fn running() -> Arc<Running> {
+    static SHARED: Mutex<Weak<Running>> = Mutex::new(Weak::new());
+    crate::shared(&SHARED, || {
+        let env = Env::new();
+        let engine = env.engine();
+        let machine = create(&engine, "exec", "sleep 600");
+        machine.start().unwrap();
+        Running {
+            machine,
+            engine,
+            env,
+        }
+    })
 }
 
 fn read_all(r: &mut impl Read) -> Vec<u8> {
@@ -65,10 +81,9 @@ fn started(m: &MachineHandle, config: ExecConfig) -> (Exec, ExecStreams) {
 
 #[test]
 fn output_is_fully_drained_before_the_status() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e3");
-    let (_exec, mut streams) = started(&m, cfg("head -c 3000000 /dev/zero; echo e >&2; exit 3"));
+    let shared = running();
+    let m = &shared.machine;
+    let (_exec, mut streams) = started(m, cfg("head -c 3000000 /dev/zero; echo e >&2; exit 3"));
     let status = streams.wait().unwrap();
     assert_eq!(status.exit_code, 3);
     assert_eq!(read_all(&mut streams.stdout).len(), 3_000_000);
@@ -77,12 +92,11 @@ fn output_is_fully_drained_before_the_status() {
 
 #[test]
 fn kill_delivers_signals_and_reports_signal_deaths() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e4");
+    let shared = running();
+    let m = &shared.machine;
 
     let (exec, mut streams) = started(
-        &m,
+        m,
         cfg("trap 'echo got-int; exit 5' INT; echo ready; while :; do sleep 0.05; done"),
     );
     read_until(&mut streams.stdout, "ready");
@@ -90,7 +104,7 @@ fn kill_delivers_signals_and_reports_signal_deaths() {
     assert_eq!(streams.wait().unwrap().exit_code, 5);
     assert_eq!(read_all(&mut streams.stdout), b"\ngot-int\n");
 
-    let (exec, mut streams) = started(&m, cfg("exec sleep 600"));
+    let (exec, mut streams) = started(m, cfg("exec sleep 600"));
     wait_running(&exec);
     exec.kill(libc::SIGTERM).unwrap();
     let status = streams.wait().unwrap();
@@ -106,10 +120,9 @@ fn kill_delivers_signals_and_reports_signal_deaths() {
 
 #[test]
 fn tty_stdin_eof_ends_cat() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e7");
-    let (_exec, mut streams) = started(&m, tty("cat"));
+    let shared = running();
+    let m = &shared.machine;
+    let (_exec, mut streams) = started(m, tty("cat"));
     let mut stdin = streams.stdin.take().unwrap();
     stdin.write_all(b"ping\n").unwrap();
     assert!(read_until(&mut streams.stdout, "ping").contains("ping"));
@@ -119,10 +132,9 @@ fn tty_stdin_eof_ends_cat() {
 
 #[test]
 fn four_sessions_run_concurrently_and_independently() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e9");
-    let gate = env.root().join("gate");
+    let shared = running();
+    let m = &shared.machine;
+    let gate = shared.env.root().join("gate");
     let handles: Vec<_> = (0..4)
         .map(|i| {
             let m = m.clone();
@@ -160,15 +172,14 @@ fn four_sessions_run_concurrently_and_independently() {
 
 #[test]
 fn user_resolution_runs_as_the_requested_user() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e10");
+    let shared = running();
+    let m = &shared.machine;
     let uid = unsafe { libc::getuid() };
     let config = ExecConfig {
         user: uid.to_string(),
         ..cfg("id -u")
     };
-    let (_exec, mut streams) = started(&m, config);
+    let (_exec, mut streams) = started(m, config);
     assert_eq!(streams.wait().unwrap().exit_code, 0);
     assert_eq!(read_all(&mut streams.stdout), format!("{uid}\n").as_bytes());
 
@@ -176,7 +187,7 @@ fn user_resolution_runs_as_the_requested_user() {
         user: "no-such-user-here".into(),
         ..cfg("id -u")
     };
-    let (_exec, mut streams) = started(&m, config);
+    let (_exec, mut streams) = started(m, config);
     assert_eq!(streams.wait().unwrap().exit_code, 126);
     let err = String::from_utf8(read_all(&mut streams.stderr)).unwrap();
     assert!(err.contains("no-such-user-here"), "{err}");
@@ -184,15 +195,14 @@ fn user_resolution_runs_as_the_requested_user() {
 
 #[test]
 fn env_and_working_dir_apply_and_missing_binary_is_127() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e11");
+    let shared = running();
+    let m = &shared.machine;
     let config = ExecConfig {
         env: vec!["GREETING=hi".into()],
         working_dir: "/tmp".into(),
         ..cfg("echo $GREETING; pwd")
     };
-    let (_exec, mut streams) = started(&m, config);
+    let (_exec, mut streams) = started(m, config);
     streams.wait().unwrap();
     assert_eq!(read_all(&mut streams.stdout), b"hi\n/tmp\n");
 
@@ -200,23 +210,22 @@ fn env_and_working_dir_apply_and_missing_binary_is_127() {
         cmd: vec!["/no/such/binary".into()],
         ..Default::default()
     };
-    let (_exec, mut streams) = started(&m, config);
+    let (_exec, mut streams) = started(m, config);
     assert_eq!(streams.wait().unwrap().exit_code, 127);
 }
 
 #[test]
 fn lifecycle_errors_use_docker_kinds() {
-    let env = Env::new();
-    let engine = env.engine();
-    let stopped = create(&engine, "idle", "exit 0");
+    let shared = running();
+    let stopped = create(&shared.engine, "idle", "exit 0");
     let err = stopped.exec_create(cfg("true")).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Conflict);
 
-    let m = running(&engine, "e12");
+    let m = &shared.machine;
     let err = m.exec_create(ExecConfig::default()).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidParameter);
 
-    let (exec, mut streams) = started(&m, cfg("true"));
+    let (exec, mut streams) = started(m, cfg("true"));
     streams.wait().unwrap();
     assert_eq!(exec.start().err().unwrap().kind(), ErrorKind::Conflict);
 }

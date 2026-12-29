@@ -12,8 +12,6 @@ use clankerd_ffi::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::net::UnixListener;
 
-const IMAGE: &str = "alpine:3.20";
-
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
@@ -40,6 +38,8 @@ fn drives_every_command_through_generated_methods() {
     }
     // SAFETY: see above.
     unsafe { std::env::set_var("CLANKERD_STATE_DIR", scratch.path().join("state")) };
+    // Sets the environment the engine reads for the local registry.
+    super::local_image();
     let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     // Method name -> the arguments it was given a non-default value for.
     let mut called: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
@@ -159,12 +159,12 @@ fn drives_every_command_through_generated_methods() {
             .is_empty()
     );
     let image = call!(engine.image_pull(ImagePullArgs {
-        image: IMAGE.to_owned(),
+        image: super::local_image().to_owned(),
     }))
     .expect("image pull");
     assert!(image.id.starts_with("sha256:"), "{}", image.id);
     assert!(
-        image.references.iter().any(|r| r.contains("alpine:3.20")),
+        image.references.iter().any(|r| r.contains("tools:1")),
         "{:?}",
         image.references
     );
@@ -200,7 +200,7 @@ fn drives_every_command_through_generated_methods() {
         mount: vec!["type=volume,source=ffi-vol,target=/data".to_owned()],
         volume: vec![format!("{share}:/share")],
         socket: vec![format!("host={host_socket},guest=/run/a.sock")],
-        image: IMAGE.to_owned(),
+        image: super::local_image().to_owned(),
         cmd: vec!["3600".to_owned()],
     }))
     .expect("machine create");
@@ -218,7 +218,10 @@ fn drives_every_command_through_generated_methods() {
     assert_eq!(inspected.records.len(), 1);
     assert_eq!(inspected.records[0].summary.id, machine_id);
     assert_eq!(inspected.records[0].summary.name, "b1");
-    assert_eq!(inspected.records[0].summary.config.image, IMAGE);
+    assert_eq!(
+        inspected.records[0].summary.config.image,
+        super::local_image()
+    );
     assert!(
         inspected.records[0]
             .summary
@@ -392,7 +395,7 @@ fn drives_every_command_through_generated_methods() {
 
     let reimaged = call!(engine.machine_reimage(MachineReimageArgs {
         machine: "b1".to_owned(),
-        image: IMAGE.to_owned(),
+        image: super::local_image().to_owned(),
     }))
     .expect("machine reimage");
     assert!(reimaged[0].success, "{reimaged:?}");
@@ -414,7 +417,7 @@ fn drives_every_command_through_generated_methods() {
         mount: vec![format!("type=bind,source={share},target=/bound")],
         volume: vec![format!("{share}:/share")],
         socket: Vec::new(),
-        image: IMAGE.to_owned(),
+        image: super::local_image().to_owned(),
         cmd: vec!["3600".to_owned()],
     }))
     .expect("machine run detached")
@@ -456,7 +459,7 @@ fn drives_every_command_through_generated_methods() {
         mount: Vec::new(),
         volume: Vec::new(),
         socket: vec![format!("host={host_socket},guest=/run/c.sock")],
-        image: IMAGE.to_owned(),
+        image: super::local_image().to_owned(),
         cmd: vec!["sleep".to_owned(), "3600".to_owned()],
     }))
     .expect("machine run with a socket");
@@ -486,7 +489,7 @@ fn drives_every_command_through_generated_methods() {
         mount: Vec::new(),
         volume: Vec::new(),
         socket: Vec::new(),
-        image: IMAGE.to_owned(),
+        image: super::local_image().to_owned(),
         cmd: vec![
             "-c".to_owned(),
             "echo fg-out; echo fg-err >&2; exit 3".to_owned(),
@@ -534,7 +537,7 @@ fn drives_every_command_through_generated_methods() {
     assert!(
         call!(engine.image_rm(ImageRmArgs {
             force: true,
-            images: vec![IMAGE.to_owned()],
+            images: vec![super::local_image().to_owned()],
         }))
         .expect("image rm")[0]
             .success

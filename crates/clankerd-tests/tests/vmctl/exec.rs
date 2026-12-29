@@ -9,6 +9,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use common::guestd;
@@ -42,6 +43,12 @@ impl Env {
         env
     }
 
+    /// The running machine the tests that leave it alone share.
+    fn shared() -> Arc<Env> {
+        static SHARED: Mutex<Weak<Env>> = Mutex::new(Weak::new());
+        crate::shared(&SHARED, Env::new)
+    }
+
     fn command(&self, args: &[&str]) -> Command {
         common::command(self.dir.path(), &self.guestd, args)
     }
@@ -53,7 +60,7 @@ impl Env {
 
 #[test]
 fn exec_separates_streams_and_returns_the_exit_code() {
-    let env = Env::new();
+    let env = Env::shared();
     let out = env.vmctl(&["exec", "m", "sh", "-c", "echo out; echo err >&2; exit 4"]);
     assert_eq!(out.status.code(), Some(4));
     assert_eq!(out.stdout, b"out\n");
@@ -65,7 +72,7 @@ fn exec_separates_streams_and_returns_the_exit_code() {
 
 #[test]
 fn exec_dash_i_pipes_stdin_through_to_eof() {
-    let env = Env::new();
+    let env = Env::shared();
     let mut child = env
         .command(&["exec", "-i", "m", "sh", "-c", "cat; echo done"])
         .stdin(Stdio::piped())
@@ -176,7 +183,7 @@ fn wait_for_exit(child: &mut Child) -> std::process::ExitStatus {
 
 #[test]
 fn exec_it_forwards_keystrokes_and_window_resizes() {
-    let env = Env::new();
+    let env = Env::shared();
     let mut pty = Pty::new(24, 80);
     let script = "trap 'stty size; exit 0' WINCH; echo ready; while :; do sleep 0.05; done";
     let mut child = pty.spawn(env.command(&["exec", "-it", "m", "sh", "-c", script]));
@@ -224,7 +231,7 @@ fn exec_it_restores_the_terminal_when_killed_and_when_the_guest_disappears() {
 
 #[test]
 fn dash_t_without_a_terminal_is_refused() {
-    let env = Env::new();
+    let env = Env::shared();
     for args in [["exec", "-t", "m", "true"], ["run", "-t", "img", "true"]] {
         let out = env.vmctl(&args);
         assert_eq!(out.status.code(), Some(1), "{args:?}");
@@ -284,7 +291,7 @@ fn run_dash_i_pipes_stdin_to_the_main_process() {
 
 #[test]
 fn exec_cancel_kills_the_exec_when_terminated() {
-    let env = Env::new();
+    let env = Env::shared();
     let mut cmd = env.command(&["exec", "m", "sleep", "603"]);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 
 use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use libclankerd::vmm::VmspawnVmm;
@@ -65,16 +66,19 @@ impl Drop for Client {
     }
 }
 
-struct Fixture {
-    client: Client,
+/// A running machine whose main process sleeps, ready for exec.
+struct Running {
     machine: MachineHandle,
+    state: PathBuf,
+    guestd: PathBuf,
+    vmspawn: PathBuf,
+    environment: PathBuf,
     _dir: tempfile::TempDir,
 }
 
-impl Fixture {
+impl Running {
     fn new() -> Self {
-        static GUESTD: OnceLock<std::path::PathBuf> = OnceLock::new();
-        let guestd = GUESTD.get_or_init(|| test_support::build_binary("clankerd-guestd"));
+        let guestd = test_support::build_binary("clankerd-guestd");
         let dir = tempfile::Builder::new().prefix("mcp").tempdir().unwrap();
         let state = dir.path().join("state");
         let mut config = EngineConfig::scoped(&state);
@@ -82,7 +86,8 @@ impl Fixture {
         let vmspawn = test_support::build_binary("clankerd-vmspawn");
         let environment = dir.path().join("environment");
         test_support::write_guest_management_environment(&environment);
-        config.vmm = Arc::new(VmspawnVmm::new(&vmspawn, &environment).internal_guestd(guestd));
+        config.vmm =
+            Arc::new(VmspawnVmm::new(&vmspawn, &environment).internal_guestd(guestd.clone()));
         let engine = Engine::new(config).unwrap();
         let machine = engine
             .create(
@@ -97,15 +102,40 @@ impl Fixture {
             )
             .unwrap();
         machine.start().unwrap();
+        Self {
+            machine,
+            state,
+            guestd,
+            vmspawn,
+            environment,
+            _dir: dir,
+        }
+    }
+}
 
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.machine.remove(true);
+    }
+}
+
+struct Fixture {
+    client: Client,
+    _running: Arc<Running>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        static SHARED: Mutex<Weak<Running>> = Mutex::new(Weak::new());
+        let running = crate::shared(&SHARED, Running::new);
         let mut child = Command::new(test_support::build_binary("clankerd-mcp"))
             .arg("--state-dir")
-            .arg(state)
-            .env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd)
-            .env("CLANKERD_INTERNAL_VMSPAWN", vmspawn)
+            .arg(&running.state)
+            .env("CLANKERD_INTERNAL_LOCAL_GUESTD", &running.guestd)
+            .env("CLANKERD_INTERNAL_VMSPAWN", &running.vmspawn)
             .env(
                 "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
-                environment,
+                &running.environment,
             )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -132,15 +162,8 @@ impl Fixture {
         .unwrap();
         Self {
             client,
-            machine,
-            _dir: dir,
+            _running: running,
         }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = self.machine.remove(true);
     }
 }
 

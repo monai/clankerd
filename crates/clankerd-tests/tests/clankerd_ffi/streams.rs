@@ -14,8 +14,6 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
-const IMAGE: &str = "alpine:3.20";
-
 use super::TEST_LOCK;
 
 struct ThreadWaker(std::thread::Thread);
@@ -52,6 +50,7 @@ fn setup() -> (tempfile::TempDir, PathBuf) {
         std::env::set_var("CLANKERD_RUNTIME_DIR", scratch.path().join("runtime"));
         std::env::set_var("CLANKERD_CACHE_DIR", scratch.path().join("cache"));
     }
+    super::local_image();
     (scratch, state)
 }
 
@@ -73,7 +72,7 @@ fn run_args(name: &str, cmd: &[&str]) -> MachineRunArgs {
         mount: Vec::new(),
         volume: Vec::new(),
         socket: Vec::new(),
-        image: IMAGE.to_owned(),
+        image: super::local_image().to_owned(),
         cmd: cmd.iter().map(|arg| (*arg).to_owned()).collect(),
     }
 }
@@ -172,7 +171,7 @@ fn events_report_every_state_change_including_a_run_between_two_polls() {
             .machine_create(MachineCreateArgs {
                 name: Some(name.clone()),
                 network: Some("none".to_owned()),
-                image: IMAGE.to_owned(),
+                image: super::local_image().to_owned(),
                 ..Default::default()
             })
             .expect("machine create");

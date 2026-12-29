@@ -30,7 +30,8 @@ def build(cargo):
         if not message["profile"]["test"]:
             programs[message["target"]["name"]] = message["executable"]
         elif crate.name == END_TO_END:
-            end_to_end = (crate, message["executable"])
+            if message["target"]["kind"] == ["test"]:
+                end_to_end = (crate, message["executable"])
         else:
             tests.append((crate, message["executable"]))
     return tests, end_to_end, programs
