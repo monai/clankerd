@@ -1,3 +1,4 @@
+use libclankerd::channel::CLI_PROGRAM;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::PathBuf;
@@ -23,7 +24,7 @@ impl NativeVerification {
             .unwrap_or_else(|| {
                 PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../build/artifact")
             });
-        let binary = out.join("darwin-arm64/vmctl");
+        let binary = out.join("darwin-arm64").join(CLI_PROGRAM);
         assert!(binary.is_file(), "build the signed native artifact first");
         let evidence = tempfile::Builder::new()
             .prefix("clankerd-verification-")

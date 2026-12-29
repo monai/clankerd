@@ -24,16 +24,13 @@ pub struct Layout {
 pub fn locate_layout(executable: &Path) -> Layout {
     let dir = executable.parent().expect("executable has a directory");
     let (vmspawn, fake_vmspawn, network_helper, guest_management_environment, helper_plist) =
-        if dir.file_name().is_some_and(|name| name == "Helpers")
-            && dir
-                .parent()
-                .is_some_and(|contents| contents.file_name().is_some_and(|name| name == "Contents"))
-        {
-            let contents = dir.parent().expect("Helpers parent");
+        if dir.ends_with("Contents/Helpers") || dir.ends_with("Contents/MacOS") {
+            let contents = dir.parent().expect("Contents directory");
+            let helpers = contents.join("Helpers");
             (
-                dir.join("clankerd-vmspawn"),
-                dir.join("clankerd-internal-fake-vmspawn"),
-                dir.join(HELPER_PROGRAM),
+                helpers.join("clankerd-vmspawn"),
+                helpers.join("clankerd-internal-fake-vmspawn"),
+                helpers.join(HELPER_PROGRAM),
                 contents.join("Resources/guest-management-environment"),
                 Some(contents.join(format!("Resources/launchd/{HELPER_LABEL}.plist"))),
             )
@@ -134,6 +131,15 @@ mod tests {
             )
         );
         assert_eq!(layout.helper_plist, None);
+    }
+
+    #[test]
+    fn bundle_app_executable_finds_the_same_paths_as_a_helper() {
+        let app = std::env::temp_dir().join("R.app");
+        assert_eq!(
+            locate_layout(&app.join("Contents/MacOS/R")),
+            locate_layout(&app.join("Contents/Helpers/vmctl-dev"))
+        );
     }
 
     #[test]

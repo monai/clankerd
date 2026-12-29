@@ -8,10 +8,6 @@ use libclankerd::{Engine, Error, ExecConfig, ExecStatus, ExecStreams, INHERIT_WO
 use clankerd_commands::ExecArgs;
 
 pub fn run(engine: &Engine, args: ExecArgs) -> Result<u8, Error> {
-    // A shell running `exec` in the background sets SIGINT to SIG_IGN;
-    // restore the default so `kill -INT` (or Ctrl-C) ends this process and
-    // the guest sees the input stream end and signals the exec.
-    unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
     let stdin_is_tty = is_tty(libc::STDIN_FILENO);
     if args.tty && !stdin_is_tty {
         return Err(Error::invalid_parameter("the input device is not a TTY"));

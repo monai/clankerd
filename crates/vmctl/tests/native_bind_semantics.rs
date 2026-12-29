@@ -1,3 +1,4 @@
+use libclankerd::channel::CLI_PROGRAM;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::PathBuf;
@@ -78,7 +79,7 @@ impl NativeShare {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(self.out.join("darwin-arm64/vmctl"))
+        Command::new(self.out.join("darwin-arm64").join(CLI_PROGRAM))
             .args(args)
             .env("CLANKERD_STATE_DIR", self.dir.path().join("state"))
             .env("CLANKERD_RUNTIME_DIR", self.dir.path().join("run"))

@@ -394,7 +394,7 @@ mod tests {
     const MIB: u64 = 1 << 20;
 
     fn host_tool(name: &str) -> Option<PathBuf> {
-        if let Some(dir) = std::env::var_os("CLANKERD_INTERNAL_TEST_TOOLS") {
+        if let Some(dir) = std::env::var_os("CLANKERD_TEST_TOOLS") {
             let path = Path::new(&dir).join(name);
             return path.exists().then_some(path);
         }

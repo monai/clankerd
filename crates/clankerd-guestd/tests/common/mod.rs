@@ -156,7 +156,7 @@ impl Guestd {
 /// Guest management environment fixture using the selected native test formatter.
 pub fn boot_dir_with_mke2fs() -> tempfile::TempDir {
     let dir = tempfile::Builder::new().prefix("boot").tempdir().unwrap();
-    let mke2fs = match std::env::var_os("CLANKERD_INTERNAL_TEST_TOOLS") {
+    let mke2fs = match std::env::var_os("CLANKERD_TEST_TOOLS") {
         Some(d) => PathBuf::from(d).join("mke2fs"),
         None => ["/usr/sbin/mke2fs", "/sbin/mke2fs", "/usr/bin/mke2fs"]
             .into_iter()

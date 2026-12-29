@@ -38,7 +38,7 @@ def prebuild(env, toolchain=None):
     for name in ("clankerd-guestd", "clankerd-vmspawn"):
         if name not in paths:
             raise RuntimeError(f"Cargo reported no executable for {name}")
-    return dict(env, CLANKERD_INTERNAL_TEST_BINARIES=json.dumps(paths))
+    return dict(env, CLANKERD_TEST_BINARIES=json.dumps(paths))
 
 
 def linux_required(system):
@@ -50,7 +50,7 @@ def linux_required(system):
 @contextmanager
 def linux_test_environment(env):
     names = ("mke2fs", "e2fsck", "resize2fs", "debugfs")
-    explicit = env.get("CLANKERD_INTERNAL_TEST_TOOLS")
+    explicit = env.get("CLANKERD_TEST_TOOLS")
     paths = {}
     for name in names:
         if explicit:
@@ -63,19 +63,19 @@ def linux_test_environment(env):
         path = next((path.absolute() for path in candidates
                      if path.is_file() and os.access(path, os.X_OK)), None)
         if path is None:
-            location = f" in CLANKERD_INTERNAL_TEST_TOOLS={explicit}" if explicit else " on this host"
+            location = f" in CLANKERD_TEST_TOOLS={explicit}" if explicit else " on this host"
             raise RuntimeError(f"Linux tests require executable {name}{location}. "
-                               "Install native e2fsprogs or set CLANKERD_INTERNAL_TEST_TOOLS "
+                               "Install native e2fsprogs or set CLANKERD_TEST_TOOLS "
                                "to a directory containing mke2fs, e2fsck, resize2fs and debugfs.")
         paths[name] = path
     directories = {path.parent for path in paths.values()}
     if len(directories) == 1:
-        yield dict(env, CLANKERD_INTERNAL_TEST_TOOLS=str(directories.pop()))
+        yield dict(env, CLANKERD_TEST_TOOLS=str(directories.pop()))
     else:
-        with tempfile.TemporaryDirectory(prefix="ck-test-tools-") as directory:
+        with tempfile.TemporaryDirectory(prefix="clankerd-test-tools-") as directory:
             for name, path in paths.items():
                 (Path(directory) / name).symlink_to(path)
-            yield dict(env, CLANKERD_INTERNAL_TEST_TOOLS=directory)
+            yield dict(env, CLANKERD_TEST_TOOLS=directory)
 
 
 def coverage(env):

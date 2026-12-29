@@ -11,7 +11,7 @@ mise exec -- cmake --build --preset default --target test lint
 
 Use `test-build` for Python build contracts and `test-linux` for the Linux Rust workspace independently. `coverage` is the extended instrumented run. Coverage installs a separate pinned nightly toolchain and writes `build/coverage/coverage.json` and `build/coverage/html/index.html`.
 
-Linux needs liblzma development/linker files and e2fsprogs. `CLANKERD_INTERNAL_TEST_TOOLS`, when set, must contain executable filesystem tools compatible with the test machine. Privileged ext4 tests require loop devices and mount permissions as well as root. Keep temporary files and build output on the container root filesystem when the workspace is shared.
+Linux needs liblzma development/linker files and e2fsprogs. `CLANKERD_TEST_TOOLS`, when set, must contain executable filesystem tools compatible with the test machine. Privileged ext4 tests require loop devices and mount permissions as well as root. Keep temporary files and build output on the container root filesystem when the workspace is shared.
 
 Guest integration tests execute a local Linux guestd process. They are useful process/protocol checks. They do not boot a native VM. Do not run Docker inside this development container to imitate native clankerd behavior.
 

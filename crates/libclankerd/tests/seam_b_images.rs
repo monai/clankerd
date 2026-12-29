@@ -2,10 +2,10 @@
 //! ocirender, unpack the merged tar through clankerd-guestd's varlink interface,
 //! and compare the result with the tar itself.
 //!
-//! Needs network, so it is opt-in: `CLANKERD_INTERNAL_TEST_NETWORK=1`. As root the
+//! Needs network, so it is opt-in: `CLANKERD_TEST_NETWORK=1`. As root the
 //! comparison covers owners, device nodes and file capabilities too; without
 //! root guestd runs with `--lenient-ownership` and the report says what was
-//! not checked. `CLANKERD_INTERNAL_TEST_CACHE_DIR` keeps pulled blobs between runs.
+//! not checked. `CLANKERD_TEST_CACHE_DIR` keeps pulled blobs between runs.
 
 mod common;
 
@@ -86,16 +86,16 @@ fn guestd_unpack(tar: &Path, target: &Path, lenient: bool) -> UnpackSummary {
 /// Image cache for a test. `purpose` keeps the "capture" bases (merged tars
 /// standing in for disks) apart from really populated ones.
 fn cache_dir(env: &Env, purpose: &str) -> PathBuf {
-    std::env::var_os("CLANKERD_INTERNAL_TEST_CACHE_DIR")
+    std::env::var_os("CLANKERD_TEST_CACHE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| env.root().join("cache"))
         .join(purpose)
 }
 
 fn check_real_image(reference: &str) {
-    if std::env::var_os("CLANKERD_INTERNAL_TEST_NETWORK").is_none() {
+    if std::env::var_os("CLANKERD_TEST_NETWORK").is_none() {
         eprintln!(
-            "SKIPPED seam_b_images {reference}: set CLANKERD_INTERNAL_TEST_NETWORK=1 (needs registry access)"
+            "SKIPPED seam_b_images {reference}: set CLANKERD_TEST_NETWORK=1 (needs registry access)"
         );
         return;
     }
@@ -168,9 +168,9 @@ fn clankers_slim_unpacks_exactly() {
 /// and unpacked on a mounted ext4, passes `e2fsck -fn`.
 #[test]
 fn clankers_slim_populates_a_clean_ext4_disk() {
-    if std::env::var_os("CLANKERD_INTERNAL_TEST_NETWORK").is_none() || !is_root() {
+    if std::env::var_os("CLANKERD_TEST_NETWORK").is_none() || !is_root() {
         eprintln!(
-            "SKIPPED clankers_slim_populates_a_clean_ext4_disk: needs root and CLANKERD_INTERNAL_TEST_NETWORK=1"
+            "SKIPPED clankers_slim_populates_a_clean_ext4_disk: needs root and CLANKERD_TEST_NETWORK=1"
         );
         return;
     }

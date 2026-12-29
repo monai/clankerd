@@ -7,12 +7,20 @@ add_custom_target(test-build
     COMMAND "${Python3_EXECUTABLE}" -u -m unittest discover -q -s cmake/tests -p "test_*.py"
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+    set(test_env ${check_env})
+    if(CKBUILD_BUNDLED_LIBRARIES)
+        # Test executables live in deps/, out of reach of @executable_path/lib.
+        list(TRANSFORM test_env APPEND "${separator}-Clink-arg=-Wl,-rpath,${CKBUILD_BUNDLED_LIB_DIR}" REGEX "^CARGO_ENCODED_RUSTFLAGS=")
+    endif()
     add_custom_target(test-rust
-        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace --exclude clankerd-guestd --lib --bins
-        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p clankerd-proto --test spawn
-        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p libkrun-sys --test errors
-        COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p vmctl --test version --test native_bind_semantics
+        COMMAND "${CMAKE_COMMAND}" -E env ${test_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace --exclude clankerd-guestd --lib --bins
+        COMMAND "${CMAKE_COMMAND}" -E env ${test_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p clankerd-proto --test spawn
+        COMMAND "${CMAKE_COMMAND}" -E env ${test_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p libkrun-sys --test errors
+        COMMAND "${CMAKE_COMMAND}" -E env ${test_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked -p vmctl --test version --test native_bind_semantics
         WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+    if(CKBUILD_BUNDLED_LIBRARIES)
+        add_dependencies(test-rust bundled-libraries)
+    endif()
     set(clippy_excludes --exclude clankerd-guestd)
     add_custom_target(test-linux COMMAND "${CMAKE_COMMAND}" -E echo "Linux guest tests require a Linux execution context" COMMAND "${CMAKE_COMMAND}" -E false)
     add_custom_target(test-native
@@ -28,7 +36,7 @@ elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
         foreach(tool mke2fs e2fsck resize2fs debugfs)
             file(CREATE_LINK run-tool "${tools}/${tool}" SYMBOLIC)
         endforeach()
-        list(APPEND linux_env "CLANKERD_INTERNAL_TEST_TOOLS=${tools}")
+        list(APPEND linux_env "CLANKERD_TEST_TOOLS=${tools}")
         set(linux_prerequisites guest-management-environment)
     endif()
     add_custom_target(test-linux COMMAND "${CMAKE_COMMAND}" -E env ${linux_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace DEPENDS ${linux_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
