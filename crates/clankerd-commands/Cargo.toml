@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 # Enables UniFFI derives on the result records, for clankerd-ffi.
 uniffi = ["dep:uniffi"]

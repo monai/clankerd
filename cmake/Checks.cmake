@@ -1,5 +1,6 @@
 set(CLANKERD_COVERAGE_TOOLCHAIN nightly-2026-10-08 CACHE STRING "Rust branch coverage toolchain")
 set(check_env "CARGO_TARGET_DIR=${CLANKERD_CARGO_TARGET_DIR}" "CKBUILD_CHANNEL=${CKBUILD_CHANNEL}")
+set(run_cargo "${Python3_EXECUTABLE}" "${CLANKERD_SOURCE_DIR}/cmake/scripts/run_cargo.py")
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     list(APPEND check_env ${CLANKERD_HOST_ENV})
 endif()
@@ -39,7 +40,9 @@ elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
         list(APPEND linux_env "CLANKERD_INTERNAL_TEST_TOOLS=${tools}")
         set(linux_prerequisites guest-management-environment)
     endif()
-    add_custom_target(test-linux COMMAND "${CMAKE_COMMAND}" -E env ${linux_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace DEPENDS ${linux_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+    add_custom_target(test-linux
+        COMMAND "${CMAKE_COMMAND}" -E env ${linux_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --workspace --all-targets
+        COMMAND "${CMAKE_COMMAND}" -E env ${linux_env} "${CLANKERD_CARGO_EXECUTABLE}" test --locked --workspace DEPENDS ${linux_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
     add_custom_target(test-rust DEPENDS test-linux)
     add_custom_target(test-native COMMAND "${CMAKE_COMMAND}" -E echo "Native VM tests require Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 else()
@@ -68,14 +71,15 @@ add_custom_target(check-generated
     COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/generated/swift"
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" run --locked -q -p clankerd-ffi-gen -- --output-dir "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
     COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-generated.py "${CLANKERD_SOURCE_DIR}/crates/clankerd-ffi/src" "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
-    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" build --locked -q -p clankerd-ffi -p clankerd-uniffi-bindgen
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" build --locked -q -p clankerd-ffi -p clankerd-uniffi-bindgen
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_TARGET_DIR}/debug/uniffi-bindgen" generate --language swift --no-format --out-dir "${CMAKE_BINARY_DIR}/generated/swift" "${CLANKERD_CARGO_TARGET_DIR}/debug/libclankerd_ffi.a"
     COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-swift.py "${CMAKE_BINARY_DIR}/generated/swift" "${CLANKERD_SOURCE_DIR}/swift/ClankerdFFI"
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 add_custom_target(lint
     DEPENDS lint-c-format check-generated
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" fmt --all -- --check
-    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" clippy --locked --workspace ${clippy_excludes} --all-targets -- -D warnings
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" clippy --locked --workspace ${clippy_excludes} --all-targets -- -D warnings
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} --warn-if-large
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 else()
 add_custom_target(lint COMMAND "${CMAKE_COMMAND}" -E echo "Developer checks require Linux or macOS" COMMAND "${CMAKE_COMMAND}" -E false)

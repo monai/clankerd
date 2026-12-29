@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [lib]
+doctest = false
 name = "clankerd_ffi"
 crate-type = ["staticlib", "rlib"]
 

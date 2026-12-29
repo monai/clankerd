@@ -17,6 +17,9 @@ clankerd-commands = { path = "crates/clankerd-commands" }
 clankerd-proto = { path = "crates/clankerd-proto" }
 libkrun-sys = { path = "crates/libkrun-sys" }
 
+[profile.dev]
+debug = false
+
 [profile.release]
 strip = true
 lto = true

@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+doctest = false
+
 [dependencies]
 clankerd-commands = { path = "../clankerd-commands" }
 serde_json = "1.0.151"
