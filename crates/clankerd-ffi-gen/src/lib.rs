@@ -521,11 +521,11 @@ fn render_function(spec: &CommandSpec) -> String {
         }
         ("machine", "run") => {
             out.push_str(
-                "    // Foreground runs cannot go through execute(): it returns\n    // \"requires a streaming caller\" for a non-detached Run, as it\n    // does for Exec. The CLI and MCP use the same direct\n    // create + start_attached path, so this is the shared one.\n    let Command::Machine(machine) = command else { unreachable!() };\n    match *machine {\n        MachineCommand::Run(run) if run.detach => match execute(&engine, Command::Machine(Box::new(MachineCommand::Run(run)))).map_err(ClankerdError::from)? {\n            clankerd_commands::CommandResult::Operations(operations) => Ok(MachineRunResult::Detached(operations)),\n            _ => unreachable!(),\n        },\n        MachineCommand::Run(run) => {\n            let machine = create(&engine, run.create).map_err(ClankerdError::from)?;\n            let streams = machine.start_attached(None).map_err(ClankerdError::from)?;\n            Ok(MachineRunResult::Foreground(Arc::new(MachineRunStream::new(machine, streams))))\n        }\n        _ => unreachable!(),\n    }\n}\n",
+                "    // Foreground runs cannot go through execute(): it returns\n    // \"requires a streaming caller\" for a non-detached Run, as it\n    // does for Exec. The CLI and MCP use the same direct\n    // create + start_attached path, so this is the shared one.\n    let Command::Machine(machine) = command else { unreachable!() };\n    match *machine {\n        MachineCommand::Run(run) if run.detach => match execute(|| Ok(engine.clone()), Command::Machine(Box::new(MachineCommand::Run(run)))).map_err(ClankerdError::from)? {\n            clankerd_commands::CommandResult::Operations(operations) => Ok(MachineRunResult::Detached(operations)),\n            _ => unreachable!(),\n        },\n        MachineCommand::Run(run) => {\n            let machine = create(&engine, run.create).map_err(ClankerdError::from)?;\n            let streams = machine.start_attached(None).map_err(ClankerdError::from)?;\n            Ok(MachineRunResult::Foreground(Arc::new(MachineRunStream::new(machine, streams))))\n        }\n        _ => unreachable!(),\n    }\n}\n",
             );
         }
         _ => {
-            out.push_str("    match execute(&engine, command).map_err(ClankerdError::from)? {\n");
+            out.push_str("    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {\n");
             out.push_str(&inspect_or_plain_match(spec));
             out.push_str("    }\n}\n");
         }
@@ -852,7 +852,7 @@ enum LogsState {
 impl MachineLogsStream {
     pub fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
         match execute(
-            &self.engine,
+            || Ok(self.engine.clone()),
             Command::Machine(Box::new(MachineCommand::Logs {
                 machine: self.machine.clone(),
             })),
@@ -872,7 +872,7 @@ impl MachineLogsStream {
         let mut state = self.state.lock().unwrap();
         if matches!(*state, LogsState::Unloaded) {
             let data = match execute(
-                &self.engine,
+                || Ok(self.engine.clone()),
                 Command::Machine(Box::new(MachineCommand::Logs {
                     machine: self.machine.clone(),
                 })),

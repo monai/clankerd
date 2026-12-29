@@ -143,11 +143,13 @@ fn remove_foreground(machine: &MachineHandle, force: bool) {
 }
 
 fn run(options: EngineOptions, command: Command, output: Output) -> Result<u8, Error> {
-    let engine = Engine::new(options.config(matches!(command, Command::Image(_)))?)?;
+    let wants_cache = matches!(command, Command::Image(_));
+    let open = || Engine::new(options.config(wants_cache)?);
     match command {
         Command::Machine(machine) => match *machine {
-            MachineCommand::Exec(args) => exec::run(&engine, args),
+            MachineCommand::Exec(args) => exec::run(&open()?, args),
             MachineCommand::Run(args) if !args.detach => {
+                let engine = open()?;
                 let tty = args.create.tty;
                 if tty && !exec::is_tty(libc::STDIN_FILENO) {
                     return Err(Error::invalid_parameter("the input device is not a TTY"));
@@ -156,11 +158,8 @@ fn run(options: EngineOptions, command: Command, output: Output) -> Result<u8, E
                 let interactive = args.create.interactive;
                 run_foreground(create(&engine, args.create)?, tty, interactive)
             }
-            command => output::render(
-                output,
-                execute(&engine, Command::Machine(Box::new(command)))?,
-            ),
+            command => output::render(output, execute(open, Command::Machine(Box::new(command)))?),
         },
-        command => output::render(output, execute(&engine, command)?),
+        command => output::render(output, execute(open, command)?),
     }
 }

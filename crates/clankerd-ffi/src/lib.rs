@@ -279,7 +279,7 @@ enum LogsState {
 impl MachineLogsStream {
     pub fn collect(&self) -> Result<CollectedOutput, ClankerdError> {
         match execute(
-            &self.engine,
+            || Ok(self.engine.clone()),
             Command::Machine(Box::new(MachineCommand::Logs {
                 machine: self.machine.clone(),
             })),
@@ -299,7 +299,7 @@ impl MachineLogsStream {
         let mut state = self.state.lock().unwrap();
         if matches!(*state, LogsState::Unloaded) {
             let data = match execute(
-                &self.engine,
+                || Ok(self.engine.clone()),
                 Command::Machine(Box::new(MachineCommand::Logs {
                     machine: self.machine.clone(),
                 })),
@@ -857,7 +857,7 @@ pub fn machine_run(args: MachineRunArgs) -> Result<MachineRunResult, ClankerdErr
     };
     match *machine {
         MachineCommand::Run(run) if run.detach => match execute(
-            &engine,
+            || Ok(engine.clone()),
             Command::Machine(Box::new(MachineCommand::Run(run))),
         )
         .map_err(ClankerdError::from)?
@@ -945,7 +945,7 @@ pub fn machine_create(args: MachineCreateArgs) -> Result<Vec<Operation>, Clanker
     map.insert("cmd".to_owned(), serde_json::json!(args.cmd));
     let command = parse_command("machine", "create", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -965,7 +965,7 @@ pub fn machine_start(args: MachineStartArgs) -> Result<Vec<Operation>, ClankerdE
     map.insert("machines".to_owned(), serde_json::json!(args.machines));
     let command = parse_command("machine", "start", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1015,7 +1015,7 @@ pub fn machine_update(args: MachineUpdateArgs) -> Result<Vec<Operation>, Clanker
     map.insert("machines".to_owned(), serde_json::json!(args.machines));
     let command = parse_command("machine", "update", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1037,7 +1037,7 @@ pub fn machine_reimage(args: MachineReimageArgs) -> Result<Vec<Operation>, Clank
     map.insert("image".to_owned(), serde_json::json!(args.image));
     let command = parse_command("machine", "reimage", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1061,7 +1061,7 @@ pub fn machine_stop(args: MachineStopArgs) -> Result<Vec<Operation>, ClankerdErr
     map.insert("machines".to_owned(), serde_json::json!(args.machines));
     let command = parse_command("machine", "stop", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1081,7 +1081,7 @@ pub fn machine_kill(args: MachineKillArgs) -> Result<Vec<Operation>, ClankerdErr
     map.insert("machines".to_owned(), serde_json::json!(args.machines));
     let command = parse_command("machine", "kill", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1101,7 +1101,7 @@ pub fn machine_ls(args: MachineLsArgs) -> Result<Vec<MachineSummaryRecord>, Clan
     map.insert("all".to_owned(), serde_json::json!(args.all));
     let command = parse_command("machine", "ls", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Machines(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1121,7 +1121,7 @@ pub fn machine_inspect(args: MachineInspectArgs) -> Result<Vec<MachineRecord>, C
     map.insert("machines".to_owned(), serde_json::json!(args.machines));
     let command = parse_command("machine", "inspect", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::MachineInspect(records, diagnostics) => {
             if let Some(diagnostic) = diagnostics.into_iter().next() {
                 return Err(diagnostic_to_error(diagnostic));
@@ -1229,7 +1229,7 @@ pub fn machine_rm(args: MachineRmArgs) -> Result<Vec<Operation>, ClankerdError> 
     map.insert("machines".to_owned(), serde_json::json!(args.machines));
     let command = parse_command("machine", "rm", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1249,7 +1249,7 @@ pub fn image_pull(args: ImagePullArgs) -> Result<OciImageRecord, ClankerdError> 
     map.insert("image".to_owned(), serde_json::json!(args.image));
     let command = parse_command("image", "pull", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::OciImage(record) => Ok(record),
         _ => unreachable!(),
     }
@@ -1269,7 +1269,7 @@ pub fn image_ls(args: ImageLsArgs) -> Result<Vec<OciImageRecord>, ClankerdError>
     map.insert("no_trunc".to_owned(), serde_json::json!(args.no_trunc));
     let command = parse_command("image", "ls", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::OciImages(records, _) => Ok(records),
         _ => unreachable!(),
     }
@@ -1291,7 +1291,7 @@ pub fn image_rm(args: ImageRmArgs) -> Result<Vec<Operation>, ClankerdError> {
     map.insert("images".to_owned(), serde_json::json!(args.images));
     let command = parse_command("image", "rm", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1308,7 +1308,7 @@ pub fn network_ls(_args: NetworkLsArgs) -> Result<Vec<VirtualNetworkRecord>, Cla
     let map = serde_json::Map::new();
     let command = parse_command("network", "ls", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::VirtualNetworks(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1338,7 +1338,7 @@ pub fn network_create(args: NetworkCreateArgs) -> Result<Vec<Operation>, Clanker
     map.insert("subnet".to_owned(), serde_json::json!(args.subnet));
     let command = parse_command("network", "create", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1360,7 +1360,7 @@ pub fn network_inspect(
     map.insert("names".to_owned(), serde_json::json!(args.names));
     let command = parse_command("network", "inspect", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::VirtualNetworkInspect(records, diagnostics) => {
             if let Some(diagnostic) = diagnostics.into_iter().next() {
                 return Err(diagnostic_to_error(diagnostic));
@@ -1385,7 +1385,7 @@ pub fn network_rm(args: NetworkRmArgs) -> Result<Vec<Operation>, ClankerdError> 
     map.insert("names".to_owned(), serde_json::json!(args.names));
     let command = parse_command("network", "rm", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1402,7 +1402,7 @@ pub fn volume_ls(_args: VolumeLsArgs) -> Result<Vec<VolumeRecord>, ClankerdError
     let map = serde_json::Map::new();
     let command = parse_command("volume", "ls", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Volumes(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1426,7 +1426,7 @@ pub fn volume_create(args: VolumeCreateArgs) -> Result<Vec<Operation>, ClankerdE
     map.insert("name".to_owned(), serde_json::json!(args.name));
     let command = parse_command("volume", "create", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1446,7 +1446,7 @@ pub fn volume_inspect(args: VolumeInspectArgs) -> Result<Vec<VolumeRecord>, Clan
     map.insert("names".to_owned(), serde_json::json!(args.names));
     let command = parse_command("volume", "inspect", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::VolumeInspect(records, diagnostics) => {
             if let Some(diagnostic) = diagnostics.into_iter().next() {
                 return Err(diagnostic_to_error(diagnostic));
@@ -1471,7 +1471,7 @@ pub fn volume_rm(args: VolumeRmArgs) -> Result<Vec<Operation>, ClankerdError> {
     map.insert("names".to_owned(), serde_json::json!(args.names));
     let command = parse_command("volume", "rm", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1488,7 +1488,7 @@ pub fn helper_install(_args: HelperInstallArgs) -> Result<Vec<Operation>, Clanke
     let map = serde_json::Map::new();
     let command = parse_command("helper", "install", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1505,7 +1505,7 @@ pub fn helper_uninstall(_args: HelperUninstallArgs) -> Result<Vec<Operation>, Cl
     let map = serde_json::Map::new();
     let command = parse_command("helper", "uninstall", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::Operations(records) => Ok(records),
         _ => unreachable!(),
     }
@@ -1522,7 +1522,7 @@ pub fn helper_status(_args: HelperStatusArgs) -> Result<HelperStatusRecord, Clan
     let map = serde_json::Map::new();
     let command = parse_command("helper", "status", &map)
         .map_err(|message| ClankerdError::InvalidParameter { message })?;
-    match execute(&engine, command).map_err(ClankerdError::from)? {
+    match execute(|| Ok(engine.clone()), command).map_err(ClankerdError::from)? {
         clankerd_commands::CommandResult::HelperStatus(record) => Ok(record),
         _ => unreachable!(),
     }

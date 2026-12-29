@@ -28,7 +28,7 @@ fn network_ls_lists_networks_created_through_the_engine() {
     .expect("engine");
     for name in ["a1", "a2"] {
         let result = execute(
-            &engine,
+            || Ok(engine.clone()),
             Command::Network(VirtualNetworkCommand::Create {
                 name: name.to_owned(),
                 mode: VirtualNetworkMode::Shared,

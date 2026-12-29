@@ -79,7 +79,7 @@ impl Server {
             },
             other => other,
         };
-        let result = execute(&self.engine, command)?;
+        let result = execute(|| Ok(self.engine.clone()), command)?;
         if let CommandResult::Logs(bytes) = result {
             let mut output = jobs::Output::default();
             output.append(&bytes);

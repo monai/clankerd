@@ -177,23 +177,27 @@ pub fn run_detached(engine: &Engine, args: CreateArgs) -> Result<String, Error> 
     Ok(machine.id().to_owned())
 }
 
-pub fn execute(engine: &Engine, command: Command) -> Result<CommandResult, Error> {
+pub fn execute(
+    engine: impl FnOnce() -> Result<Engine, Error>,
+    command: Command,
+) -> Result<CommandResult, Error> {
     match command {
-        Command::Machine(command) => machine(engine, *command),
+        Command::Machine(command) => machine(&engine()?, *command),
         Command::Image(OciImageCommand::Pull { reference }) => {
-            Ok(CommandResult::OciImage(engine.pull(&reference)?.into()))
+            Ok(CommandResult::OciImage(engine()?.pull(&reference)?.into()))
         }
         Command::Image(OciImageCommand::Ls { no_trunc }) => Ok(CommandResult::OciImages(
-            engine.images()?.into_iter().map(Into::into).collect(),
+            engine()?.images()?.into_iter().map(Into::into).collect(),
             no_trunc,
         )),
         Command::Image(OciImageCommand::Rm { force, references }) => {
+            let engine = engine()?;
             Ok(batch(&references, |reference| {
                 engine.remove_image(reference, force)
             }))
         }
-        Command::Volume(command) => volume(engine, command),
-        Command::Network(command) => virtual_network(engine, command),
+        Command::Volume(command) => volume(&engine()?, command),
+        Command::Network(command) => virtual_network(&engine()?, command),
         Command::Helper(command) => helper(command),
     }
 }
