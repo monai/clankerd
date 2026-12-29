@@ -1,5 +1,7 @@
 Contents/Frameworks/libkrun.1.dylib
 Contents/Frameworks/libkrunfw.5.dylib
+Contents/Helpers/__FAKE_GUESTD__
+Contents/Helpers/__FAKE_VMSPAWN__
 Contents/Helpers/__CLI__
 Contents/Helpers/__MCP__
 Contents/Helpers/__HELPER__

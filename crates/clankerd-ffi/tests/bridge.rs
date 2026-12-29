@@ -17,22 +17,30 @@ fn cli(
     state: &Path,
     runtime: &Path,
     cache: &Path,
-    guest: &Path,
+    vmctl: &Path,
+    fake_vmspawn: &Path,
     args: &[&str],
 ) -> std::process::Output {
-    let mut command = Command::new(guest);
+    let mut command = Command::new(vmctl);
     command
         .args(["--state-dir", state.to_str().unwrap()])
         .args(["--runtime-dir", runtime.to_str().unwrap()])
         .args(["--cache-dir", cache.to_str().unwrap()])
         .args(args)
-        .env("CLANKERD_INTERNAL_HYPERVISOR", "fake")
-        .env("CLANKERD_INTERNAL_FAKE_GUEST", guest);
+        .env("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1")
+        .env("CLANKERD_INTERNAL_VMSPAWN", fake_vmspawn);
     command.output().expect("run vmctl")
 }
 
-fn cli_json(state: &Path, runtime: &Path, cache: &Path, guest: &Path, args: &[&str]) -> Value {
-    let output = cli(state, runtime, cache, guest, args);
+fn cli_json(
+    state: &Path,
+    runtime: &Path,
+    cache: &Path,
+    vmctl: &Path,
+    fake_vmspawn: &Path,
+    args: &[&str],
+) -> Value {
+    let output = cli(state, runtime, cache, vmctl, fake_vmspawn, args);
     assert!(
         output.status.success(),
         "vmctl {args:?} failed: status={} stderr={}",
@@ -84,24 +92,16 @@ fn bridge_drives_every_command_through_generated_functions() {
     let scratch = tempfile::tempdir().expect("scratch dir");
     let runtime = scratch.path().join("runtime");
     let cache = scratch.path().join("cache");
+    let vmctl = test_support::build_binary("vmctl");
+    let fake_vmspawn = test_support::built_fake_vmspawn();
     // SAFETY: single test in this binary; environment is read by each
     // generated function when it opens the engine.
     unsafe {
-        std::env::set_var("CLANKERD_INTERNAL_HYPERVISOR", "fake");
+        std::env::set_var("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1");
+        std::env::set_var("CLANKERD_INTERNAL_VMSPAWN", &fake_vmspawn);
         std::env::set_var("CLANKERD_RUNTIME_DIR", &runtime);
         std::env::set_var("CLANKERD_CACHE_DIR", &cache);
-        if let Ok(guest) = std::env::var("CLANKERD_INTERNAL_FAKE_GUEST")
-            && !Path::new(&guest).is_file()
-        {
-            std::env::remove_var("CLANKERD_INTERNAL_FAKE_GUEST");
-        }
     }
-    let guest: PathBuf = match std::env::var_os("CLANKERD_INTERNAL_FAKE_GUEST") {
-        Some(guest) if Path::new(&guest).is_file() => PathBuf::from(guest),
-        _ => test_support::build_binary("vmctl"),
-    };
-    // SAFETY: single test, see above.
-    unsafe { std::env::set_var("CLANKERD_INTERNAL_FAKE_GUEST", &guest) };
     let state: PathBuf = match std::env::var_os("CLANKERD_STATE_DIR") {
         Some(state) if !state.is_empty() => PathBuf::from(state),
         _ => {
@@ -126,7 +126,8 @@ fn bridge_drives_every_command_through_generated_functions() {
             &state,
             &runtime,
             &cache,
-            &guest,
+            &vmctl,
+            &fake_vmspawn,
             &["volume", "ls", "--output", "json"]
         ),
         serde_json::json!([])
@@ -159,7 +160,8 @@ fn bridge_drives_every_command_through_generated_functions() {
             &state,
             &runtime,
             &cache,
-            &guest,
+            &vmctl,
+            &fake_vmspawn,
             &["volume", "ls", "--output", "json"]
         )),
         ["bridge-vol"]
@@ -208,7 +210,8 @@ fn bridge_drives_every_command_through_generated_functions() {
             &state,
             &runtime,
             &cache,
-            &guest,
+            &vmctl,
+            &fake_vmspawn,
             &["network", "ls", "--output", "json"]
         )),
         ["bridge-net"]
@@ -246,7 +249,8 @@ fn bridge_drives_every_command_through_generated_functions() {
         &state,
         &runtime,
         &cache,
-        &guest,
+        &vmctl,
+        &fake_vmspawn,
         &["image", "ls", "--output", "json"],
     )
     .as_array()
@@ -314,7 +318,8 @@ fn bridge_drives_every_command_through_generated_functions() {
         &state,
         &runtime,
         &cache,
-        &guest,
+        &vmctl,
+        &fake_vmspawn,
         &["machine", "inspect", "b1", "--output", "json"],
     );
     assert_eq!(cli_inspect[0]["id"], machine_id);
@@ -388,7 +393,14 @@ fn bridge_drives_every_command_through_generated_functions() {
     let collected = logs.collect().expect("logs collect");
     assert_eq!(collected.stderr, Vec::<u8>::new());
     assert_eq!(collected.exit_code, None);
-    let cli_logs = cli(&state, &runtime, &cache, &guest, &["machine", "logs", "b1"]);
+    let cli_logs = cli(
+        &state,
+        &runtime,
+        &cache,
+        &vmctl,
+        &fake_vmspawn,
+        &["machine", "logs", "b1"],
+    );
     assert!(
         cli_logs.status.success(),
         "vmctl logs: {}",
@@ -537,7 +549,8 @@ fn bridge_drives_every_command_through_generated_functions() {
         &state,
         &runtime,
         &cache,
-        &guest,
+        &vmctl,
+        &fake_vmspawn,
         &["machine", "inspect", name, "--output", "json"],
     );
     assert_eq!(cli_output.stdout, b"[]\n");

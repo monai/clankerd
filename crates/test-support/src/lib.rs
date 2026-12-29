@@ -57,5 +57,15 @@ pub fn build_binary(package: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("cargo reported no executable for {package}"))
 }
 
+/// Path of the built internal fake vmspawn in the Cargo test profile directory.
+pub fn built_fake_vmspawn() -> PathBuf {
+    let executable = std::env::current_exe().expect("current test executable");
+    let profile = executable
+        .parent()
+        .and_then(|deps| deps.parent())
+        .expect("Cargo test profile directory");
+    profile.join("clankerd-internal-fake-vmspawn")
+}
+
 #[cfg(unix)]
 pub mod process;

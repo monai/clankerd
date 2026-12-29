@@ -2,27 +2,42 @@
 //! directory, and the VMM runs the workload as a host process serving the
 //! real guest protocol.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use std::io::{Read, Write};
+use std::sync::Mutex;
 
-use libclankerd::vmm::InternalFakeVmm;
+use clankerd_commands::{CommonEngineOptions, EngineOptions};
 use libclankerd::{
-    BaseDiskPopulator, Engine, EngineConfig, ExecConfig, HostConfig, InternalFakePopulator,
-    MachineConfig, MachineHandle, MachineStatus,
+    BaseDiskPopulator, Engine, ExecConfig, HostConfig, InternalFakePopulator, MachineConfig,
+    MachineHandle, MachineStatus,
 };
 
-fn fake_engine(dir: &tempfile::TempDir) -> Engine {
-    let vmctl = test_support::build_binary("vmctl");
-    let mut cfg = EngineConfig::new(dir.path().join("state"), dir.path().join("run"));
-    cfg.vmm = std::sync::Arc::new(InternalFakeVmm::new(&vmctl));
-    cfg.start_timeout = Duration::from_secs(20);
+static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+fn internal_fake_engine(dir: &tempfile::TempDir) -> Engine {
+    // SAFETY: every test holds TEST_LOCK while the process-global environment is changed.
+    unsafe { std::env::set_var("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1") };
+    let options = EngineOptions {
+        common: CommonEngineOptions {
+            state_dir: Some(dir.path().join("state")),
+            insecure_registries: Vec::new(),
+        },
+        runtime_dir: Some(dir.path().join("run")),
+        cache_dir: None,
+        internal_vmspawn: Some(PathBuf::from(env!(
+            "CARGO_BIN_EXE_clankerd-internal-fake-vmspawn"
+        ))),
+        ..Default::default()
+    };
+    let mut cfg = options.config(false).unwrap();
+    cfg.cache_dir = None;
     Engine::new(cfg).unwrap()
 }
 
-/// A running fake machine whose workload just sleeps, ready for exec.
-fn running_fake(engine: &Engine, name: &str) -> MachineHandle {
+/// A running internal fake machine whose workload just sleeps, ready for exec.
+fn running_internal_fake(engine: &Engine, name: &str) -> MachineHandle {
     let machine = engine
         .create(
             Some(name),
@@ -63,7 +78,8 @@ fn build_tar(entries: &[(&str, &str)]) -> Vec<u8> {
 }
 
 #[test]
-fn fake_populator_unpacks_into_a_plain_directory() {
+fn internal_fake_populator_unpacks_into_a_plain_directory() {
+    let _guard = TEST_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().join("base.ext4");
     std::fs::File::create(&base).unwrap();
@@ -85,7 +101,8 @@ fn fake_populator_unpacks_into_a_plain_directory() {
 }
 
 #[test]
-fn fake_populator_rejects_case_clashes_naming_both() {
+fn internal_fake_populator_rejects_case_clashes_naming_both() {
+    let _guard = TEST_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().join("base.ext4");
     std::fs::File::create(&base).unwrap();
@@ -101,13 +118,10 @@ fn fake_populator_rejects_case_clashes_naming_both() {
 }
 
 #[test]
-fn fake_vmm_runs_workload_as_host_process_and_stops() {
+fn internal_fake_vmm_runs_workload_as_host_process_and_stops() {
+    let _guard = TEST_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let vmctl = test_support::build_binary("vmctl");
-    let mut cfg = EngineConfig::new(dir.path().join("state"), dir.path().join("run"));
-    cfg.vmm = std::sync::Arc::new(InternalFakeVmm::new(&vmctl));
-    cfg.start_timeout = Duration::from_secs(20);
-    let engine = Engine::new(cfg).unwrap();
+    let engine = internal_fake_engine(&dir);
     let machine = engine
         .create(
             Some("fake1"),
@@ -149,10 +163,11 @@ fn fake_vmm_runs_workload_as_host_process_and_stops() {
 }
 
 #[test]
-fn fake_exec_separates_streams_returns_exit_code_and_honours_stdin() {
+fn internal_fake_exec_separates_streams_returns_exit_code_and_honours_stdin() {
+    let _guard = TEST_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let engine = fake_engine(&dir);
-    let machine = running_fake(&engine, "exec1");
+    let engine = internal_fake_engine(&dir);
+    let machine = running_internal_fake(&engine, "exec1");
 
     let exec = machine
         .exec_create(ExecConfig {
@@ -188,10 +203,11 @@ fn fake_exec_separates_streams_returns_exit_code_and_honours_stdin() {
 }
 
 #[test]
-fn fake_exec_is_refused_when_the_machine_is_not_running() {
+fn internal_fake_exec_is_refused_when_the_machine_is_not_running() {
+    let _guard = TEST_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let engine = fake_engine(&dir);
-    let machine = running_fake(&engine, "exec2");
+    let engine = internal_fake_engine(&dir);
+    let machine = running_internal_fake(&engine, "exec2");
     machine.stop(Duration::from_secs(10)).unwrap();
     let err = machine
         .exec_create(ExecConfig {
@@ -208,10 +224,11 @@ fn fake_exec_is_refused_when_the_machine_is_not_running() {
 }
 
 #[test]
-fn fake_exec_tty_has_a_terminal_and_kill_reports_signal_deaths() {
+fn internal_fake_exec_tty_has_a_terminal_and_kill_reports_signal_deaths() {
+    let _guard = TEST_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let engine = fake_engine(&dir);
-    let machine = running_fake(&engine, "exec3");
+    let engine = internal_fake_engine(&dir);
+    let machine = running_internal_fake(&engine, "exec3");
 
     // TTY: real terminal with the requested size, then a resize.
     let exec = machine
@@ -304,10 +321,11 @@ fn fake_exec_tty_has_a_terminal_and_kill_reports_signal_deaths() {
 }
 
 #[test]
-fn fake_exec_applies_env_and_reports_missing_binary_as_127() {
+fn internal_fake_exec_applies_env_and_reports_missing_binary_as_127() {
+    let _guard = TEST_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let engine = fake_engine(&dir);
-    let machine = running_fake(&engine, "exec4");
+    let engine = internal_fake_engine(&dir);
+    let machine = running_internal_fake(&engine, "exec4");
 
     let exec = machine
         .exec_create(ExecConfig {
@@ -335,10 +353,11 @@ fn fake_exec_applies_env_and_reports_missing_binary_as_127() {
 }
 
 #[test]
-fn fake_exec_tty_ignores_a_leading_eot_before_input() {
+fn internal_fake_exec_tty_ignores_a_leading_eot_before_input() {
+    let _guard = TEST_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let engine = fake_engine(&dir);
-    let machine = running_fake(&engine, "exec5");
+    let engine = internal_fake_engine(&dir);
+    let machine = running_internal_fake(&engine, "exec5");
     let exec = machine
         .exec_create(ExecConfig {
             cmd: vec!["sh".into(), "-c".into(), "read x; echo got:$x".into()],

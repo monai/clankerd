@@ -148,13 +148,22 @@ def expected_asset_names(base: str) -> set[str]:
 
 def substitute_expected(template: str, channel: str) -> str:
     info = CHANNELS[channel]
-    return (
-        template.replace("__DIR__", info["directory"])
-        .replace("__CLI__", info["cli"])
-        .replace("__MCP__", info["mcp"])
-        .replace("__LABEL__", info["helper_label"])
-        .replace("__HELPER__", info["helper_program"])
-    )
+    out = []
+    for line in template.splitlines(keepends=True):
+        if "__FAKE_GUESTD__" in line or "__FAKE_VMSPAWN__" in line:
+            if channel != "dev":
+                continue
+            line = line.replace("__FAKE_GUESTD__", "clankerd-internal-fake-guestd")
+            line = line.replace("__FAKE_VMSPAWN__", "clankerd-internal-fake-vmspawn")
+        line = (
+            line.replace("__DIR__", info["directory"])
+            .replace("__CLI__", info["cli"])
+            .replace("__MCP__", info["mcp"])
+            .replace("__LABEL__", info["helper_label"])
+            .replace("__HELPER__", info["helper_program"])
+        )
+        out.append(line)
+    return "".join(out)
 
 
 def file_only(entries: list[str]) -> list[str]:
@@ -233,7 +242,7 @@ def check_default_state(cli, channel, fail):
         runtime = home / "runtime"
         env = {**os.environ, "HOME": str(home), "CLANKERD_RUNTIME_DIR": str(runtime)}
         for var in ("CLANKERD_STATE_DIR", "CLANKERD_CACHE_DIR",
-                    "CLANKERD_INTERNAL_HYPERVISOR", "CLANKERD_INTERNAL_FAKE_GUEST",
+                    "CLANKERD_INTERNAL_FAKE_HYPERVISOR",
                     "CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
                     "CLANKERD_INTERNAL_LOCAL_GUESTD"):
             env.pop(var, None)
@@ -267,7 +276,7 @@ def sudo_env(args, env):
 
 
 def check_fake_journey(cli, fake_env, channel, label, fail):
-    """Fake-hypervisor journey for one packaged CLI: image, network, volume,
+    """Internal fake hypervisor journey for one packaged CLI: image, network, volume,
     lifecycle, logs, exec (plain, stdin, terminal), stop/kill/restart/remove.
     Cleans up only what it created."""
     name = "ck-life"
@@ -356,7 +365,7 @@ def restore_helper(cli, channel, was_registered, base_env, fail):
             fail(f"{channel}-helper-restore", "helper as found: not registered", f"exit {removed.returncode}: {removed.stdout} {removed.stderr}")
 
 
-def check_helper(prefix, channel, info, base_env, fake_env, fail):
+def check_helper(prefix, channel, info, base_env, fail):
     """Helper install/status/reinstall/uninstall, as root via sudo."""
     cli = str(prefix / f"bin/{info['cli']}")
     helper_file = Path("/Library/PrivilegedHelperTools") / helper_program(channel)
@@ -584,14 +593,20 @@ def main(argv=None) -> int:
             # Mach-O signatures and rpaths, from the extracted tree. The
             # dylibs carry no archive rpath: libkrun dlopens libkrunfw
             # through the executable's archive rpath.
-            for relative, want in [
+            macho_files = [
                 (f"bin/{info['cli']}", f"@executable_path/../lib/{info['directory']}"),
                 (f"bin/{info['mcp']}", f"@executable_path/../lib/{info['directory']}"),
                 (f"libexec/{info['directory']}/clankerd-vmspawn", f"@executable_path/../../lib/{info['directory']}"),
                 (f"libexec/{info['directory']}/{info['helper_program']}", f"@executable_path/../../lib/{info['directory']}"),
                 (f"lib/{info['directory']}/libkrun.1.dylib", None),
                 (f"lib/{info['directory']}/libkrunfw.5.dylib", None),
-            ]:
+            ]
+            if channel == "dev":
+                macho_files.extend([
+                    (f"libexec/{info['directory']}/clankerd-internal-fake-vmspawn", f"@executable_path/../../lib/{info['directory']}"),
+                    (f"libexec/{info['directory']}/clankerd-internal-fake-guestd", f"@executable_path/../../lib/{info['directory']}"),
+                ])
+            for relative, want in macho_files:
                 check_macho(prefix / relative, info, want, fail)
             readme_path = prefix / f"share/doc/{info['directory']}/README.md"
             readme = readme_path.read_text() if readme_path.is_file() else ""
@@ -617,21 +632,22 @@ def main(argv=None) -> int:
                 "CLANKERD_CACHE_DIR": str(cache),
             }
             for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
-                        "CLANKERD_INTERNAL_LOCAL_GUESTD"):
+                        "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
                 base_env.pop(var, None)
-            fake_env = {**base_env, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
-            check_fake_journey(archive_cli, fake_env, channel, f"{channel}-archive", fail)
-            real_env = {k: v for k, v in base_env.items() if k != "CLANKERD_INTERNAL_HYPERVISOR"}
-            real = run([archive_cli, "machine", "run", "--network", "none", "alpine:3.20", "true"], env=real_env, timeout=300)
-            check_real(channel, info, real, fail)
-            check_helper(prefix, channel, info, base_env, fake_env, fail)
+            if channel == "dev":
+                fake_env = {**base_env, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
+                check_fake_journey(archive_cli, fake_env, channel, f"{channel}-archive", fail)
+                real = run([archive_cli, "machine", "run", "--network", "none", "alpine:3.20", "true"], env=base_env, timeout=300)
+                check_real(channel, info, real, fail)
+            check_helper(prefix, channel, info, base_env, fail)
             link = Path("/usr/local/bin") / info["cli"]
             target = prefix / f"bin/{info['cli']}"
             if not make_local_link(link, target, fail):
                 continue
             created_links.append((link, target))
-            via_link = run([str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=real_env, timeout=300)
-            check_real(f"{channel}-symlink", info, via_link, fail)
+            if channel == "dev":
+                via_link = run([str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=base_env, timeout=300)
+                check_real(f"{channel}-symlink", info, via_link, fail)
             link_version = run([str(link), "--version"], timeout=60)
             if link_version.returncode != 0 or not version_output_ok(link_version.stdout, channel, version):
                 fail(f"{channel}-symlink-version", f"symlinked --version {version} ({channel})", f"exit {link_version.returncode}: {link_version.stdout} {link_version.stderr}")
@@ -660,14 +676,20 @@ def main(argv=None) -> int:
                     if extracted.returncode != 0 or extracted.stdout.strip() != info["helper_label"]:
                         fail("bundle-plist-label", f"plist Label {info['helper_label']}",
                              f"exit {extracted.returncode}: {extracted.stdout} {extracted.stderr}")
-                for relative in [
+                bundle_machos = [
                     f"Contents/Helpers/{info['cli']}",
                     f"Contents/Helpers/{info['mcp']}",
                     "Contents/Helpers/clankerd-vmspawn",
                     f"Contents/Helpers/{info['helper_program']}",
                     "Contents/Frameworks/libkrun.1.dylib",
                     "Contents/Frameworks/libkrunfw.5.dylib",
-                ]:
+                ]
+                if channel == "dev":
+                    bundle_machos.extend([
+                        "Contents/Helpers/clankerd-internal-fake-vmspawn",
+                        "Contents/Helpers/clankerd-internal-fake-guestd",
+                    ])
+                for relative in bundle_machos:
                     check_macho(app / relative, info, "@executable_path/../Frameworks", fail)
                 check_version(str(bundle_cli), channel, version, fail, f"{channel}-bundle-version")
                 bundle_mcp = app / "Contents/Helpers" / info["mcp"]
@@ -683,22 +705,24 @@ def main(argv=None) -> int:
                     "CLANKERD_CACHE_DIR": str(root / "cache"),
                 }
                 for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
-                            "CLANKERD_INTERNAL_LOCAL_GUESTD"):
+                            "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
                     bundle_base.pop(var, None)
-                bundle_fake = {**bundle_base, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
-                check_fake_journey(str(bundle_cli), bundle_fake, channel, f"{channel}-bundle", fail)
-                bundle_real = run([str(bundle_cli), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=bundle_base, timeout=300)
-                check_real(f"bundle-{channel}", info, bundle_real, fail)
+                if channel == "dev":
+                    bundle_fake = {**bundle_base, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
+                    check_fake_journey(str(bundle_cli), bundle_fake, channel, f"{channel}-bundle", fail)
+                    bundle_real = run([str(bundle_cli), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=bundle_base, timeout=300)
+                    check_real(f"bundle-{channel}", info, bundle_real, fail)
                 if make_local_link(link, bundle_cli, fail):
                     try:
-                        via_bundle_link = run([str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=bundle_base, timeout=300)
-                        check_real(f"bundle-{channel}-symlink", info, via_bundle_link, fail)
+                        if channel == "dev":
+                            via_bundle_link = run([str(link), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=bundle_base, timeout=300)
+                            check_real(f"bundle-{channel}-symlink", info, via_bundle_link, fail)
                         link_version = run([str(link), "--version"], timeout=60)
                         if link_version.returncode != 0 or not version_output_ok(link_version.stdout, channel, version):
                             fail(f"{channel}-bundle-symlink-version", f"symlinked --version {version} ({channel})", f"exit {link_version.returncode}: {link_version.stdout} {link_version.stderr}")
                     finally:
                         remove_local_link(link, bundle_cli)
-                if True:
+                if channel == "dev":
                     # An archive and its channel's bundle share one state.
                     shared_state = root / f"state-bundle-shared-{channel}"
                     shared_runtime = root / f"run-bundle-shared-{channel}"
@@ -709,9 +733,9 @@ def main(argv=None) -> int:
                         "CLANKERD_CACHE_DIR": str(root / "cache"),
                     }
                     for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
-                                "CLANKERD_INTERNAL_LOCAL_GUESTD"):
+                                "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
                         shared_base.pop(var, None)
-                    shared_fake = {**shared_base, "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
+                    shared_fake = {**shared_base, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
                     shared_name = "ck-bundle-shared"
                     run([str(prefix / f"bin/{info['cli']}"), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
                     try:
@@ -720,7 +744,7 @@ def main(argv=None) -> int:
                             env=shared_fake, timeout=600,
                         )
                         if created_machine.returncode != 0:
-                            fail(f"{channel}-bundle-shared-create", "archive vmctl creates a machine under the fake",
+                            fail(f"{channel}-bundle-shared-create", "archive vmctl creates a machine under the internal fake hypervisor",
                                  f"exit {created_machine.returncode}: {created_machine.stdout} {created_machine.stderr}")
                         else:
                             listed = run([str(bundle_cli), "machine", "ls", "--all", "--output", "json"], env=shared_fake, timeout=300)
@@ -734,6 +758,39 @@ def main(argv=None) -> int:
                                      f"exit {listed.returncode}: {listed.stdout} {listed.stderr}")
                     finally:
                         run([str(bundle_cli), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
+
+        # Channels side by side: the dev archive creates a machine under the
+        # internal fake hypervisor; the stable archive ls does not see it and
+        # the dev archive ls does.
+        side_state = root / "state-side"
+        side_runtime = root / "run-side"
+        side_base = {
+            **os.environ,
+            "CLANKERD_STATE_DIR": str(side_state),
+            "CLANKERD_RUNTIME_DIR": str(side_runtime),
+            "CLANKERD_CACHE_DIR": str(root / "cache"),
+        }
+        for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL",
+                    "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+            side_base.pop(var, None)
+        side_dev = {**side_base, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
+        dev_cli = str(prefix / f"bin/{CHANNELS['dev']['cli']}")
+        stable_cli = str(prefix / f"bin/{CHANNELS['stable']['cli']}")
+        side_name = "ck-side-dev"
+        run([dev_cli, "machine", "rm", "-f", side_name], env=side_dev, timeout=120)
+        try:
+            created = run([dev_cli, "machine", "create", "--name", side_name, "alpine:3.20", "true"], env=side_dev, timeout=600)
+            if created.returncode != 0:
+                fail("side-by-side-state-create", "dev archive create exits 0", f"exit {created.returncode}: {created.stdout} {created.stderr}")
+            else:
+                stable_ls = run([stable_cli, "machine", "ls", "--all", "--output", "json"], env=side_base, timeout=120)
+                if side_name in names_from_json_list(stable_ls.stdout):
+                    fail("side-by-side-state", "stable ls does not list dev machine", stable_ls.stdout[:300])
+                dev_ls = run([dev_cli, "machine", "ls", "--all", "--output", "json"], env=side_dev, timeout=120)
+                if side_name not in names_from_json_list(dev_ls.stdout):
+                    fail("side-by-side-state", "dev ls lists dev machine", dev_ls.stdout[:300])
+        finally:
+            run([dev_cli, "machine", "rm", "-f", side_name], env=side_dev, timeout=120)
         for link, target in reversed(created_links):
             remove_local_link(link, target)
 
@@ -743,7 +800,11 @@ def main(argv=None) -> int:
         side_root = Path(side_temp)
         side_envs = {}
         for channel in ("stable", "dev"):
-            side_envs[channel] = {**os.environ, "CLANKERD_STATE_DIR": str(side_root / f"state-{channel}"), "CLANKERD_RUNTIME_DIR": str(side_root / f"run-{channel}"), "CLANKERD_CACHE_DIR": str(side_root / "cache"), "CLANKERD_INTERNAL_HYPERVISOR": "fake"}
+            env = {**os.environ, "CLANKERD_STATE_DIR": str(side_root / f"state-{channel}"), "CLANKERD_RUNTIME_DIR": str(side_root / f"run-{channel}"), "CLANKERD_CACHE_DIR": str(side_root / "cache")}
+            for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_VMSPAWN_LOCAL", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+                env.pop(var, None)
+            side_envs[channel] = env
+        side_envs["dev"]["CLANKERD_INTERNAL_FAKE_HYPERVISOR"] = "1"
         was = {channel: helper_registered(channel) for channel in ("stable", "dev")}
         try:
             for channel in ("stable", "dev"):
@@ -755,18 +816,7 @@ def main(argv=None) -> int:
             removed = sudo_env([artifact_cli("stable"), "helper", "uninstall"], side_envs["stable"])
             if removed.returncode != 0 or helper_registered("stable") or not helper_registered("dev"):
                 fail("side-by-side-helper-uninstall", "stable uninstall leaves dev registered", f"exit {removed.returncode}: stable={helper_registered('stable')} dev={helper_registered('dev')}")
-            created = run([artifact_cli("stable"), "machine", "create", "--name", "ck-side-stable", "alpine:3.20", "true"], env=side_envs["stable"], timeout=600)
-            if created.returncode != 0:
-                fail("side-by-side-state-create", "stable create exits 0", f"exit {created.returncode}: {created.stdout} {created.stderr}")
-            else:
-                dev_ls = run([artifact_cli("dev"), "machine", "ls", "--all", "--output", "json"], env=side_envs["dev"], timeout=120)
-                if "ck-side-stable" in names_from_json_list(dev_ls.stdout):
-                    fail("side-by-side-state", "dev ls does not list stable machine", dev_ls.stdout[:300])
-                stable_ls = run([artifact_cli("stable"), "machine", "ls", "--all", "--output", "json"], env=side_envs["stable"], timeout=120)
-                if "ck-side-stable" not in names_from_json_list(stable_ls.stdout):
-                    fail("side-by-side-state", "stable ls lists ck-side-stable", stable_ls.stdout[:300])
         finally:
-            run([artifact_cli("stable"), "machine", "rm", "-f", "ck-side-stable"], env=side_envs["stable"], timeout=120)
             for channel in ("stable", "dev"):
                 restore_helper(artifact_cli(channel), channel, was[channel], side_envs[channel], fail)
     bad = run(["cmake", "--preset", args.channel,

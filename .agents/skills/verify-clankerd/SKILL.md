@@ -46,7 +46,7 @@ Use exact revision identifiers and actual results in a real handoff. Read the ch
 `verify-package` is the one command that proves the packaged binaries. From
 the `stable` preset it builds both channels' `release` and `bundle-payload`
 outputs and checks both layouts of both channels: version/channel, the
-fake-hypervisor lifecycle, exec with and without a terminal, volumes,
+internal fake hypervisor machine flows for dev, exec with and without a terminal, volumes,
 networks and images, side-by-side state and helpers, helper
 install/status/reinstall/uninstall, MCP seeing
 CLI changes, archive
@@ -67,8 +67,8 @@ default state. The `dev` and `stable` presets do not require Homebrew.
 
 Machine flows on a Mac without nested virtualization (for example the
 packaging VM, where real boots fail with a `Hypervisor.framework` error) are
-proved with the **internal fake hypervisor**, selected by
-`CLANKERD_INTERNAL_HYPERVISOR=fake`. The fake runs workloads and exec as
+proved in dev builds with the **internal fake hypervisor**, selected by
+`CLANKERD_INTERNAL_FAKE_HYPERVISOR=1`. It runs workloads and exec as
 local host processes in a per-machine scratch directory, uses a plain
 directory as the root disk, attaches no network and reports no IP address.
 It is internal and unsupported: hidden from `--help`,
@@ -76,8 +76,8 @@ It is internal and unsupported: hidden from `--help`,
 `clankerd-ffi` `bridge` test use it. Keep the real-hypervisor host journeys
 below (`verify-host-lifecycle`, `verify-host-networking`, `verify-host-mcp`,
 `test-native`) for real Macs with nested virtualization, where guest boots,
-network traffic and signing identities are actually exercised. A fake pass
-is not proof of a real boot.
+network traffic and signing identities are actually exercised. An internal
+fake hypervisor pass is not proof of a real boot.
 
 ## Networking check
 

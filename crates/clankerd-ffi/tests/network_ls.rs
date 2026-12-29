@@ -5,9 +5,12 @@ use libclankerd::VirtualNetworkMode;
 #[test]
 fn network_ls_lists_networks_created_through_the_engine() {
     let dir = tempfile::tempdir().expect("temp state dir");
+    let fake_vmspawn = test_support::built_fake_vmspawn();
     // SAFETY: this test binary runs a single test.
     unsafe {
         std::env::set_var("CLANKERD_STATE_DIR", dir.path());
+        std::env::set_var("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1");
+        std::env::set_var("CLANKERD_INTERNAL_VMSPAWN", &fake_vmspawn);
         std::env::remove_var("CLANKERD_RUNTIME_DIR");
         std::env::remove_var("CLANKERD_CACHE_DIR");
     }

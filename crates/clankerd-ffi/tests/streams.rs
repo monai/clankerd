@@ -7,7 +7,7 @@
 //! is ready, so one poll runs each call to completion.
 
 use clankerd_ffi::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::task::{Context, Poll, Waker};
 // Poll is used by name in block_on below.
@@ -26,24 +26,29 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
     }
 }
 
-fn setup() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf, PathBuf) {
+fn setup() -> (
+    tempfile::TempDir,
+    PathBuf,
+    PathBuf,
+    PathBuf,
+    PathBuf,
+    PathBuf,
+) {
     let scratch = tempfile::tempdir().expect("scratch dir");
     let state = scratch.path().join("state");
     let runtime = scratch.path().join("runtime");
     let cache = scratch.path().join("cache");
-    let guest: PathBuf = match std::env::var_os("CLANKERD_INTERNAL_FAKE_GUEST") {
-        Some(guest) if Path::new(&guest).is_file() => PathBuf::from(guest),
-        _ => test_support::build_binary("vmctl"),
-    };
+    let vmctl = test_support::build_binary("vmctl");
+    let fake_vmspawn = test_support::built_fake_vmspawn();
     // SAFETY: single test in this binary.
     unsafe {
-        std::env::set_var("CLANKERD_INTERNAL_HYPERVISOR", "fake");
+        std::env::set_var("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1");
+        std::env::set_var("CLANKERD_INTERNAL_VMSPAWN", &fake_vmspawn);
         std::env::set_var("CLANKERD_STATE_DIR", &state);
         std::env::set_var("CLANKERD_RUNTIME_DIR", &runtime);
         std::env::set_var("CLANKERD_CACHE_DIR", &cache);
-        std::env::set_var("CLANKERD_INTERNAL_FAKE_GUEST", &guest);
     }
-    (scratch, state, runtime, cache, guest)
+    (scratch, state, runtime, cache, vmctl, fake_vmspawn)
 }
 
 fn run_args(name: &str, cmd: &[&str]) -> MachineRunArgs {
@@ -72,7 +77,7 @@ fn run_args(name: &str, cmd: &[&str]) -> MachineRunArgs {
 #[test]
 fn engine_open_refresh_events_and_helper_status() {
     let _guard = TEST_LOCK.lock().unwrap();
-    let (_scratch, state, _runtime, _cache, _guest) = setup();
+    let (_scratch, state, _runtime, _cache, _vmctl, _fake_vmspawn) = setup();
     std::fs::create_dir_all(&state).expect("state dir");
 
     let engine = engine_open(BridgeEngineOptions {
@@ -145,7 +150,7 @@ fn engine_open_refresh_events_and_helper_status() {
 #[test]
 fn exec_next_chunks_stdin_and_logs_next() {
     let _guard = TEST_LOCK.lock().unwrap();
-    let (_scratch, state, runtime, cache, guest) = setup();
+    let (_scratch, state, runtime, cache, vmctl, fake_vmspawn) = setup();
     std::fs::create_dir_all(&state).expect("state dir");
     assert!(matches!(
         machine_run(run_args("s1", &["sleep", "600"])).expect("detached run"),
@@ -218,13 +223,13 @@ fn exec_next_chunks_stdin_and_logs_next() {
     while let Some(chunk) = block_on(logs.next()).expect("logs next") {
         bytes.extend(chunk);
     }
-    let cli = Command::new(&guest)
+    let cli = Command::new(&vmctl)
         .args(["--state-dir", state.to_str().unwrap()])
         .args(["--runtime-dir", runtime.to_str().unwrap()])
         .args(["--cache-dir", cache.to_str().unwrap()])
         .args(["machine", "logs", "s1"])
-        .env("CLANKERD_INTERNAL_HYPERVISOR", "fake")
-        .env("CLANKERD_INTERNAL_FAKE_GUEST", &guest)
+        .env("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1")
+        .env("CLANKERD_INTERNAL_VMSPAWN", &fake_vmspawn)
         .output()
         .expect("vmctl logs");
     assert!(cli.status.success());

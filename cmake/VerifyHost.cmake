@@ -1,4 +1,8 @@
-foreach(program vmctl clankerd-mcp clankerd-vmspawn clankerd-network)
+set(verify_programs vmctl clankerd-mcp clankerd-vmspawn clankerd-network)
+if(CKBUILD_CHANNEL STREQUAL "dev")
+    list(APPEND verify_programs clankerd-internal-fake-vmspawn clankerd-internal-fake-guestd)
+endif()
+foreach(program ${verify_programs})
     # Published names follow the channel (see Publish.cmake).
     if(program STREQUAL "vmctl")
         set(published "${CKBUILD_CLI_PROGRAM}")

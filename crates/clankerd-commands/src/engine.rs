@@ -1,9 +1,11 @@
 use crate::EngineOptions;
+#[cfg(not(clankerd_stable))]
+use libclankerd::InternalFakePopulator;
 use libclankerd::network::NetworkAttachmentManager;
-use libclankerd::vmm::{InternalFakeVmm, InternalLocalProcessVmm, VmspawnVmm};
-use libclankerd::{
-    EngineConfig, InternalFakePopulator, InternalLocalGuestdPopulator, VmspawnPopulator,
-};
+#[cfg(not(clankerd_stable))]
+use libclankerd::vmm::InternalFakeVmm;
+use libclankerd::vmm::{InternalLocalProcessVmm, VmspawnVmm};
+use libclankerd::{EngineConfig, InternalLocalGuestdPopulator, VmspawnPopulator};
 use std::{path::PathBuf, sync::Arc};
 
 impl EngineOptions {
@@ -45,8 +47,11 @@ impl EngineOptions {
             cfg.runtime_dir = runtime.clone();
         }
         cfg.insecure_registries = self.common.insecure_registries.clone();
+        #[cfg(not(clankerd_stable))]
         let internal_fake =
-            std::env::var_os("CLANKERD_INTERNAL_HYPERVISOR").is_some_and(|v| v == "fake");
+            std::env::var_os("CLANKERD_INTERNAL_FAKE_HYPERVISOR").is_some_and(|v| v == "1");
+        #[cfg(clankerd_stable)]
+        let internal_fake = false;
         let internal_local =
             std::env::var_os("CLANKERD_INTERNAL_VMSPAWN_LOCAL").is_some_and(|v| v == "1");
         let use_vmspawn = self.internal_local_guestd.is_none()
@@ -65,14 +70,8 @@ impl EngineOptions {
             None
         };
         if internal_fake {
-            // The fake guest is an executable in `--internal-fake-guest`
-            // mode; callers whose executable is not one (a test binary, a
-            // Swift binary) name vmctl through this internal variable.
-            let guest = std::env::var_os("CLANKERD_INTERNAL_FAKE_GUEST")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| std::env::current_exe().expect("current executable path"));
-            cfg.vmm = Arc::new(InternalFakeVmm::new(guest));
-            cfg.populator = Some(Arc::new(InternalFakePopulator::new()));
+            #[cfg(not(clankerd_stable))]
+            configure_internal_fake(&mut cfg, self.internal_vmspawn.as_ref());
         } else if let Some(guestd) = &self.internal_local_guestd {
             cfg.vmm = Arc::new(InternalLocalProcessVmm::new(guestd));
             if let Some(root) = &self.internal_guest_management_environment_source {
@@ -109,4 +108,15 @@ impl EngineOptions {
         }
         Ok(cfg)
     }
+}
+
+#[cfg(not(clankerd_stable))]
+fn configure_internal_fake(cfg: &mut EngineConfig, internal_vmspawn: Option<&PathBuf>) {
+    let layout = crate::locate_layout(
+        &std::fs::canonicalize(std::env::current_exe().expect("current executable path"))
+            .expect("resolve current executable through symlinks"),
+    );
+    let fake_vmspawn = internal_vmspawn.cloned().unwrap_or(layout.fake_vmspawn);
+    cfg.vmm = Arc::new(InternalFakeVmm::new(fake_vmspawn));
+    cfg.populator = Some(Arc::new(InternalFakePopulator::new()));
 }

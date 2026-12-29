@@ -123,6 +123,8 @@ class BundleNaming(unittest.TestCase):
             [
                 "Contents/Frameworks/libkrun.1.dylib",
                 "Contents/Frameworks/libkrunfw.5.dylib",
+                "Contents/Helpers/clankerd-internal-fake-guestd",
+                "Contents/Helpers/clankerd-internal-fake-vmspawn",
                 "Contents/Helpers/clankerd-mcp-dev",
                 "Contents/Helpers/clankerd-network-dev",
                 "Contents/Helpers/clankerd-vmspawn",

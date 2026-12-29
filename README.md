@@ -72,7 +72,7 @@ These CMake targets are macOS-only and use the `dev` or `stable` preset:
 - `verify-package` is one command for a full packaging check. From the
   `stable` preset it builds both channels' `release` and `bundle-payload`
   outputs, then checks both layouts of both channels — version/channel,
-  fake-hypervisor lifecycle, exec, volumes, networks and images, helper
+  internal fake hypervisor machine flows for dev, exec, volumes, networks and images, helper
   install/status/reinstall/uninstall, MCP seeing
   CLI changes, signatures, entitlements,
   checksums, no Homebrew paths and symlinked CLIs. It prints only
@@ -372,8 +372,8 @@ For Linux coverage, run the `coverage` CMake target. Reports are written to
 macOS-only paths; unprivileged runs also omit mounted-filesystem tests.
 
 On a Mac, run `verify-package` (from the `stable` preset) for the packaged
-binaries in both channels and layouts with the internal fake hypervisor, and
-`bridge-smoke` for the typed Swift bridge. For real Hypervisor.framework
+binaries in both channels and layouts, with internal fake hypervisor machine
+flows only in dev, and `bridge-smoke` for the typed Swift bridge. For real Hypervisor.framework
 boots, build the signed bundle and run `test-native` for bind semantics,
 `verify-host-lifecycle` for lifecycle assertions, or `verify-host-networking`
 for the one-command networking check (starts and stops, subnet choice,

@@ -1,4 +1,4 @@
-//! The internal fake [`BaseDiskPopulator`]: the root disk is a plain
+//! Internal: for clankerd's own tests. Not supported. The fake [`BaseDiskPopulator`]: the root disk is a plain
 //! directory filled by unpacking the merged image tar on the host.
 //!
 //! Files are unpacked but never executed. Ownership and device nodes are

@@ -140,11 +140,6 @@ fn error_record(error: &Error) -> Value {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let argv: Vec<String> = std::env::args().collect();
-    if argv.get(1).map(String::as_str) == Some("--internal-fake-guest") {
-        libclankerd::run_internal_fake_guest(&argv[2..])?;
-        return Ok(());
-    }
     let mut command = <Options as clap::CommandFactory>::command()
         .name(libclankerd::channel::MCP_PROGRAM)
         .bin_name(libclankerd::channel::MCP_PROGRAM)

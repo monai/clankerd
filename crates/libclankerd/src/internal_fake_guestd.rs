@@ -1,4 +1,4 @@
-//! The internal fake guest: serves the real `io.clankerd.Guest` varlink
+//! Internal: for clankerd's own tests. Not supported. The fake guest daemon: serves the real `io.clankerd.Guest` varlink
 //! protocol on the machine socket, but runs the workload as a host process
 //! in the machine's scratch directory instead of inside a VM. Stdout and
 //! stderr are inherited from this process's console file, so `logs` shows
@@ -103,7 +103,7 @@ fn params<T: serde::de::DeserializeOwned>(call: &Call) -> Result<T, (&'static st
 
 /// Internal: for clankerd's own tests. Not supported.
 ///
-/// Runs the fake guest. Arguments follow `--internal-fake-guest`:
+/// Runs the fake guest daemon. Arguments are
 /// `--config WORKLOAD.json --exit-file PATH --scratch DIR`, with the guest
 /// socket inherited on fd 3 via `LISTEN_FDS=1`.
 pub fn run_internal_fake_guest(args: &[String]) -> std::io::Result<()> {
@@ -173,7 +173,7 @@ fn spawn_workload(
     attach: &Arc<AttachState>,
 ) -> (Result<Child, i32>, Option<i32>) {
     let Some((prog, rest)) = w.argv.split_first() else {
-        eprintln!("clankerd-fake-guest: no command to run");
+        eprintln!("clankerd-internal-fake-guestd: no command to run");
         return (Err(127), None);
     };
     let mut cmd = Command::new(prog);
@@ -194,7 +194,7 @@ fn spawn_workload(
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(e) => {
-            eprintln!("clankerd-fake-guest: cannot run {prog}: {e}");
+            eprintln!("clankerd-internal-fake-guestd: cannot run {prog}: {e}");
             let code = if e.kind() == std::io::ErrorKind::NotFound {
                 127
             } else {
@@ -303,7 +303,7 @@ fn supervise(
         if let Err(e) =
             std::fs::write(&tmp, code.to_string()).and_then(|()| std::fs::rename(&tmp, exit_file))
         {
-            eprintln!("clankerd-fake-guest: recording workload exit: {e}");
+            eprintln!("clankerd-internal-fake-guestd: recording workload exit: {e}");
         }
     }
     shared.cv.notify_all();

@@ -13,16 +13,6 @@ use clankerd_commands::*;
 use libclankerd::{Engine, Error, ErrorKind, MachineHandle};
 
 fn main() -> ExitCode {
-    let argv: Vec<String> = std::env::args().collect();
-    if argv.get(1).map(String::as_str) == Some("--internal-fake-guest") {
-        return match libclankerd::run_internal_fake_guest(&argv[2..]) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("clankerd-fake-guest: {e}");
-                ExitCode::from(2)
-            }
-        };
-    }
     let (engine, command, output) = match parse_invocation(std::env::args_os().collect()) {
         Ok(Invocation::Execute {
             engine,

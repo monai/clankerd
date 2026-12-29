@@ -8,17 +8,17 @@ use std::process::{Command, Stdio};
 use super::{BootHandle, BootSpec, Vmm};
 use crate::error::{Error, Result};
 
-/// Internal: for clankerd's own tests. Not supported. Runs the fake guest (this same executable, in `--internal-fake-guest` mode) as a local process; the workload runs as a host process in a per-machine scratch directory and the root disk, when present, is a plain directory the fake ignores.
+/// Internal: for clankerd's own tests. Not supported. Starts `clankerd-internal-fake-vmspawn`, which execs `clankerd-internal-fake-guestd`; the workload runs as a host process in a per-machine scratch directory and the root disk, when present, is a plain directory the fake ignores.
 #[derive(Debug)]
 pub struct InternalFakeVmm {
-    guest: PathBuf,
+    vmspawn: PathBuf,
 }
 
 impl InternalFakeVmm {
-    /// Internal: for clankerd's own tests. Not supported. Creates a fake VMM whose guest is the given executable (usually the current executable).
-    pub fn new(guest: impl Into<PathBuf>) -> Self {
+    /// Internal: for clankerd's own tests. Not supported. Creates a fake VMM whose vmspawn is the given executable.
+    pub fn new(vmspawn: impl Into<PathBuf>) -> Self {
         InternalFakeVmm {
-            guest: guest.into(),
+            vmspawn: vmspawn.into(),
         }
     }
 }
@@ -39,9 +39,8 @@ impl Vmm for InternalFakeVmm {
             .map_err(|e| Error::system(format!("binding {}: {e}", spec.guest_socket.display())))?;
         let fd = listener.as_raw_fd();
 
-        let mut cmd = Command::new(&self.guest);
-        cmd.arg("--internal-fake-guest")
-            .arg("--config")
+        let mut cmd = Command::new(&self.vmspawn);
+        cmd.arg("--config")
             .arg(&config)
             .arg("--exit-file")
             .arg(&spec.exit_file)
@@ -64,7 +63,7 @@ impl Vmm for InternalFakeVmm {
             });
         }
         let mut child = cmd.spawn().map_err(|e| {
-            Error::unavailable(format!("cannot start {}: {e}", self.guest.display()))
+            Error::unavailable(format!("cannot start {}: {e}", self.vmspawn.display()))
         })?;
         let pid = child.id();
         std::thread::spawn(move || {
