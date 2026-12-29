@@ -56,17 +56,17 @@ fn engine_options(scratch: &Path) -> ClankerdEngineOptions {
         cache_dir: Some(scratch.join("cache").to_string_lossy().into_owned()),
         runtime_dir: Some(scratch.join("runtime").to_string_lossy().into_owned()),
         insecure_registries: Some(vec![local_registry().0.addr.clone()]),
-        internal_local_guestd: Some(
+        internal_hypervisor_guestd: Some(
             test_support::prebuilt_binary("clankerd-guestd")
                 .to_string_lossy()
                 .into_owned(),
         ),
-        internal_vmspawn: Some(
+        internal_hypervisor_vmspawn: Some(
             test_support::prebuilt_binary("clankerd-vmspawn")
                 .to_string_lossy()
                 .into_owned(),
         ),
-        internal_guest_management_environment_source: Some(
+        internal_hypervisor_guest_management_environment: Some(
             crate::libclankerd::common::guest_management_environment_source()
                 .to_string_lossy()
                 .into_owned(),

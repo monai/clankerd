@@ -151,14 +151,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let environment = EngineOptions::from_env();
     let engine_options = EngineOptions {
         common: options.common,
-        internal_local_guestd: environment.internal_local_guestd,
-        internal_vmspawn: environment.internal_vmspawn,
-        internal_guest_management_environment_source: environment
-            .internal_guest_management_environment_source,
+        internal_hypervisor_guestd: environment.internal_hypervisor_guestd,
+        internal_hypervisor_vmspawn: environment.internal_hypervisor_vmspawn,
+        internal_hypervisor_guest_management_environment: environment
+            .internal_hypervisor_guest_management_environment,
         ..EngineOptions::default()
     };
     let mut config = engine_options.config(true)?;
-    if engine_options.internal_local_guestd.is_some() {
+    if engine_options.internal_hypervisor_guestd.is_some() {
         config.cache_dir = None;
     }
     let engine = Engine::new(config)?;

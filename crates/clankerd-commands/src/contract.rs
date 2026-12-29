@@ -22,27 +22,31 @@ pub struct EngineOptions {
     #[arg(long, env = "CLANKERD_RUNTIME_DIR", value_name = "DIR")]
     pub runtime_dir: Option<PathBuf>,
     /// Internal: for clankerd's own tests. Not supported. Have clankerd-vmspawn run this program instead of booting a machine.
-    #[arg(long, env = "CLANKERD_INTERNAL_LOCAL_GUESTD", hide = true)]
-    pub internal_local_guestd: Option<PathBuf>,
+    #[cfg_attr(clankerd_stable, arg(long, hide = true))]
+    #[cfg_attr(
+        not(clankerd_stable),
+        arg(long, env = "CLANKERD_INTERNAL_HYPERVISOR_GUESTD", hide = true)
+    )]
+    pub internal_hypervisor_guestd: Option<PathBuf>,
     /// Image cache directory.
     #[arg(long, env = "CLANKERD_CACHE_DIR", value_name = "DIR")]
     pub cache_dir: Option<PathBuf>,
     /// Internal: for clankerd's own tests. Not supported. Path to the clankerd-vmspawn launcher.
     #[arg(
         long,
-        env = "CLANKERD_INTERNAL_VMSPAWN",
+        env = "CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN",
         value_name = "PATH",
         hide = true
     )]
-    pub internal_vmspawn: Option<PathBuf>,
+    pub internal_hypervisor_vmspawn: Option<PathBuf>,
     /// Internal: for clankerd's own tests. Not supported. Directory containing the packaged guest management environment.
     #[arg(
         long,
-        env = "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+        env = "CLANKERD_INTERNAL_HYPERVISOR_GUEST_MANAGEMENT_ENVIRONMENT",
         value_name = "DIR",
         hide = true
     )]
-    pub internal_guest_management_environment_source: Option<PathBuf>,
+    pub internal_hypervisor_guest_management_environment: Option<PathBuf>,
 }
 
 #[derive(Args, Default)]
@@ -817,7 +821,8 @@ fn decorate(mut command: clap::Command, depth: usize, definition: Definition) ->
             };
             let group = if depth == 0 {
                 match arg.get_id().as_str() {
-                    "internal_vmspawn" | "internal_guest_management_environment_source" => {
+                    "internal_hypervisor_vmspawn"
+                    | "internal_hypervisor_guest_management_environment" => {
                         "Runtime overrides (global)"
                     }
                     _ => "Global options",

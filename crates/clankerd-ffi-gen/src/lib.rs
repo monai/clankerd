@@ -1215,9 +1215,9 @@ pub struct ClankerdEngineOptions {
     pub cache_dir: Option<String>,
     pub runtime_dir: Option<String>,
     pub insecure_registries: Option<Vec<String>>,
-    pub internal_local_guestd: Option<String>,
-    pub internal_vmspawn: Option<String>,
-    pub internal_guest_management_environment_source: Option<String>,
+    pub internal_hypervisor_guestd: Option<String>,
+    pub internal_hypervisor_vmspawn: Option<String>,
+    pub internal_hypervisor_guest_management_environment: Option<String>,
 }
 
 /// One open engine; every contract command is a method on it.
@@ -1241,14 +1241,14 @@ pub fn engine_open(options: ClankerdEngineOptions) -> Result<Arc<ClankerdEngine>
     if let Some(value) = options.insecure_registries {
         opts.common.insecure_registries = value;
     }
-    if let Some(value) = options.internal_local_guestd {
-        opts.internal_local_guestd = Some(PathBuf::from(value));
+    if let Some(value) = options.internal_hypervisor_guestd {
+        opts.internal_hypervisor_guestd = Some(PathBuf::from(value));
     }
-    if let Some(value) = options.internal_vmspawn {
-        opts.internal_vmspawn = Some(PathBuf::from(value));
+    if let Some(value) = options.internal_hypervisor_vmspawn {
+        opts.internal_hypervisor_vmspawn = Some(PathBuf::from(value));
     }
-    if let Some(value) = options.internal_guest_management_environment_source {
-        opts.internal_guest_management_environment_source = Some(PathBuf::from(value));
+    if let Some(value) = options.internal_hypervisor_guest_management_environment {
+        opts.internal_hypervisor_guest_management_environment = Some(PathBuf::from(value));
     }
     let engine = Engine::new(opts.config(true)?).map_err(ClankerdError::from)?;
     Ok(Arc::new(ClankerdEngine { engine }))

@@ -93,7 +93,10 @@ fn detached_run_ps_inspect_rm() {
 fn a_missing_helper_binary_is_reported_by_path() {
     let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
     let out = command(dir.path(), &guestd(), &["run", "img", "true"])
-        .env("CLANKERD_INTERNAL_VMSPAWN", "/no/such/clankerd-vmspawn")
+        .env(
+            "CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN",
+            "/no/such/clankerd-vmspawn",
+        )
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(1));

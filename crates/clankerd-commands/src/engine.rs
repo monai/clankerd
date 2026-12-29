@@ -25,11 +25,14 @@ impl EngineOptions {
                     .unwrap_or_default(),
             },
             runtime_dir: path("CLANKERD_RUNTIME_DIR"),
-            internal_local_guestd: path("CLANKERD_INTERNAL_LOCAL_GUESTD"),
+            #[cfg(not(clankerd_stable))]
+            internal_hypervisor_guestd: path("CLANKERD_INTERNAL_HYPERVISOR_GUESTD"),
+            #[cfg(clankerd_stable)]
+            internal_hypervisor_guestd: None,
             cache_dir: path("CLANKERD_CACHE_DIR"),
-            internal_vmspawn: path("CLANKERD_INTERNAL_VMSPAWN"),
-            internal_guest_management_environment_source: path(
-                "CLANKERD_INTERNAL_GUEST_MANAGEMENT_ENVIRONMENT_SOURCE",
+            internal_hypervisor_vmspawn: path("CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN"),
+            internal_hypervisor_guest_management_environment: path(
+                "CLANKERD_INTERNAL_HYPERVISOR_GUEST_MANAGEMENT_ENVIRONMENT",
             ),
         }
     }
@@ -44,9 +47,9 @@ impl EngineOptions {
         }
         cfg.insecure_registries = self.common.insecure_registries.clone();
         let use_vmspawn = cfg!(target_os = "macos")
-            || self.internal_vmspawn.is_some()
-            || self.internal_local_guestd.is_some();
-        let vmspawn_uses_native_defaults = use_vmspawn && self.internal_local_guestd.is_none();
+            || self.internal_hypervisor_vmspawn.is_some()
+            || self.internal_hypervisor_guestd.is_some();
+        let vmspawn_uses_native_defaults = use_vmspawn && self.internal_hypervisor_guestd.is_none();
         cfg.cache_dir = if let Some(cache) = &self.cache_dir {
             Some(cache.clone())
         } else if wants_cache
@@ -63,22 +66,25 @@ impl EngineOptions {
                 &std::fs::canonicalize(std::env::current_exe().expect("current executable path"))
                     .expect("resolve current executable through symlinks"),
             );
-            let internal_vmspawn = self.internal_vmspawn.clone().unwrap_or(layout.vmspawn);
-            let internal_guest_management_environment_source = self
-                .internal_guest_management_environment_source
+            let internal_hypervisor_vmspawn = self
+                .internal_hypervisor_vmspawn
+                .clone()
+                .unwrap_or(layout.vmspawn);
+            let internal_hypervisor_guest_management_environment = self
+                .internal_hypervisor_guest_management_environment
                 .clone()
                 .unwrap_or(layout.guest_management_environment);
             let mut populator = VmspawnPopulator::new(
-                &internal_vmspawn,
-                &internal_guest_management_environment_source,
+                &internal_hypervisor_vmspawn,
+                &internal_hypervisor_guest_management_environment,
             );
-            let vmm = if let Some(guestd) = &self.internal_local_guestd {
+            let vmm = if let Some(guestd) = &self.internal_hypervisor_guestd {
                 populator = populator.internal_guestd(guestd);
-                VmspawnVmm::internal_guestd(internal_vmspawn, guestd)
+                VmspawnVmm::internal_guestd(internal_hypervisor_vmspawn, guestd)
             } else {
                 VmspawnVmm::new(
-                    internal_vmspawn,
-                    internal_guest_management_environment_source,
+                    internal_hypervisor_vmspawn,
+                    internal_hypervisor_guest_management_environment,
                 )
             };
             cfg.vmm = Arc::new(vmm);

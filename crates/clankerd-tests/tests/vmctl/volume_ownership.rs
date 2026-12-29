@@ -42,7 +42,7 @@ fn a_competing_start_conflicts_before_readiness_and_after_the_winning_cli_exits(
         .join(info[0]["id"].as_str().unwrap());
 
     let mut winning_cli = command(&["start", "winner"])
-        .env("CLANKERD_INTERNAL_VMSPAWN", &wrapper)
+        .env("CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN", &wrapper)
         .env("REAL_HELPER", common::vmspawn())
         .env("GATED_SPEC", machine.join("vmspawn.json"))
         .env("WAITING", &waiting)

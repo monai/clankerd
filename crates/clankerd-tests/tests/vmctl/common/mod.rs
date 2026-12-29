@@ -23,8 +23,8 @@ pub fn command(dir: &Path, guestd: &Path, args: &[&str]) -> Command {
     c.args(args)
         .env("CLANKERD_STATE_DIR", dir.join("state"))
         .env("CLANKERD_RUNTIME_DIR", dir.join("run"))
-        .env("CLANKERD_INTERNAL_LOCAL_GUESTD", guestd)
-        .env("CLANKERD_INTERNAL_VMSPAWN", vmspawn());
+        .env("CLANKERD_INTERNAL_HYPERVISOR_GUESTD", guestd)
+        .env("CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN", vmspawn());
     c
 }
 

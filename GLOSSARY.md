@@ -58,7 +58,7 @@ _Avoid_: Server when referring to the host's role in machine networking.
 The operating system and software running inside a machine.
 
 **Internal fake hypervisor**:
-An internal, unsupported stand-in for Hypervisor.framework shipped only in dev builds: `CLANKERD_INTERNAL_LOCAL_GUESTD=<path to clankerd-internal-fake-guestd>` makes `clankerd-vmspawn` run that program instead of booting a machine. It runs workloads and exec as local host processes in a per-machine scratch directory, with the root disk as a plain directory, no network attachment and no IP address, so machine flows can be proved on a Mac without nested virtualization. Stable builds contain no fake binaries. Hidden from `--help`, `--describe-contract` and MCP tools.
+An internal, unsupported stand-in for Hypervisor.framework shipped only in dev builds: `CLANKERD_INTERNAL_HYPERVISOR_GUESTD=<path to clankerd-internal-fake-guestd>` makes `clankerd-vmspawn` run that program instead of booting a machine. It runs workloads and exec as local host processes in a per-machine scratch directory, with the root disk as a plain directory, no network attachment and no IP address, so machine flows can be proved on a Mac without nested virtualization. Stable builds contain no fake binaries. Hidden from `--help`, `--describe-contract` and MCP tools.
 _Avoid_: Fake VM, mock hypervisor, or a supported backend.
 
 ### Networking
