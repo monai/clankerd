@@ -3,12 +3,8 @@
 //! [`VmspawnVmm`] (the clankerd-vmspawn helper, running libkrun) is the
 //! production implementation.
 
-#[cfg(not(clankerd_stable))]
-mod internal_fake;
 mod vmspawn;
 
-#[cfg(not(clankerd_stable))]
-pub use internal_fake::InternalFakeVmm;
 pub use vmspawn::VmspawnVmm;
 pub(crate) use vmspawn::{explain_exit, spawn_helper};
 
@@ -77,10 +73,6 @@ pub struct BootHandle {
 }
 
 pub trait Vmm: Send + Sync {
-    /// Connect through the helper's control socket instead of serving forwarding in the caller.
-    fn owns_forwarding(&self) -> bool {
-        false
-    }
     fn initializes_volume_attachments(&self) -> bool {
         false
     }

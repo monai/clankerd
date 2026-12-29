@@ -14,9 +14,6 @@ struct Recording {
     service: Arc<network::Service>,
 }
 impl Vmm for Recording {
-    fn owns_forwarding(&self) -> bool {
-        self.inner.owns_forwarding()
-    }
     fn boot(
         &self,
         spec: &BootSpec,

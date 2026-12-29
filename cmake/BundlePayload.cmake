@@ -18,7 +18,7 @@ set(staged "${stage_app}/Contents")
 
 set(CKBUILD_BUNDLE_HELPERS clankerd-vmspawn "${CKBUILD_HELPER_PROGRAM}")
 if(CKBUILD_CHANNEL STREQUAL "dev")
-    list(APPEND CKBUILD_BUNDLE_HELPERS clankerd-internal-fake-vmspawn clankerd-internal-fake-guestd)
+    list(APPEND CKBUILD_BUNDLE_HELPERS clankerd-internal-fake-guestd)
 endif()
 foreach(program "${CKBUILD_CLI_PROGRAM}" "${CKBUILD_MCP_PROGRAM}" ${CKBUILD_BUNDLE_HELPERS})
     file(COPY_FILE "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${program}" "${staged}/Helpers/${program}")

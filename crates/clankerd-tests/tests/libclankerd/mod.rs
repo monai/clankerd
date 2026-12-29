@@ -1,11 +1,10 @@
 mod attach;
 mod change_image;
-mod common;
+pub(crate) mod common;
 mod events;
 mod exec;
 mod image_config;
 mod images;
-mod internal_fake;
 mod machine_lifetime;
 mod net;
 mod networks;

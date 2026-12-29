@@ -75,7 +75,6 @@ impl BaseDiskPopulator for VmspawnPopulator {
         if self.internal_guestd.is_some() {
             return Ok(true);
         }
-        // A plain directory (the internal fake's root disk) is not an ext4 disk.
         if !fs::metadata(base_disk)?.is_file() {
             return Ok(false);
         }
@@ -139,7 +138,9 @@ impl BaseDiskPopulator for VmspawnPopulator {
             };
             populate_over(&socket, &device, size, tar)?;
             wait_for_power_off(&mut child)?;
-            if let Some(capacity) = capacity {
+            if let Some(capacity) = capacity
+                && base_disk.is_file()
+            {
                 File::options()
                     .write(true)
                     .open(base_disk)?

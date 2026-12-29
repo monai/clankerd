@@ -1,5 +1,4 @@
-//! Internal: for clankerd's own tests. Not supported. The fake [`BaseDiskPopulator`]: the root disk is a plain
-//! directory filled by unpacking the merged image tar on the host.
+//! Populates a root disk as a plain directory by unpacking the merged image tar on the host.
 //!
 //! Files are unpacked but never executed, and belong to the host user. A
 //! device node the host does not let the user create (APFS as a non-root
@@ -18,46 +17,19 @@ use std::path::{Component, Path, PathBuf};
 use clankerd_proto::rootdisk::UnpackSummary;
 use tar::{Archive, Entry, EntryType};
 
-use crate::error::{Error, Result};
-use crate::rootdisk::BaseDiskPopulator;
-
-/// Internal: for clankerd's own tests. Not supported. Populates a root disk as a plain directory by unpacking the merged image tar into it.
-#[derive(Debug)]
-pub struct InternalFakePopulator;
-
-impl InternalFakePopulator {
-    /// Internal: for clankerd's own tests. Not supported. Creates a fake populator.
-    pub fn new() -> Self {
-        Self
+/// Replaces `device`, an empty file, with a directory holding the unpacked tar.
+pub fn populate(device: &Path, tar: impl Read) -> io::Result<UnpackSummary> {
+    match fs::symlink_metadata(device) {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(device)?,
+        Ok(_) => fs::remove_file(device)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
     }
+    fs::create_dir_all(device)?;
+    unpack(tar, device)
 }
 
-impl Default for InternalFakePopulator {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl BaseDiskPopulator for InternalFakePopulator {
-    fn cached_disk_valid(&self, base_disk: &Path) -> Result<bool> {
-        Ok(base_disk.is_dir())
-    }
-
-    fn populate(&self, base_disk: &Path, _size: u64, tar: &mut dyn Read) -> Result<()> {
-        // `ensure_base_disk` pre-creates `base_disk` as an empty file.
-        match fs::symlink_metadata(base_disk) {
-            Ok(meta) if meta.is_dir() => fs::remove_dir_all(base_disk)?,
-            Ok(_) => fs::remove_file(base_disk)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-        fs::create_dir_all(base_disk)?;
-        unpack(tar, base_disk)?;
-        Ok(())
-    }
-}
-
-fn unpack<R: Read>(reader: R, target: &Path) -> Result<UnpackSummary> {
+fn unpack<R: Read>(reader: R, target: &Path) -> io::Result<UnpackSummary> {
     let mut u = Unpacker {
         target: target.to_path_buf(),
         folded: HashMap::new(),
@@ -70,7 +42,7 @@ fn unpack<R: Read>(reader: R, target: &Path) -> Result<UnpackSummary> {
         let name = entry.path_bytes().to_vec();
         let name_lossy = String::from_utf8_lossy(&name).into_owned();
         if let Err(e) = u.entry(entry) {
-            return Err(Error::system(format!("{name_lossy}: {e}")));
+            return Err(io::Error::other(format!("{name_lossy}: {e}")));
         }
     }
     u.finish()?;
@@ -279,6 +251,3 @@ fn remove_path(path: &Path) -> io::Result<()> {
         Err(e) => Err(e),
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -1,6 +1,8 @@
-//! Internal: for clankerd's own tests. Not supported. The fake guest daemon: serves the real `io.clankerd.Guest` varlink
-//! protocol on the machine socket, but runs the workload as a host process
-//! in the machine's scratch directory instead of inside a VM. Stdout and
+//! Internal: not supported. The fake guest daemon: takes `clankerd-guestd`'s command line from `clankerd-vmspawn --internal-guestd`, serves the real `io.clankerd.Guest` varlink
+//! protocol on the handed-over socket, but runs the workload as a host process
+//! in a scratch directory next to its config instead of inside a VM. It supports
+//! only run, exec, logs, events, stop and remove; `--populate` makes the root disk a
+//! plain directory. Stdout and
 //! stderr are inherited from this process's console file, so `logs` shows
 //! real output. Exec runs local host processes through the guest protocol,
 //! with a real PTY when a terminal is requested, plus `Attach` for
@@ -33,6 +35,9 @@ use clankerd_proto::guest::{
     METHOD_MOUNTS_PREPARED, METHOD_NETWORK_STATUS, METHOD_SET_CLOCK, METHOD_SHUTDOWN,
     METHOD_STARTUP_COMPLETE, METHOD_WORKLOAD_STATE, NetworkStatus, ResizeParams, ShutdownParams,
     SignalParams, Workload, WorkloadState,
+};
+use clankerd_proto::rootdisk::{
+    METHOD_FINISH_POPULATION, METHOD_POPULATE_DISK, PopulateDisk, TarStreamReader,
 };
 use clankerd_proto::varlink::{self, Call, Reply};
 use serde_json::Value;
@@ -138,40 +143,40 @@ fn params<T: serde::de::DeserializeOwned>(call: &Call) -> Result<T, (&'static st
         .map_err(|e| (varlink::ERROR_INVALID_PARAMETER, e.to_string()))
 }
 
-/// Internal: for clankerd's own tests. Not supported.
-///
-/// Runs the fake guest daemon. Arguments are
-/// `--config WORKLOAD.json --exit-file PATH --scratch DIR`, with the guest
-/// socket inherited on fd 3 via `LISTEN_FDS=1`. The single argument
-/// `kill-groups` runs the process group watcher instead.
-pub fn run_internal_fake_guest(args: &[String]) -> std::io::Result<()> {
+pub fn run() -> std::io::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
     if args == [KILL_GROUPS] {
         return kill_groups();
     }
     let mut config: Option<PathBuf> = None;
-    let mut exit_file: Option<PathBuf> = None;
-    let mut scratch: Option<PathBuf> = None;
+    let mut populate = false;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--config" => config = iter.next().map(PathBuf::from),
-            "--exit-file" => exit_file = iter.next().map(PathBuf::from),
-            "--scratch" => scratch = iter.next().map(PathBuf::from),
+            "--populate" => populate = true,
+            "--lenient-ownership" => {}
+            "--host-socket" | "--guest-management-environment-root" => {
+                iter.next();
+            }
             other => return Err(std::io::Error::other(format!("unknown argument {other}"))),
         }
     }
-    let config = config.ok_or_else(|| std::io::Error::other("--config is required"))?;
-    let workload: Workload = serde_json::from_slice(&std::fs::read(&config)?)?;
     if std::env::var("LISTEN_FDS").ok().as_deref() != Some("1") {
         return Err(std::io::Error::other(
-            "fake guest needs LISTEN_FDS=1 with a socket on fd 3",
+            "clankerd-internal-fake-guestd needs LISTEN_FDS=1 with a socket on fd 3",
         ));
     }
     if unsafe { libc::fcntl(LISTEN_FD, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
         return Err(std::io::Error::last_os_error());
     }
     let listener = unsafe { UnixListener::from_raw_fd(LISTEN_FD) };
-    let scratch_dir = scratch.unwrap_or_else(std::env::temp_dir);
+    if populate {
+        return serve_population(listener);
+    }
+    let config = config.ok_or_else(|| std::io::Error::other("--config is required"))?;
+    let workload: Workload = serde_json::from_slice(&std::fs::read(&config)?)?;
+    let scratch_dir = config.with_file_name("scratch");
     let shared = Arc::new(FakeState {
         inner: Mutex::new(Inner {
             launched: false,
@@ -197,7 +202,48 @@ pub fn run_internal_fake_guest(args: &[String]) -> std::io::Result<()> {
         }
     }
     shared.cv.notify_all();
-    supervise(child, shared, exit_file);
+    supervise(child, shared);
+    Ok(())
+}
+
+/// Serves the root-disk population boot: `Events` reports ready, `PopulateDisk`
+/// replaces the device with a directory, `FinishPopulation` ends the daemon.
+fn serve_population(listener: UnixListener) -> std::io::Result<()> {
+    for conn in listener.incoming() {
+        let mut out = conn?;
+        let mut input = BufReader::new(out.try_clone()?);
+        let Ok(Some(call)) = varlink::read::<Call, _>(&mut input) else {
+            continue;
+        };
+        match call.method.as_str() {
+            METHOD_EVENTS => {
+                let ready = Reply {
+                    parameters: serde_json::to_value(&Event::Ready).unwrap(),
+                    continues: true,
+                    error: None,
+                };
+                let _ = varlink::write(&mut out, &ready);
+            }
+            METHOD_POPULATE_DISK => {
+                let result = params::<PopulateDisk>(&call).and_then(|p| {
+                    crate::populate::populate(
+                        Path::new(&p.device),
+                        TarStreamReader::new(&mut input),
+                    )
+                    .map(|summary| serde_json::to_value(summary).unwrap())
+                    .map_err(|e| (clankerd_proto::rootdisk::ERROR_FAILED, e.to_string()))
+                });
+                let _ = reply(&mut out, result);
+            }
+            METHOD_FINISH_POPULATION => return Ok(()),
+            _ => {
+                let _ = reply(
+                    &mut out,
+                    Err((varlink::ERROR_METHOD_NOT_FOUND, String::new())),
+                );
+            }
+        }
+    }
     Ok(())
 }
 
@@ -359,7 +405,7 @@ fn exit_status(waited: std::io::Result<ExitStatus>) -> ExecStatus {
     }
 }
 
-fn supervise(child: Result<Child, i32>, shared: Arc<FakeState>, exit_file: Option<PathBuf>) {
+fn supervise(child: Result<Child, i32>, shared: Arc<FakeState>) {
     let status = match child {
         Ok(mut c) => exit_status(c.wait()),
         Err(code) => ExecStatus {
@@ -374,14 +420,6 @@ fn supervise(child: Result<Child, i32>, shared: Arc<FakeState>, exit_file: Optio
         g.workload_pid = None;
     }
     shared.attach.finish(status);
-    if let Some(exit_file) = &exit_file {
-        let tmp = exit_file.with_extension("tmp");
-        if let Err(e) =
-            std::fs::write(&tmp, code.to_string()).and_then(|()| std::fs::rename(&tmp, exit_file))
-        {
-            eprintln!("clankerd-internal-fake-guestd: recording workload exit: {e}");
-        }
-    }
     shared.cv.notify_all();
     let mut g = shared.inner.lock().unwrap();
     while !g.shutdown_requested {

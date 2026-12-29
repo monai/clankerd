@@ -8,7 +8,7 @@ file(REMOVE_RECURSE "${stage}/licenses" "${stage}/darwin-arm64")
 file(MAKE_DIRECTORY "${stage}/darwin-arm64" "${stage}/licenses/texts" "${stage}/licenses/guest" "${CLANKERD_WORK_DIR}/signed-inputs")
 set(publish_programs vmctl clankerd-mcp clankerd-vmspawn clankerd-network)
 if(CKBUILD_CHANNEL STREQUAL "dev")
-    list(APPEND publish_programs clankerd-internal-fake-vmspawn clankerd-internal-fake-guestd)
+    list(APPEND publish_programs clankerd-internal-fake-guestd)
 endif()
 foreach(program ${publish_programs})
     # Cargo names stay stable; the published name follows the channel.

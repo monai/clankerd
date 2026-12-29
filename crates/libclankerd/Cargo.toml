@@ -10,12 +10,8 @@ publish.workspace = true
 doctest = false
 
 [[bin]]
-name = "clankerd-internal-fake-vmspawn"
-path = "src/bin/clankerd-internal-fake-vmspawn.rs"
-
-[[bin]]
 name = "clankerd-internal-fake-guestd"
-path = "src/bin/clankerd-internal-fake-guestd.rs"
+path = "src/bin/clankerd-internal-fake-guestd/main.rs"
 
 [dependencies]
 clankerd-network-ipc = { path = "../clankerd-network-ipc" }

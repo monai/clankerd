@@ -16,7 +16,7 @@ fn superblock(blocks: u64, log_block_size: u32, wide: bool) -> [u8; 1024] {
 
 #[test]
 fn cached_disks_require_enough_bytes_for_the_declared_filesystem() {
-    let populator = VmspawnPopulator::new("fake-helper", "fake-boot-dir");
+    let populator = VmspawnPopulator::new("no-helper", "no-boot-dir");
     for (blocks, log_size, wide, capacity) in [
         (8192, 0, false, 8 * 1024 * 1024),
         (8192, 1, false, 16 * 1024 * 1024),
@@ -41,7 +41,7 @@ fn cached_disks_require_enough_bytes_for_the_declared_filesystem() {
 
 #[test]
 fn cached_disks_reject_invalid_filesystem_geometry() {
-    let populator = VmspawnPopulator::new("fake-helper", "fake-boot-dir");
+    let populator = VmspawnPopulator::new("no-helper", "no-boot-dir");
     let mut bad_magic = superblock(8192, 2, false);
     bad_magic[56] = 0;
     for bytes in [

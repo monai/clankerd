@@ -11,7 +11,7 @@ use clankerd_proto::guest::{
 };
 use serde::Serialize;
 
-use crate::config::{HostConfig, MachineConfig, SocketBinding};
+use crate::config::{HostConfig, MachineConfig};
 use crate::engine::Inner;
 use crate::error::{Error, ErrorKind, Result};
 use crate::events::EventAction;
@@ -341,8 +341,7 @@ impl MachineHandle {
         };
 
         if matches!(ready, Ready::Stream(_))
-            && let Err(err) =
-                start_tunnels(&self.inner, &self.id, &record.host_config.socket_bindings)
+            && let Err(err) = start_tunnels(&self.inner, &self.id)
         {
             kill_group(handle.pid);
             self.inner.drop_tunnels(&self.id);
@@ -905,15 +904,9 @@ fn record_exit(inner: &Arc<Inner>, id: &str, code: Option<i32>, run_pid: Option<
     });
 }
 
-/// Starts the host side of the machine's tunnels and its configured bindings.
-fn start_tunnels(inner: &Inner, id: &str, bindings: &[SocketBinding]) -> Result<()> {
-    if inner.vmm.owns_forwarding() {
-        let tunnels = MachineTunnels::remote(inner.socket_path(id).with_extension("tunnels"))?;
-        inner.tunnels().insert(id.to_owned(), tunnels);
-        return Ok(());
-    }
-    let tunnels = MachineTunnels::start(inner.socket_path(id), inner.host_socket_path(id))?;
-    tunnels.listen_configured(bindings)?;
+/// Connects to the helper's tunnels, which serve the machine's configured bindings.
+fn start_tunnels(inner: &Inner, id: &str) -> Result<()> {
+    let tunnels = MachineTunnels::remote(inner.socket_path(id).with_extension("tunnels"))?;
     inner.tunnels().insert(id.to_owned(), tunnels);
     Ok(())
 }
@@ -947,7 +940,7 @@ pub(crate) fn reattach(inner: &Arc<Inner>, id: &str) {
         && let Ok(Next::Event(Event::Ready)) = stream.next(Some(deadline))
     {
         // The guest already has its listeners on reattach.
-        let _ = start_tunnels(inner, id, &[]);
+        let _ = start_tunnels(inner, id);
         let _ = guest::call(
             &inner.socket_path(id),
             clankerd_proto::guest::METHOD_STARTUP_COMPLETE,

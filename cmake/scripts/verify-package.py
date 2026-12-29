@@ -134,11 +134,10 @@ def substitute_expected(template: str, channel: str) -> str:
     info = CHANNELS[channel]
     out = []
     for line in template.splitlines(keepends=True):
-        if "__FAKE_GUESTD__" in line or "__FAKE_VMSPAWN__" in line:
+        if "__FAKE_GUESTD__" in line:
             if channel != "dev":
                 continue
             line = line.replace("__FAKE_GUESTD__", "clankerd-internal-fake-guestd")
-            line = line.replace("__FAKE_VMSPAWN__", "clankerd-internal-fake-vmspawn")
         line = (
             line.replace("__DIR__", info["directory"])
             .replace("__CLI__", info["cli"])
@@ -226,7 +225,6 @@ def check_default_state(cli, channel, fail):
         runtime = home / "runtime"
         env = {**os.environ, "HOME": str(home), "CLANKERD_RUNTIME_DIR": str(runtime)}
         for var in ("CLANKERD_STATE_DIR", "CLANKERD_CACHE_DIR",
-                    "CLANKERD_INTERNAL_FAKE_HYPERVISOR",
                     "CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD"):
             env.pop(var, None)
         result = run([cli, "machine", "ls", "--all", "--output", "json"], env=env, timeout=120)
@@ -631,7 +629,6 @@ def verify(args) -> int:
             ]
             if channel == "dev":
                 macho_files.extend([
-                    (f"libexec/{info['directory']}/clankerd-internal-fake-vmspawn", f"@executable_path/../../lib/{info['directory']}"),
                     (f"libexec/{info['directory']}/clankerd-internal-fake-guestd", f"@executable_path/../../lib/{info['directory']}"),
                 ])
             for relative, want in macho_files:
@@ -659,10 +656,10 @@ def verify(args) -> int:
                 "CLANKERD_RUNTIME_DIR": str(runtime),
                 "CLANKERD_CACHE_DIR": str(cache),
             }
-            for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+            for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD"):
                 base_env.pop(var, None)
             if channel == "dev":
-                fake_env = {**base_env, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
+                fake_env = {**base_env, "CLANKERD_INTERNAL_LOCAL_GUESTD": str(prefix / f"libexec/{info['directory']}/clankerd-internal-fake-guestd")}
                 check_fake_journey(archive_cli, fake_env, channel, f"{channel}-archive", fail)
                 real = run([archive_cli, "machine", "run", "--network", "none", "alpine:3.20", "true"], env=base_env, timeout=300)
                 check_real(channel, info, real, fail)
@@ -713,7 +710,6 @@ def verify(args) -> int:
                 ]
                 if channel == "dev":
                     bundle_machos.extend([
-                        "Contents/Helpers/clankerd-internal-fake-vmspawn",
                         "Contents/Helpers/clankerd-internal-fake-guestd",
                     ])
                 for relative in bundle_machos:
@@ -731,10 +727,10 @@ def verify(args) -> int:
                     "CLANKERD_RUNTIME_DIR": str(bundle_runtime),
                     "CLANKERD_CACHE_DIR": str(root / "cache"),
                 }
-                for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+                for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD"):
                     bundle_base.pop(var, None)
                 if channel == "dev":
-                    bundle_fake = {**bundle_base, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
+                    bundle_fake = {**bundle_base, "CLANKERD_INTERNAL_LOCAL_GUESTD": str(app / "Contents/Helpers/clankerd-internal-fake-guestd")}
                     check_fake_journey(str(bundle_cli), bundle_fake, channel, f"{channel}-bundle", fail)
                     bundle_real = run([str(bundle_cli), "machine", "run", "--network", "none", "alpine:3.20", "true"], env=bundle_base, timeout=300)
                     check_real(f"bundle-{channel}", info, bundle_real, fail)
@@ -758,9 +754,9 @@ def verify(args) -> int:
                         "CLANKERD_RUNTIME_DIR": str(shared_runtime),
                         "CLANKERD_CACHE_DIR": str(root / "cache"),
                     }
-                    for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+                    for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD"):
                         shared_base.pop(var, None)
-                    shared_fake = {**shared_base, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
+                    shared_fake = {**shared_base, "CLANKERD_INTERNAL_LOCAL_GUESTD": str(prefix / f"libexec/{info['directory']}/clankerd-internal-fake-guestd")}
                     shared_name = "ck-bundle-shared"
                     run([str(prefix / f"bin/{info['cli']}"), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
                     try:
@@ -792,9 +788,9 @@ def verify(args) -> int:
         side_home.mkdir()
         side_base = {**os.environ, "HOME": str(side_home)}
         for var in ("CLANKERD_STATE_DIR", "CLANKERD_RUNTIME_DIR", "CLANKERD_CACHE_DIR",
-                    "CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+                    "CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD"):
             side_base.pop(var, None)
-        side_dev = {**side_base, "CLANKERD_INTERNAL_FAKE_HYPERVISOR": "1"}
+        side_dev = {**side_base, "CLANKERD_INTERNAL_LOCAL_GUESTD": str(prefix / f"libexec/{CHANNELS['dev']['directory']}/clankerd-internal-fake-guestd")}
         dev_cli = str(prefix / f"bin/{CHANNELS['dev']['cli']}")
         stable_cli = str(prefix / f"bin/{CHANNELS['stable']['cli']}")
         side_name = "ck-side-dev"
@@ -820,10 +816,10 @@ def verify(args) -> int:
         side_envs = {}
         for channel in ("stable", "dev"):
             env = {**os.environ, "CLANKERD_STATE_DIR": str(side_root / f"state-{channel}"), "CLANKERD_RUNTIME_DIR": str(side_root / f"run-{channel}"), "CLANKERD_CACHE_DIR": str(side_root / "cache")}
-            for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD", "CLANKERD_INTERNAL_FAKE_HYPERVISOR"):
+            for var in ("CLANKERD_INTERNAL_VMSPAWN", "CLANKERD_INTERNAL_LOCAL_GUESTD"):
                 env.pop(var, None)
             side_envs[channel] = env
-        side_envs["dev"]["CLANKERD_INTERNAL_FAKE_HYPERVISOR"] = "1"
+        side_envs["dev"]["CLANKERD_INTERNAL_LOCAL_GUESTD"] = str(source / "build/artifact-dev/darwin-arm64/clankerd-internal-fake-guestd")
         try:
             for channel in ("stable", "dev"):
                 installed = sudo_env([artifact_cli(channel), "helper", "install"], side_envs[channel])

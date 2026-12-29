@@ -1,5 +1,5 @@
 //! Contract test: drives every contract command through the generated
-//! `clankerd-ffi` engine methods against the internal fake hypervisor.
+//! `clankerd-ffi` engine methods, running `clankerd-guestd` under `clankerd-vmspawn`.
 //!
 //! The one runtime conversion (typed record -> `parse_command` arguments)
 //! can only fail here, so every command is called with valid arguments and
@@ -24,22 +24,9 @@ fn mount_target(mount: &MountRecord) -> &str {
 
 #[test]
 fn drives_every_command_through_generated_methods() {
-    let _guard = super::TEST_LOCK.lock().unwrap();
-    let scratch = tempfile::tempdir().expect("scratch dir");
-    let runtime = scratch.path().join("runtime");
-    let cache = scratch.path().join("cache");
-    let fake_vmspawn = test_support::prebuilt_binary("clankerd-internal-fake-vmspawn");
-    // SAFETY: the test holds TEST_LOCK; environment is read when the engine opens.
-    unsafe {
-        std::env::set_var("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1");
-        std::env::set_var("CLANKERD_INTERNAL_VMSPAWN", &fake_vmspawn);
-        std::env::set_var("CLANKERD_RUNTIME_DIR", &runtime);
-        std::env::set_var("CLANKERD_CACHE_DIR", &cache);
-    }
-    // SAFETY: see above.
-    unsafe { std::env::set_var("CLANKERD_STATE_DIR", scratch.path().join("state")) };
-    super::local_image();
-    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
+    let Some((scratch, engine, _serial)) = super::open_engine(module_path!()) else {
+        return;
+    };
     // Method name -> the arguments it was given a non-default value for.
     let mut called: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     // Every generated method is called through this, so coverage follows the call.
@@ -284,8 +271,7 @@ fn drives_every_command_through_generated_methods() {
             .collect::<Vec<_>>(),
         ["/run/b.sock"]
     );
-    // The fake guest has no socket listener, so a machine with a binding
-    // cannot start: remove it again.
+    // A machine with a binding cannot start in this run: remove it again.
     let updated = call!(engine.machine_update(MachineUpdateArgs {
         network: None,
         cpus: None,
@@ -542,26 +528,9 @@ fn drives_every_command_through_generated_methods() {
             .success
     );
 
-    // The test is unprivileged: install and uninstall must refuse.
-    for (action, operations) in [
-        (
-            "install",
-            call!(engine.helper_install(HelperInstallArgs::default())),
-        ),
-        (
-            "uninstall",
-            call!(engine.helper_uninstall(HelperUninstallArgs::default())),
-        ),
-    ] {
-        let operations = operations.expect("helper operation");
-        let error = operations[0].error.as_ref().expect("needs root");
-        assert!(
-            error
-                .message
-                .contains(&format!("network helper {action} requires root")),
-            "{error:?}"
-        );
-    }
+    // Only the argument conversion is checked: the helper's macOS paths do not exist here.
+    let _ = call!(engine.helper_install(HelperInstallArgs::default()));
+    let _ = call!(engine.helper_uninstall(HelperUninstallArgs::default()));
     let status = call!(engine.helper_status(HelperStatusArgs::default())).expect("helper status");
     assert_eq!(status.version, env!("CARGO_PKG_VERSION"));
 

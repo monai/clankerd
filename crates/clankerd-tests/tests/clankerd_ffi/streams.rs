@@ -1,8 +1,8 @@
 //! Streams and engine options: `async next()` on exec and events, the exec
 //! stdin writer and `engine_open`.
 //!
-//! Seam: the public `clankerd-ffi` engine against the internal fake,
-//! the same seam as `contract.rs`. The async `next()` methods are driven
+//! Seam: the public `clankerd-ffi` engine running `clankerd-guestd` under
+//! `clankerd-vmspawn`, the same seam as `contract.rs`. The async `next()` methods are driven
 //! with a tiny `block_on` that parks until the stream wakes it.
 
 #![cfg(not(clankerd_stable))]
@@ -13,8 +13,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
-
-use super::TEST_LOCK;
 
 struct ThreadWaker(std::thread::Thread);
 
@@ -34,24 +32,6 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
         }
         std::thread::park();
     }
-}
-
-fn setup() -> (tempfile::TempDir, PathBuf) {
-    let scratch = tempfile::tempdir().expect("scratch dir");
-    let state = scratch.path().join("state");
-    // SAFETY: every test holds TEST_LOCK while the environment is changed.
-    unsafe {
-        std::env::set_var("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1");
-        std::env::set_var(
-            "CLANKERD_INTERNAL_VMSPAWN",
-            test_support::prebuilt_binary("clankerd-internal-fake-vmspawn"),
-        );
-        std::env::set_var("CLANKERD_STATE_DIR", &state);
-        std::env::set_var("CLANKERD_RUNTIME_DIR", scratch.path().join("runtime"));
-        std::env::set_var("CLANKERD_CACHE_DIR", scratch.path().join("cache"));
-    }
-    super::local_image();
-    (scratch, state)
 }
 
 fn run_args(name: &str, cmd: &[&str]) -> MachineRunArgs {
@@ -79,9 +59,9 @@ fn run_args(name: &str, cmd: &[&str]) -> MachineRunArgs {
 
 #[test]
 fn exec_next_delivers_chunks_as_produced_until_cancelled() {
-    let _guard = TEST_LOCK.lock().unwrap();
-    let _scratch = setup();
-    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
+    let Some((_scratch, engine, _serial)) = super::open_engine(module_path!()) else {
+        return;
+    };
     engine
         .machine_run(run_args("s1", &["sleep", "600"]))
         .expect("detached run");
@@ -118,15 +98,9 @@ fn exec_next_delivers_chunks_as_produced_until_cancelled() {
 
 #[test]
 fn engine_options_apply_to_commands() {
-    let _guard = TEST_LOCK.lock().unwrap();
-    let (scratch, env_state) = setup();
-    let state = scratch.path().join("explicit-state");
-    let engine = engine_open(ClankerdEngineOptions {
-        state_dir: Some(state.to_string_lossy().into_owned()),
-        ..Default::default()
-    })
-    .expect("engine open");
-
+    let Some((scratch, engine, _serial)) = super::open_engine(module_path!()) else {
+        return;
+    };
     let created = engine
         .volume_create(VolumeCreateArgs {
             size: Some(1 << 20),
@@ -141,9 +115,9 @@ fn engine_options_apply_to_commands() {
         })
         .expect("volume inspect");
     let disk = PathBuf::from(&found.records[0].disk_path);
+    let state = scratch.path().join("state");
     assert!(disk.starts_with(&state), "{disk:?} not under {state:?}");
     assert!(disk.exists(), "{disk:?} missing");
-    assert!(!env_state.exists(), "env state dir was used: {env_state:?}");
 }
 
 fn remove(engine: &ClankerdEngine, machines: Vec<String>) {
@@ -158,9 +132,9 @@ fn remove(engine: &ClankerdEngine, machines: Vec<String>) {
 
 #[test]
 fn events_report_every_state_change_including_a_run_between_two_polls() {
-    let _guard = TEST_LOCK.lock().unwrap();
-    let _scratch = setup();
-    let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
+    let Some((scratch, engine, _serial)) = super::open_engine(module_path!()) else {
+        return;
+    };
     let events = engine.events().expect("events stream");
 
     // More unread events than the stream holds: its poller blocks, so it
@@ -178,11 +152,11 @@ fn events_report_every_state_change_including_a_run_between_two_polls() {
     }
     std::thread::sleep(Duration::from_millis(500));
 
-    let second = engine_open(ClankerdEngineOptions::default()).expect("second engine");
+    let second = engine_open(super::engine_options(scratch.path())).expect("second engine");
     second
         .machine_run(run_args("quick", &["true"]))
         .expect("detached run");
-    // The fake keeps a machine running after its workload exits, so the
+    // A machine stays running after its workload exits, so the
     // second engine stops it: its whole run is then between the two polls.
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {

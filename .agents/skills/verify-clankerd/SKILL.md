@@ -71,12 +71,12 @@ default state. The `dev` and `stable` presets do not require Homebrew.
 Machine flows on a Mac without nested virtualization (for example the
 packaging VM, where real boots fail with a `Hypervisor.framework` error) are
 proved in dev builds with the **internal fake hypervisor**, selected by
-`CLANKERD_INTERNAL_FAKE_HYPERVISOR=1`. It runs workloads and exec as
+`CLANKERD_INTERNAL_LOCAL_GUESTD=<path to clankerd-internal-fake-guestd>`: `clankerd-vmspawn`
+runs that program instead of booting a machine. It runs workloads and exec as
 local host processes in a per-machine scratch directory, uses a plain
 directory as the root disk, attaches no network and reports no IP address.
 It is internal and unsupported: hidden from `--help`,
-`--describe-contract` and MCP tools. `verify-package` and the Rust
-`clankerd-ffi` contract test (`crates/clankerd-tests/tests/clankerd_ffi/contract.rs`) use it. Keep the real-hypervisor host journeys
+`--describe-contract` and MCP tools. `verify-package` and `clankerd-ffi-smoke` use it. Keep the real-hypervisor host journeys
 below (`verify-host-lifecycle`, `verify-host-networking`, `verify-host-mcp`,
 `test-native`) for real Macs with nested virtualization, where guest boots,
 network traffic and signing identities are actually exercised. An internal

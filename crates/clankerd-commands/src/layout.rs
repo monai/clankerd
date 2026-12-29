@@ -12,8 +12,6 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     pub vmspawn: PathBuf,
-    /// Internal fake vmspawn shipped only in dev builds.
-    pub fake_vmspawn: PathBuf,
     pub network_helper: PathBuf,
     pub guest_management_environment: PathBuf,
     /// `None` in the build tree, where no plist is published next to the
@@ -23,13 +21,12 @@ pub struct Layout {
 
 pub fn locate_layout(executable: &Path) -> Layout {
     let dir = executable.parent().expect("executable has a directory");
-    let (vmspawn, fake_vmspawn, network_helper, guest_management_environment, helper_plist) =
+    let (vmspawn, network_helper, guest_management_environment, helper_plist) =
         if dir.ends_with("Contents/Helpers") || dir.ends_with("Contents/MacOS") {
             let contents = dir.parent().expect("Contents directory");
             let helpers = contents.join("Helpers");
             (
                 helpers.join("clankerd-vmspawn"),
-                helpers.join("clankerd-internal-fake-vmspawn"),
                 helpers.join(HELPER_PROGRAM),
                 contents.join("Resources/guest-management-environment"),
                 Some(contents.join(format!("Resources/launchd/{HELPER_LABEL}.plist"))),
@@ -39,9 +36,6 @@ pub fn locate_layout(executable: &Path) -> Layout {
         {
             (
                 prefix.join(format!("libexec/{DIRECTORY_NAME}/clankerd-vmspawn")),
-                prefix.join(format!(
-                    "libexec/{DIRECTORY_NAME}/clankerd-internal-fake-vmspawn"
-                )),
                 prefix.join(format!("libexec/{DIRECTORY_NAME}/{HELPER_PROGRAM}")),
                 prefix.join(format!(
                     "share/{DIRECTORY_NAME}/guest-management-environment"
@@ -53,7 +47,6 @@ pub fn locate_layout(executable: &Path) -> Layout {
         } else {
             (
                 dir.join("clankerd-vmspawn"),
-                dir.join("clankerd-internal-fake-vmspawn"),
                 dir.join(HELPER_PROGRAM),
                 dir.join("../linux-arm64/guest-management-environment"),
                 None,
@@ -61,7 +54,6 @@ pub fn locate_layout(executable: &Path) -> Layout {
         };
     Layout {
         vmspawn,
-        fake_vmspawn,
         network_helper,
         guest_management_environment,
         helper_plist,
@@ -79,12 +71,6 @@ mod tests {
             layout.vmspawn,
             Path::new(&format!(
                 "/tmp/pfx/libexec/{DIRECTORY_NAME}/clankerd-vmspawn"
-            ))
-        );
-        assert_eq!(
-            layout.fake_vmspawn,
-            Path::new(&format!(
-                "/tmp/pfx/libexec/{DIRECTORY_NAME}/clankerd-internal-fake-vmspawn"
             ))
         );
         assert_eq!(
@@ -113,10 +99,6 @@ mod tests {
         assert_eq!(
             layout.vmspawn,
             Path::new("/work/build/artifact/darwin-arm64/clankerd-vmspawn")
-        );
-        assert_eq!(
-            layout.fake_vmspawn,
-            Path::new("/work/build/artifact/darwin-arm64/clankerd-internal-fake-vmspawn")
         );
         assert_eq!(
             layout.network_helper,
@@ -150,12 +132,6 @@ mod tests {
         assert_eq!(
             layout.vmspawn,
             Path::new("/Applications/Roger Roger.app/Contents/Helpers/clankerd-vmspawn")
-        );
-        assert_eq!(
-            layout.fake_vmspawn,
-            Path::new(
-                "/Applications/Roger Roger.app/Contents/Helpers/clankerd-internal-fake-vmspawn"
-            )
         );
         assert_eq!(
             layout.network_helper,

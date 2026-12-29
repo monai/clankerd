@@ -1,9 +1,5 @@
 use crate::EngineOptions;
-#[cfg(not(clankerd_stable))]
-use libclankerd::InternalFakePopulator;
 use libclankerd::network::NetworkAttachmentManager;
-#[cfg(not(clankerd_stable))]
-use libclankerd::vmm::InternalFakeVmm;
 use libclankerd::vmm::VmspawnVmm;
 use libclankerd::{EngineConfig, VmspawnPopulator};
 use std::{path::PathBuf, sync::Arc};
@@ -47,11 +43,6 @@ impl EngineOptions {
             cfg.runtime_dir = runtime.clone();
         }
         cfg.insecure_registries = self.common.insecure_registries.clone();
-        #[cfg(not(clankerd_stable))]
-        let internal_fake =
-            std::env::var_os("CLANKERD_INTERNAL_FAKE_HYPERVISOR").is_some_and(|v| v == "1");
-        #[cfg(clankerd_stable)]
-        let internal_fake = false;
         let use_vmspawn = cfg!(target_os = "macos")
             || self.internal_vmspawn.is_some()
             || self.internal_local_guestd.is_some();
@@ -60,7 +51,6 @@ impl EngineOptions {
             Some(cache.clone())
         } else if wants_cache
             || vmspawn_uses_native_defaults
-            || internal_fake
             || (self.common.state_dir.is_some() && self.runtime_dir.is_none())
         {
             cfg.cache_dir
@@ -68,10 +58,7 @@ impl EngineOptions {
         } else {
             None
         };
-        if internal_fake {
-            #[cfg(not(clankerd_stable))]
-            configure_internal_fake(&mut cfg, self.internal_vmspawn.as_ref());
-        } else if use_vmspawn {
+        if use_vmspawn {
             let layout = crate::locate_layout(
                 &std::fs::canonicalize(std::env::current_exe().expect("current executable path"))
                     .expect("resolve current executable through symlinks"),
@@ -103,15 +90,4 @@ impl EngineOptions {
         }
         Ok(cfg)
     }
-}
-
-#[cfg(not(clankerd_stable))]
-fn configure_internal_fake(cfg: &mut EngineConfig, internal_vmspawn: Option<&PathBuf>) {
-    let layout = crate::locate_layout(
-        &std::fs::canonicalize(std::env::current_exe().expect("current executable path"))
-            .expect("resolve current executable through symlinks"),
-    );
-    let fake_vmspawn = internal_vmspawn.cloned().unwrap_or(layout.fake_vmspawn);
-    cfg.vmm = Arc::new(InternalFakeVmm::new(fake_vmspawn));
-    cfg.populator = Some(Arc::new(InternalFakePopulator::new()));
 }

@@ -80,9 +80,6 @@ impl VmspawnVmm {
 }
 
 impl Vmm for VmspawnVmm {
-    fn owns_forwarding(&self) -> bool {
-        true
-    }
     fn initializes_volume_attachments(&self) -> bool {
         self.internal_guestd_path().is_none()
     }
