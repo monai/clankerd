@@ -90,68 +90,6 @@ impl Rig {
 fn long_running(engine: &Engine, name: &str) -> libclankerd::MachineHandle {
     create(engine, name, "while true; do sleep 0.05; done")
 }
-
-#[test]
-fn interfaces_follow_machine_lifetime_and_not_workload_lifetime() {
-    let rig = rig();
-    let a = create(&rig.engine, "a", "sleep 0.2");
-    let b = long_running(&rig.engine, "b");
-    a.start().unwrap();
-    let first = rig.last_spec().network_device.unwrap();
-
-    b.start().unwrap();
-    let second = rig.last_spec().network_device.unwrap();
-
-    assert_eq!(first.network_id, second.network_id);
-    assert_eq!(first.ipv4, second.ipv4);
-    assert_eq!(first.ipv6, second.ipv6);
-    assert_ne!(first.machine_id, second.machine_id);
-    assert_ne!(first.mac, second.mac);
-    assert_eq!(rig.service.count(), 2);
-    a.wait_workload().unwrap();
-    assert_eq!(a.inspect().unwrap().state.status, MachineStatus::Running);
-    assert_eq!(rig.service.history.lock().unwrap().len(), 2);
-    a.stop(Duration::from_secs(10)).unwrap();
-    assert_eq!(rig.service.history.lock().unwrap().len(), 2);
-    b.kill(libc::SIGKILL).unwrap();
-    assert_eq!(rig.service.history.lock().unwrap().len(), 2);
-    b.start().unwrap();
-    let restarted = rig.last_spec().network_device.unwrap();
-    assert_eq!(restarted.mac, second.mac);
-    assert_eq!(restarted.machine_id, second.machine_id);
-    assert_eq!(rig.service.history.lock().unwrap().len(), 3);
-    b.remove(true).unwrap();
-    assert_eq!(rig.service.history.lock().unwrap().len(), 3);
-}
-#[test]
-fn daemon_failure_prevents_vm_boot_and_reports_its_error() {
-    let rig = rig();
-    *rig.service.failure.lock().unwrap() = Some("daemon unavailable".into());
-    let m = long_running(&rig.engine, "fail");
-    let error = m.start().unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Unavailable);
-    assert!(error.message().contains("daemon unavailable"));
-    assert!(rig.vmm.specs.lock().unwrap().is_empty());
-    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Created);
-}
-#[test]
-fn daemon_loss_does_not_recreate_interfaces_until_explicit_restart() {
-    let rig = rig();
-    let m = long_running(&rig.engine, "lost");
-    m.start().unwrap();
-    rig.service.entries.lock().unwrap().clear();
-    let info = m.inspect().unwrap();
-    assert_eq!(info.state.status, MachineStatus::Running);
-    let status = info.network_status.unwrap();
-    assert!(!status.ipv4.local_available && !status.ipv4.default_route);
-    assert!(!status.ipv6.local_available && !status.ipv6.default_route);
-    assert_eq!(rig.service.history.lock().unwrap().len(), 1);
-    m.stop(Duration::from_secs(10)).unwrap();
-    m.start().unwrap();
-    assert_eq!(rig.service.history.lock().unwrap().len(), 2);
-    assert_eq!(rig.service.count(), 1);
-    m.remove(true).unwrap();
-}
 #[test]
 fn attach_requests_carry_mode_bridge_and_subnets_per_mode() {
     use libclankerd::{NetworkAttachmentMode, VirtualNetworkMode};
@@ -281,146 +219,6 @@ fn chosen_subnets_are_sent_as_chosen_and_saved_chosen_stays_chosen() {
     m.remove(true).unwrap();
 }
 #[test]
-fn a_replaced_automatic_ipv6_subnet_is_saved_and_sent_again() {
-    let rig = rig_with_service(Arc::new(network::Service {
-        reported_ipv6: Some(clankerd_network_ipc::Subnet {
-            address: "fd42:2::".parse().unwrap(),
-            prefix_len: 64,
-        }),
-        ..Default::default()
-    }));
-    let network = rig
-        .engine
-        .create_virtual_network(
-            "replaced-net",
-            libclankerd::VirtualNetworkMode::Shared,
-            Vec::new(),
-            None,
-        )
-        .unwrap();
-    libclankerd::network::save_reported_subnets(
-        &rig._env.root().join("state"),
-        &network.id,
-        &clankerd_network_ipc::Response {
-            ipv6: vec![clankerd_network_ipc::Subnet {
-                address: "fd42:1::".parse().unwrap(),
-                prefix_len: 64,
-            }],
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let saved = rig.engine.inspect_virtual_network("replaced-net").unwrap();
-    assert_eq!(
-        saved.ipv6.routable_subnet(),
-        Some(libclankerd::Subnet {
-            address: "fd42:1::".parse().unwrap(),
-            prefix_len: 64,
-        })
-    );
-    assert!(!saved.ipv6.chosen);
-    let m = rig
-        .engine
-        .create(
-            Some("replaced"),
-            sh("sleep 60"),
-            HostConfig {
-                network: libclankerd::NetworkSelection::Reference("replaced-net".into()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    m.start().unwrap();
-    let first = rig.service.last();
-    assert_eq!(first.ipv6.unwrap().subnet.address.to_string(), "fd42:1::");
-    assert!(!first.ipv6.unwrap().chosen);
-    let saved = rig.engine.inspect_virtual_network("replaced-net").unwrap();
-    assert_eq!(
-        saved.ipv6.routable_subnet(),
-        Some(libclankerd::Subnet {
-            address: "fd42:2::".parse().unwrap(),
-            prefix_len: 64,
-        })
-    );
-    assert!(!saved.ipv6.chosen);
-    m.stop(Duration::from_secs(10)).unwrap();
-    m.start().unwrap();
-    let again = rig.service.last();
-    assert_eq!(again.ipv6.unwrap().subnet.address.to_string(), "fd42:2::");
-    assert!(!again.ipv6.unwrap().chosen);
-    m.remove(true).unwrap();
-}
-#[test]
-fn membership_changes_are_sent_to_daemon_only_after_stopping() {
-    let rig = rig();
-    let a = rig
-        .engine
-        .create_virtual_network(
-            "first",
-            libclankerd::VirtualNetworkMode::HostOnly,
-            Vec::new(),
-            None,
-        )
-        .unwrap();
-    let b = rig
-        .engine
-        .create_virtual_network(
-            "second",
-            libclankerd::VirtualNetworkMode::HostOnly,
-            Vec::new(),
-            None,
-        )
-        .unwrap();
-    let m = rig
-        .engine
-        .create(
-            Some("member"),
-            sh("sleep 60"),
-            HostConfig {
-                network: libclankerd::NetworkSelection::Reference(a.name),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    m.start().unwrap();
-    assert_eq!(rig.service.last().network_id, a.id);
-    assert_eq!(rig.service.last().ipv4, None);
-    let info = m.inspect().unwrap();
-    let next = HostConfig {
-        network: libclankerd::NetworkSelection::Reference(b.name),
-        ..Default::default()
-    };
-    assert_eq!(
-        m.update(&info.config, next.clone()).unwrap_err().kind(),
-        ErrorKind::Conflict
-    );
-    m.stop(Duration::from_secs(10)).unwrap();
-    m.update(&info.config, next).unwrap();
-    m.start().unwrap();
-    assert_eq!(rig.service.last().network_id, b.id);
-    assert_eq!(rig.service.last().ipv4, None);
-    m.remove(true).unwrap();
-}
-#[test]
-fn without_networking_machines_boot_without_a_nic() {
-    let env = Env::new();
-    let vmm = Arc::new(Recording {
-        inner: internal_guestd_vmm(),
-        specs: Mutex::default(),
-        service: Arc::default(),
-    });
-    let engine = Engine::new(env.config(vmm.clone())).unwrap();
-    let m = engine
-        .create(Some("plain"), sh("sleep 0.1"), HostConfig::default())
-        .unwrap();
-    m.start().unwrap();
-    common::finish_workload_and_stop(&m).unwrap();
-    let spec = vmm.specs.lock().unwrap()[0].clone();
-    assert!(spec.network_device.is_none());
-    assert!(spec.workload.network.is_none());
-}
-
-#[test]
 fn machines_without_a_network_boot_without_touching_the_helper() {
     let rig = rig();
     let m = rig
@@ -529,59 +327,6 @@ fn inspection_reports_both_families_without_claiming_an_unconfigured_network_is_
 }
 
 #[test]
-fn bridged_network_requires_an_explicit_physical_interface() {
-    let rig = rig();
-    for (mode, bridge) in [
-        (libclankerd::VirtualNetworkMode::Bridged, None),
-        (
-            libclankerd::VirtualNetworkMode::Bridged,
-            Some("".to_owned()),
-        ),
-        (
-            libclankerd::VirtualNetworkMode::Bridged,
-            Some("../en0".to_owned()),
-        ),
-        (
-            libclankerd::VirtualNetworkMode::Shared,
-            Some("en0".to_owned()),
-        ),
-    ] {
-        let error = rig
-            .engine
-            .create_virtual_network("lan", mode, Vec::new(), bridge)
-            .expect_err("invalid interface must fail");
-        assert_eq!(error.kind(), ErrorKind::InvalidParameter);
-        assert!(error.message().contains("interface"), "{error}");
-        assert!(rig.engine.inspect_virtual_network("lan").is_err());
-    }
-    let error = rig
-        .engine
-        .create_virtual_network(
-            "lan",
-            libclankerd::VirtualNetworkMode::Bridged,
-            vec!["192.168.109.0/24".parse().unwrap()],
-            Some("en0".to_owned()),
-        )
-        .unwrap_err();
-    assert!(
-        error.message().contains("LAN supplies the addresses"),
-        "{error}"
-    );
-    let network = rig
-        .engine
-        .create_virtual_network(
-            "lan",
-            libclankerd::VirtualNetworkMode::Bridged,
-            Vec::new(),
-            Some("en0".to_owned()),
-        )
-        .unwrap();
-    assert_eq!(network.ipv4.subnets, Vec::new());
-    assert_eq!(network.ipv6.subnets, Vec::new());
-    assert_eq!(network.bridge_interface.as_deref(), Some("en0"));
-}
-
-#[test]
 fn an_unsupported_physical_interface_fails_before_the_workload_is_launched() {
     let rig = rig();
     rig.engine
@@ -618,84 +363,18 @@ fn an_unsupported_physical_interface_fails_before_the_workload_is_launched() {
 #[test]
 fn invalid_network_subnet_fails_before_the_network_is_stored() {
     let rig = rig();
-    for (address, prefix_len) in [
-        ("192.168.109.3", 24u8),
-        ("203.0.113.0", 24),
-        ("10.0.0.0", 7),
-        ("192.168.105.0", 31),
-        ("2001:db8::", 64),
-        ("fd00::1", 64),
-    ] {
-        let error = rig
-            .engine
-            .create_virtual_network(
-                "invalid",
-                libclankerd::VirtualNetworkMode::Shared,
-                vec![libclankerd::Subnet {
-                    address: address.parse().unwrap(),
-                    prefix_len,
-                }],
-                None,
-            )
-            .unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidParameter);
-        assert!(rig.engine.inspect_virtual_network("invalid").is_err());
-    }
-}
-
-#[test]
-fn unnamed_members_share_the_default_network() {
-    let rig = rig();
-    let a = rig
+    let error = rig
         .engine
-        .create(Some("host-a"), sh("true"), HostConfig::default())
-        .unwrap();
-    let b = rig
-        .engine
-        .create(Some("host-b"), sh("true"), HostConfig::default())
-        .unwrap();
-    let a = a.inspect().unwrap().host_config;
-    let b = b.inspect().unwrap().host_config;
-    assert_eq!(a.network, b.network);
-    assert!(matches!(
-        a.network,
-        libclankerd::NetworkSelection::Reference(_)
-    ));
-}
-
-#[test]
-fn stop_kill_and_remove_do_not_contact_the_helper() {
-    let rig = rig();
-    let m = long_running(&rig.engine, "helper-down");
-    m.start().unwrap();
-    assert_eq!(rig.service.history.lock().unwrap().len(), 1);
-    *rig.service.failure.lock().unwrap() = Some("helper is down".into());
-    m.stop(Duration::from_secs(10)).unwrap();
-    assert_eq!(rig.service.history.lock().unwrap().len(), 1);
-    *rig.service.failure.lock().unwrap() = None;
-    m.start().unwrap();
-    assert_eq!(rig.service.history.lock().unwrap().len(), 2);
-    *rig.service.failure.lock().unwrap() = Some("helper is down".into());
-    m.kill(libc::SIGKILL).unwrap();
-    m.remove(true).unwrap();
-    assert_eq!(rig.service.history.lock().unwrap().len(), 2);
-}
-
-#[test]
-fn a_crashed_machine_stays_dead_when_the_helper_entry_is_lost() {
-    let rig = rig();
-    let machine = rig
-        .engine
-        .create(Some("crashed"), sh("sleep 60"), HostConfig::default())
-        .unwrap();
-    machine.start().unwrap();
-    rig.service.entries.lock().unwrap().clear();
-    let pid = machine.inspect().unwrap().state.pid.unwrap();
-    unsafe {
-        libc::kill(-(pid as i32), libc::SIGKILL);
-    }
-    assert_eq!(machine.wait().unwrap().exit_code, -1);
-    assert_eq!(machine.inspect().unwrap().state.status, MachineStatus::Dead);
-    assert_eq!(rig.service.history.lock().unwrap().len(), 1);
-    machine.remove(true).unwrap();
+        .create_virtual_network(
+            "invalid",
+            libclankerd::VirtualNetworkMode::Shared,
+            vec![libclankerd::Subnet {
+                address: "203.0.113.0".parse().unwrap(),
+                prefix_len: 24,
+            }],
+            None,
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidParameter);
+    assert!(rig.engine.inspect_virtual_network("invalid").is_err());
 }

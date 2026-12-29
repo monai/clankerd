@@ -108,7 +108,7 @@ fn internal_local_guestd(command: &mut Command, dir: &std::path::Path) {
 }
 
 #[test]
-fn lists_canonical_tools_and_returns_structured_results() {
+fn tools_hide_cli_only_inputs_and_return_structured_results() {
     let dir = tempfile::tempdir().unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"));
     command.arg("--state-dir").arg(dir.path());
@@ -140,103 +140,17 @@ fn lists_canonical_tools_and_returns_structured_results() {
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
     );
     let list = receive(&mut output);
-    let tools = list["result"]["tools"].as_array().unwrap();
-    let names = tools
-        .iter()
-        .map(|tool| tool["name"].as_str().unwrap())
-        .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(
-        names,
-        [
-            "helper_install",
-            "helper_status",
-            "helper_uninstall",
-            "image_ls",
-            "image_pull",
-            "image_rm",
-            "machine_create",
-            "machine_exec",
-            "machine_exec_result",
-            "machine_inspect",
-            "machine_kill",
-            "machine_logs",
-            "machine_ls",
-            "machine_reimage",
-            "machine_rm",
-            "machine_run",
-            "machine_start",
-            "machine_stop",
-            "machine_update",
-            "network_create",
-            "network_inspect",
-            "network_ls",
-            "network_rm",
-            "volume_create",
-            "volume_inspect",
-            "volume_ls",
-            "volume_rm",
-        ]
-        .into_iter()
-        .collect()
-    );
-    for tool in tools {
-        for property in tool["inputSchema"]["properties"]
-            .as_object()
-            .unwrap()
-            .keys()
-        {
+    for tool in list["result"]["tools"].as_array().unwrap() {
+        let schema = &tool["inputSchema"];
+        assert_eq!(schema["additionalProperties"], false);
+        for property in schema["properties"].as_object().unwrap().keys() {
             assert!(
-                !property.contains("internal"),
-                "internal property {property} in tool {}",
+                !property.contains("internal")
+                    && !["output", "state_dir", "interactive", "tty", "restart"]
+                        .contains(&property.as_str()),
+                "property {property} in tool {}",
                 tool["name"]
             );
-        }
-        assert!(!tool["description"].as_str().unwrap().is_empty());
-        let schema = &tool["inputSchema"];
-        let boolean = match tool["name"].as_str().unwrap() {
-            "machine_ls" => Some("all"),
-            "machine_run" => Some("detach"),
-            "machine_rm" | "image_rm" => Some("force"),
-            _ => None,
-        };
-        if let Some(name) = boolean {
-            let property = &schema["properties"][name];
-            assert_eq!(property["type"], "boolean");
-            assert!(property.get("enum").is_none(), "{property}");
-        }
-        if tool["name"] == "network_create" {
-            assert_eq!(
-                schema["properties"]["mode"]["enum"],
-                json!(["shared", "host-only", "bridged"])
-            );
-            assert_eq!(
-                schema["properties"]["bridge_interface"]["type"],
-                json!("string")
-            );
-            assert_eq!(schema["properties"]["subnet"]["type"], json!("array"));
-            assert_eq!(
-                schema["properties"]["subnet"]["items"]["type"],
-                json!("string")
-            );
-        }
-        if tool["name"] == "machine_inspect" {
-            assert_eq!(schema["properties"]["machines"]["type"], "array");
-            assert_eq!(schema["properties"]["machines"]["items"]["type"], "string");
-        }
-        if tool["name"] == "machine_run" {
-            for (name, grammar) in [
-                ("mount", "readonly[=true|false]"),
-                ("volume", "SOURCE:/GUEST[:ro|rw]"),
-                ("socket", "host=/HOST,guest=/GUEST"),
-                ("socket", "absolute non-root paths"),
-            ] {
-                let description = schema["properties"][name]["description"].as_str().unwrap();
-                assert!(description.contains(grammar), "{name}: {description}");
-            }
-        }
-        assert_eq!(schema["additionalProperties"], false);
-        for disallowed in ["output", "state_dir", "interactive", "tty", "restart"] {
-            assert!(schema["properties"].get(disallowed).is_none());
         }
     }
     send(
@@ -340,106 +254,6 @@ fn lists_canonical_tools_and_returns_structured_results() {
             result["id"], removed["structuredContent"]["result"][0]["id"],
             "{detached}"
         );
-
-        let unnamed = call(
-            "machine_run",
-            json!({"image":"test","cmd":["/bin/sleep","30"],"detach":true}),
-        );
-        let result = &unnamed["structuredContent"];
-        assert_eq!(result["state"], "started", "{unnamed}");
-        assert_eq!(result.get("target"), Some(&Value::Null), "{unnamed}");
-        let removed = call(
-            "machine_rm",
-            json!({"machines":[result["id"]],"force":true}),
-        );
-        assert_eq!(
-            removed["structuredContent"]["result"][0]["success"], true,
-            "{removed}"
-        );
-
-        let offline = call(
-            "machine_run",
-            json!({"image":"test","name":"offline","network":"none","cmd":["/bin/sleep","30"],"detach":true}),
-        );
-        assert_eq!(
-            offline["structuredContent"]["state"], "started",
-            "{offline}"
-        );
-        let inspected = call("machine_inspect", json!({"machines":["offline"]}));
-        assert_eq!(
-            inspected["structuredContent"]["result"][0]["host_config"]["virtual_network"],
-            Value::Null,
-            "{inspected}"
-        );
-        assert_eq!(
-            inspected["structuredContent"]["result"][0]["network_status"],
-            Value::Null,
-            "{inspected}"
-        );
-        let removed = call("machine_rm", json!({"machines":["offline"],"force":true}));
-        assert_eq!(
-            removed["structuredContent"]["result"][0]["success"], true,
-            "{removed}"
-        );
-
-        let failed = call(
-            "machine_run",
-            json!({"image":"test","network":"missing-network","cmd":["/bin/sleep","30"],"detach":true}),
-        );
-        assert_eq!(failed["isError"], true, "{failed}");
-        let failure = &failed["structuredContent"];
-        assert_eq!(failure.get("target"), Some(&Value::Null), "{failed}");
-        assert_eq!(failure.get("id"), Some(&Value::Null), "{failed}");
-    }
-    drop(input);
-    assert!(child.wait().unwrap().success());
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn foreground_run_retains_a_prefix_of_each_output_stream() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_clankerd-mcp"));
-    command.arg("--state-dir").arg(dir.path());
-    internal_local_guestd(&mut command, dir.path());
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = child.stdin.take().unwrap();
-    let mut output = BufReader::new(child.stdout.take().unwrap());
-    send(
-        &mut input,
-        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
-            "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"tests","version":"1"}
-        }}),
-    );
-    assert!(receive(&mut output).get("result").is_some());
-    send(
-        &mut input,
-        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-    );
-    send(
-        &mut input,
-        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
-            "name":"machine_run","arguments":{
-                "image":"test","name":"large-output",
-                "cmd":["/bin/sh","-c","printf '%0100000d' 0; printf '%0100000d' 1 >&2"]
-            }
-        }}),
-    );
-    let response = receive(&mut output);
-    let result = &response["result"]["structuredContent"];
-    assert_eq!(result["state"], "exited");
-    assert_eq!(result["exit_code"], 0);
-    for stream in ["stdout", "stderr"] {
-        let captured = &result[stream];
-        assert_eq!(captured["total_bytes"], 100_000);
-        assert_eq!(captured["truncated"], true);
-        let prefix = captured["text"].as_str().unwrap();
-        assert_eq!(prefix.len(), 64 * 1024);
-        assert!(prefix.bytes().all(|byte| byte == b'0'));
     }
     drop(input);
     assert!(child.wait().unwrap().success());

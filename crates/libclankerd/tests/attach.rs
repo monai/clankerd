@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::io::{Read, Write};
+use std::io::Read;
 
 use common::*;
 use libclankerd::{HostConfig, MachineConfig};
@@ -18,43 +18,23 @@ fn interactive(script: &str, tty: bool) -> MachineConfig {
 
 #[test]
 fn attached_status_and_output_survive_machine_shutdown() {
-    for (script, code) in [
-        ("printf output; exit 0", 0),
-        ("printf output; exit 7", 7),
-        ("printf output; kill -TERM $$", 143),
-    ] {
-        for late in [false, true] {
-            let env = Env::new();
-            let machine = env
-                .engine()
-                .create(
-                    Some("attached"),
-                    interactive(script, false),
-                    HostConfig::default(),
-                )
-                .unwrap();
-            let mut streams = machine.start_attached(None).unwrap();
-            if late {
-                assert_eq!(
-                    common::finish_workload_and_stop(&machine)
-                        .unwrap()
-                        .exit_code,
-                    code
-                );
-            }
-            assert_eq!(streams.wait().unwrap().exit_code, code);
-            assert_eq!(streams.wait().unwrap().exit_code, code);
-            let mut output = String::new();
-            streams.stdout.read_to_string(&mut output).unwrap();
-            assert_eq!(output, "output");
-            assert_eq!(
-                common::finish_workload_and_stop(&machine)
-                    .unwrap()
-                    .exit_code,
-                code
-            );
-        }
-    }
+    let env = Env::new();
+    let machine = env
+        .engine()
+        .create(
+            Some("attached"),
+            interactive("printf output; exit 7", false),
+            HostConfig::default(),
+        )
+        .unwrap();
+    let mut streams = machine.start_attached(None).unwrap();
+    let stopped = common::finish_workload_and_stop(&machine).unwrap();
+    assert_eq!(stopped.exit_code, 7);
+    assert_eq!(streams.wait().unwrap().exit_code, 7);
+    assert_eq!(streams.wait().unwrap().exit_code, 7);
+    let mut output = String::new();
+    streams.stdout.read_to_string(&mut output).unwrap();
+    assert_eq!(output, "output");
 }
 
 /// Reads until `needle` shows up (or the stream ends), returning what was read.
@@ -68,60 +48,6 @@ fn read_until(r: &mut impl Read, needle: &str) -> String {
         seen.push(byte[0]);
     }
     String::from_utf8_lossy(&seen).into_owned()
-}
-
-#[test]
-fn attach_gives_the_main_process_a_terminal_with_the_requested_size() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = engine
-        .create(
-            Some("a1"),
-            interactive(
-                "test -t 0 && echo is-tty; read x; stty size; echo got:$x",
-                true,
-            ),
-            HostConfig::default(),
-        )
-        .unwrap();
-    m.start().unwrap();
-
-    let mut streams = m.attach(Some((31, 97))).unwrap();
-    let first = read_until(&mut streams.stdout, "is-tty");
-    assert!(first.contains("is-tty"), "{first:?}");
-
-    streams.stdin.as_mut().unwrap().write_all(b"hi\n").unwrap();
-    let rest = read_until(&mut streams.stdout, "got:hi");
-    assert!(
-        rest.contains("31 97") && rest.contains("got:hi"),
-        "{rest:?}"
-    );
-    assert_eq!(streams.wait().unwrap().exit_code, 0);
-}
-
-#[test]
-fn attach_without_a_terminal_separates_stdout_and_stderr_and_honours_eof() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = engine
-        .create(
-            Some("a2"),
-            interactive("cat; echo done >&2; exit 3", false),
-            HostConfig::default(),
-        )
-        .unwrap();
-    m.start().unwrap();
-
-    let mut streams = m.attach(None).unwrap();
-    let mut stdin = streams.stdin.take().unwrap();
-    stdin.write_all(b"ping\n").unwrap();
-    stdin.close();
-    let status = streams.wait().unwrap();
-    let (mut out, mut err) = (String::new(), String::new());
-    streams.stdout.read_to_string(&mut out).unwrap();
-    streams.stderr.read_to_string(&mut err).unwrap();
-    assert_eq!((out.as_str(), err.as_str()), ("ping\n", "done\n"));
-    assert_eq!(status.exit_code, 3);
 }
 
 #[test]

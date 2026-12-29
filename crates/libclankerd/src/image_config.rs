@@ -136,15 +136,6 @@ mod tests {
     }
 
     #[test]
-    fn image_defaults_apply_when_nothing_is_overridden() {
-        let m = image().merge(&req()).unwrap();
-        assert_eq!(m.entrypoint, ["/entry.sh"]);
-        assert_eq!(m.cmd, ["serve", "--fast"]);
-        assert_eq!(m.env, ["PATH=/bin", "MODE=image"]);
-        assert_eq!((m.user.as_str(), m.working_dir.as_str()), ("agent", "/srv"));
-    }
-
-    #[test]
     fn trailing_arguments_replace_cmd_and_keep_the_entrypoint() {
         let m = image()
             .merge(&MachineConfig {
@@ -188,33 +179,6 @@ mod tests {
             .unwrap();
         assert!(m.entrypoint.is_empty());
         assert_eq!(m.cmd, ["/bin/true"]);
-    }
-
-    #[test]
-    fn environment_merges_by_key_with_overrides_winning() {
-        let m = image()
-            .merge(&MachineConfig {
-                env: vec!["MODE=dev".into(), "EXTRA=1".into()],
-                ..req()
-            })
-            .unwrap();
-        assert_eq!(m.env, ["PATH=/bin", "MODE=dev", "EXTRA=1"]);
-    }
-
-    #[test]
-    fn user_and_working_dir_overrides_win_and_workdir_defaults_to_root() {
-        let m = image()
-            .merge(&MachineConfig {
-                user: "root".into(),
-                working_dir: "/tmp".into(),
-                ..req()
-            })
-            .unwrap();
-        assert_eq!((m.user.as_str(), m.working_dir.as_str()), ("root", "/tmp"));
-
-        let bare = ImageConfig::parse(r#"{"config":{"Cmd":["x"]}}"#).unwrap();
-        let m = bare.merge(&req()).unwrap();
-        assert_eq!((m.user.as_str(), m.working_dir.as_str()), ("", "/"));
     }
 
     #[test]

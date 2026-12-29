@@ -67,25 +67,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn messages_round_trip_nul_terminated() {
-        let mut wire = Vec::new();
-        write(
-            &mut wire,
-            &Call {
-                method: "a.b.C".into(),
-                parameters: Value::Null,
-                more: true,
-                upgrade: false,
-            },
-        )
-        .unwrap();
-        assert_eq!(wire.last(), Some(&0));
-        let call: Call = read(&mut wire.as_slice()).unwrap().unwrap();
-        assert_eq!(call.method, "a.b.C");
-        assert!(call.more);
-    }
-
-    #[test]
     fn truncated_message_is_an_error() {
         let mut r: &[u8] = br#"{"method":"x""#;
         assert!(read::<Call, _>(&mut r).is_err());

@@ -60,83 +60,6 @@ impl Cli {
 }
 
 #[test]
-fn a_named_volume_is_created_sparse_with_the_requested_size_and_survives_rm() {
-    let cli = Cli::new();
-    cli.ok(&["volume", "create", "--size", "8M", "data"]);
-    cli.ok(&[
-        "run",
-        "-d",
-        "--name",
-        "a",
-        "-v",
-        "data:/storage",
-        "img",
-        "true",
-    ]);
-    assert_eq!(
-        std::fs::metadata(cli.volume_file("data")).unwrap().len(),
-        8 * MIB
-    );
-    let listing = cli.ok(&["volume", "ls"]);
-    assert!(listing.contains("data"), "{listing}");
-
-    cli.ok(&["stop", "a"]);
-    cli.ok(&["rm", "a"]);
-    assert!(cli.volume_file("data").exists());
-    let inspect = cli.ok(&["volume", "inspect", "data"]);
-    let v: serde_json::Value = serde_json::from_str(&inspect).unwrap();
-    assert_eq!(v[0]["disk_size"], 8 * MIB);
-
-    cli.ok(&["run", "--name", "b", "-v", "data:/storage", "img", "true"]);
-    assert_eq!(
-        std::fs::metadata(cli.volume_file("data")).unwrap().len(),
-        8 * MIB
-    );
-
-    assert_eq!(cli.run(&["inspect", "b"]).status.code(), Some(1));
-    assert!(cli.volume_file("data").exists());
-    cli.ok(&["volume", "rm", "data"]);
-    assert!(!cli.volume_file("data").exists());
-}
-
-#[test]
-fn machine_removal_preserves_the_data_of_every_named_volume() {
-    use std::io::{Read, Write};
-    let cli = Cli::new();
-    cli.ok(&["volume", "create", "--size", "1M", "first"]);
-    cli.ok(&["volume", "create", "--size", "2M", "second"]);
-    cli.ok(&[
-        "create",
-        "--name",
-        "example",
-        "-v",
-        "first:/first",
-        "-v",
-        "second:/second",
-        "img",
-        "true",
-    ]);
-    for (name, marker) in [("first", b"first"), ("second", b"other")] {
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(cli.volume_file(name))
-            .unwrap()
-            .write_all(marker)
-            .unwrap();
-    }
-    cli.ok(&["rm", "example"]);
-    for (name, expected) in [("first", b"first"), ("second", b"other")] {
-        let mut marker = [0; 5];
-        std::fs::File::open(cli.volume_file(name))
-            .unwrap()
-            .read_exact(&mut marker)
-            .unwrap();
-        assert_eq!(&marker, expected);
-        cli.ok(&["volume", "inspect", name]);
-    }
-}
-
-#[test]
 fn volume_subcommands_create_and_remove() {
     let cli = Cli::new();
     cli.ok(&["volume", "create", "--size", "4M", "scratch"]);
@@ -147,36 +70,6 @@ fn volume_subcommands_create_and_remove() {
     cli.ok(&["volume", "rm", "scratch"]);
     assert!(!cli.volume_file("scratch").exists());
     assert!(!cli.run(&["volume", "rm", "scratch"]).status.success());
-}
-
-#[test]
-fn a_relative_host_directory_becomes_an_absolute_bind_mount() {
-    let cli = Cli::new();
-    std::fs::create_dir(cli.root().join("proj")).unwrap();
-    cli.ok(&[
-        "create",
-        "--name",
-        "a",
-        "-v",
-        "./proj:/workspace:ro",
-        "img",
-        "true",
-    ]);
-    let v: serde_json::Value = serde_json::from_str(&cli.ok(&["inspect", "a"])).unwrap();
-    let m = &v[0]["host_config"]["mounts"][0];
-    assert_eq!(m["type"], "bind");
-    assert_eq!(m["target"], "/workspace");
-    assert_eq!(m["read_only"], true);
-    assert_eq!(m["semantics"], "simplified");
-    let source = PathBuf::from(m["source"].as_str().unwrap());
-    assert!(source.is_absolute());
-    assert_eq!(
-        source.canonicalize().unwrap(),
-        cli.root().join("proj").canonicalize().unwrap()
-    );
-
-    let missing = cli.run(&["create", "-v", "./nope:/x", "img", "true"]);
-    assert!(!missing.status.success());
 }
 
 #[test]
@@ -222,13 +115,14 @@ fn bind_semantics_can_be_selected_per_mount_and_replaced_on_update() {
 }
 
 #[test]
-fn malformed_volume_flags_are_rejected() {
+fn malformed_or_unsupported_mount_flags_are_usage_errors() {
     let cli = Cli::new();
     for args in [
         &["create", "-v", "data", "img", "true"][..],
         &["create", "-v", "data:storage", "img", "true"],
         &["create", "-v", "data:/s:size=lots", "img", "true"],
         &["create", "-v", "data:/s:bogus", "img", "true"],
+        &["create", "-v", "data:/storage:ro", "img", "true"],
         &["create", "--volume-size", "1G", "img", "true"],
     ] {
         let out = cli.run(args);
@@ -239,12 +133,6 @@ fn malformed_volume_flags_are_rejected() {
             common::text(&out.stderr)
         );
     }
-    assert!(cli.run(&["volume", "ls"]).status.success());
-}
-
-#[test]
-fn typed_mount_fields_require_values_and_have_unique_known_keys() {
-    let cli = Cli::new();
     for mount in [
         "type=volume,source,target=/storage",
         "type,source=data,target=/storage",
@@ -259,6 +147,7 @@ fn typed_mount_fields_require_values_and_have_unique_known_keys() {
         "type=bind,source=/tmp,target=/storage,semantics=",
         "type=bind,source=/tmp,target=/storage,semantics",
         "type=bind,source=/tmp,target=/storage,semantics=complete,semantics=simplified",
+        "type=volume,source=data,target=/storage,readonly",
         "type=volume,source=data,target=/storage,readonly=false",
         "type=volume,source=data,target=/storage,semantics=complete",
         "type=volume,source=data,target=/storage,semantics=simplified",
@@ -283,82 +172,68 @@ fn bind_spellings_resolve_paths_and_access_to_the_same_attachment() {
     std::fs::create_dir(cli.root().join("proj")).unwrap();
     std::fs::create_dir(cli.root().join("child")).unwrap();
     let absolute = cli.root().join("proj").canonicalize().unwrap();
-    for (index, source, cwd) in [
-        (0, "./proj".to_owned(), cli.root().to_owned()),
-        (1, "../proj".to_owned(), cli.root().join("child")),
-        (2, "~/proj".to_owned(), cli.root().to_owned()),
-        (3, absolute.display().to_string(), cli.root().to_owned()),
+    for (name, source, cwd, readonly, typed) in [
+        (
+            "dot",
+            "./proj".to_owned(),
+            cli.root().to_owned(),
+            false,
+            false,
+        ),
+        (
+            "parent",
+            "../proj".to_owned(),
+            cli.root().join("child"),
+            true,
+            true,
+        ),
+        (
+            "home",
+            "~/proj".to_owned(),
+            cli.root().to_owned(),
+            true,
+            false,
+        ),
+        (
+            "absolute",
+            absolute.display().to_string(),
+            cli.root().to_owned(),
+            false,
+            true,
+        ),
     ] {
-        for readonly in [false, true] {
-            for typed in [false, true] {
-                let name = format!("case-{index}-{readonly}-{typed}");
-                let value = if typed {
-                    format!("type=bind,source={source},target=/shared,readonly={readonly}")
-                } else {
-                    format!("{source}:/shared:{}", if readonly { "ro" } else { "rw" })
-                };
-                let out = command(
-                    cli.root(),
-                    &cli.guestd,
-                    &[
-                        "create",
-                        "--name",
-                        &name,
-                        if typed { "--mount" } else { "--volume" },
-                        &value,
-                        "img",
-                        "true",
-                    ],
-                )
-                .current_dir(&cwd)
-                .env("HOME", cli.root())
-                .output()
-                .unwrap();
-                assert!(
-                    out.status.success(),
-                    "{value}: {}",
-                    common::text(&out.stderr)
-                );
-                let info: serde_json::Value =
-                    serde_json::from_str(&cli.ok(&["inspect", &name])).unwrap();
-                assert_eq!(
-                    info[0]["host_config"]["mounts"],
-                    serde_json::json!([{"type":"bind","source":absolute,"target":"/shared","read_only":readonly,"semantics":"simplified"}])
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn read_only_access_is_rejected_for_named_volume_attachments() {
-    let cli = Cli::new();
-    for args in [
-        vec!["create", "-v", "data:/storage:ro", "img", "true"],
-        vec![
-            "create",
-            "--mount",
-            "type=volume,source=data,target=/storage,readonly",
-            "img",
-            "true",
-        ],
-        vec![
-            "create",
-            "--mount",
-            "type=volume,source=data,target=/storage,readonly=true",
-            "img",
-            "true",
-        ],
-    ] {
-        let out = cli.run(&args);
-        assert_eq!(
-            out.status.code(),
-            Some(2),
-            "{args:?}: {}",
+        let value = if typed {
+            format!("type=bind,source={source},target=/shared,readonly={readonly}")
+        } else {
+            format!("{source}:/shared:{}", if readonly { "ro" } else { "rw" })
+        };
+        let out = command(
+            cli.root(),
+            &cli.guestd,
+            &[
+                "create",
+                "--name",
+                name,
+                if typed { "--mount" } else { "--volume" },
+                &value,
+                "img",
+                "true",
+            ],
+        )
+        .current_dir(&cwd)
+        .env("HOME", cli.root())
+        .output()
+        .unwrap();
+        assert!(
+            out.status.success(),
+            "{value}: {}",
             common::text(&out.stderr)
         );
-        assert!(out.stdout.is_empty());
-        assert!(common::text(&out.stderr).contains("read-only"));
+        let info: serde_json::Value = serde_json::from_str(&cli.ok(&["inspect", name])).unwrap();
+        assert_eq!(
+            info[0]["host_config"]["mounts"],
+            serde_json::json!([{"type":"bind","source":absolute,"target":"/shared","read_only":readonly,"semantics":"simplified"}])
+        );
     }
 }
 

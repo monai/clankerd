@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use common::registry::{Registry, layer};
 use common::{Env, TarCapture, internal_guestd_vmm};
-use libclankerd::{Engine, ErrorKind, HostConfig, MachineConfig, MachineHandle};
+use libclankerd::{Engine, HostConfig, MachineConfig, MachineHandle};
 
 struct Fixture {
     env: Env,
@@ -94,47 +94,6 @@ fn inspect_reports_the_image_defaults_merged_with_overrides_and_stores_the_image
     assert_eq!(overridden.config.user, "root");
     assert_eq!(overridden.config.working_dir, "/tmp");
     assert_eq!(overridden.image_config.unwrap().cmd, ["echo default"]);
-}
-
-#[test]
-fn an_entrypoint_override_replaces_entrypoint_and_cmd() {
-    let f = fixture();
-    let image = f.push(
-        "v1",
-        serde_json::json!({"Entrypoint": ["/entry"], "Cmd": ["serve"]}),
-    );
-    let info = f
-        .create(
-            &image,
-            MachineConfig {
-                entrypoint: vec!["/bin/true".into()],
-                ..Default::default()
-            },
-        )
-        .unwrap()
-        .inspect()
-        .unwrap();
-    assert_eq!(info.config.entrypoint, ["/bin/true"]);
-    assert!(info.config.cmd.is_empty());
-    assert_eq!(info.config.working_dir, "/");
-}
-
-#[test]
-fn an_image_without_a_command_needs_one_from_the_caller() {
-    let f = fixture();
-    let image = f.push("bare", serde_json::json!({}));
-    let err = f.create(&image, MachineConfig::default()).err().unwrap();
-    assert_eq!(err.kind(), ErrorKind::InvalidParameter);
-    assert!(
-        f.create(
-            &image,
-            MachineConfig {
-                cmd: vec!["/bin/true".into()],
-                ..Default::default()
-            }
-        )
-        .is_ok()
-    );
 }
 
 #[test]

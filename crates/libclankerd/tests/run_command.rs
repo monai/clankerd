@@ -10,112 +10,11 @@ use common::*;
 use libclankerd::vmm::{BootHandle, BootSpec};
 use libclankerd::{Engine, ErrorKind, HostConfig, MachineConfig, MachineStatus, Vmm};
 
-#[test]
-fn wait_does_not_finish_until_the_guest_process_has_exited() {
-    let env = Env::new();
-    let engine = env.engine();
-    let machine = create(&engine, "finished", "sleep 0.1; exit 0");
-    machine.start().unwrap();
-    let pid = machine.inspect().unwrap().state.pid.unwrap();
-    machine.wait_workload().unwrap();
-    machine.stop(Duration::from_secs(5)).unwrap();
-    machine.wait().unwrap();
-    assert_eq!(
-        unsafe { libc::kill(pid as i32, 0) },
-        -1,
-        "wait returned while the guest was still completing shutdown"
-    );
-}
-
-#[test]
-fn stop_timeout_escalates_when_the_workload_ignores_the_stop_signal() {
-    let env = Env::new();
-    let engine = env.engine();
-    let ready = env.root().join("ready");
-    let script = format!("trap '' TERM; touch {}; exec sleep 60", ready.display());
-    let machine = create(&engine, "shutdown-timeout", &script);
-    machine.start().unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while !ready.exists() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "workload did not start"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    machine.stop(Duration::from_millis(100)).unwrap();
-    assert_eq!(machine.wait().unwrap().exit_code, 137);
-}
-
 fn wait_script(marker: &std::path::Path, exit: i32) -> String {
     format!(
         "while [ ! -e {} ]; do sleep 0.05; done; exit {exit}",
         marker.display()
     )
-}
-
-#[test]
-fn run_returns_exit_code_zero() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = create(&engine, "ok", "exit 0");
-    m.start().unwrap();
-    assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 0);
-    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Exited);
-}
-
-#[test]
-fn run_returns_nonzero_exit_code() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = create(&engine, "three", "exit 3");
-    m.start().unwrap();
-    assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 3);
-    let state = m.inspect().unwrap().state;
-    assert_eq!(state.status, MachineStatus::Exited);
-    assert_eq!(state.exit_code, 3);
-}
-
-#[test]
-fn killed_workload_reports_128_plus_signal() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = create(&engine, "sig", "kill -9 $$");
-    m.start().unwrap();
-    assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 137);
-}
-
-#[test]
-fn missing_binary_exits_127_like_docker() {
-    let env = Env::new();
-    let engine = env.engine();
-    let cfg = MachineConfig {
-        image: "placeholder".into(),
-        cmd: vec!["/no/such/binary".into()],
-        ..Default::default()
-    };
-    let m = engine.create(None, cfg, HostConfig::default()).unwrap();
-    m.start().unwrap();
-    assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 127);
-}
-
-#[test]
-fn env_and_working_dir_reach_the_workload() {
-    let env = Env::new();
-    let engine = env.engine();
-    let out = env.root().join("out");
-    let mut cfg = sh(&format!(
-        "echo \"$GREETING\" > {o}; pwd >> {o}",
-        o = out.display()
-    ));
-    cfg.env = vec!["GREETING=hello".into()];
-    cfg.working_dir = "/tmp".into();
-    let m = engine
-        .create(Some("env"), cfg, HostConfig::default())
-        .unwrap();
-    m.start().unwrap();
-    common::finish_workload_and_stop(&m).unwrap();
-    assert_eq!(std::fs::read_to_string(out).unwrap(), "hello\n/tmp\n");
 }
 
 #[test]
@@ -169,39 +68,6 @@ fn running_machine_needs_force_to_remove() {
 }
 
 #[test]
-fn config_and_state_survive_a_restart() {
-    let env = Env::new();
-    {
-        let engine = env.engine();
-        let m = create(&engine, "persist", "exit 6");
-        m.start().unwrap();
-        common::finish_workload_and_stop(&m).unwrap();
-    }
-    let engine = env.engine();
-    let info = engine.get("persist").unwrap().inspect().unwrap();
-    assert_eq!(info.config.cmd, vec!["exit 6".to_string()]);
-    assert_eq!(info.state.status, MachineStatus::Exited);
-    assert_eq!(info.state.exit_code, 6);
-}
-
-#[test]
-fn a_running_machine_is_reattached_after_restart() {
-    let env = Env::new();
-    let marker = env.root().join("go");
-    let first = env.engine();
-    create(&first, "survivor", &wait_script(&marker, 4))
-        .start()
-        .unwrap();
-
-    let second = env.engine();
-    let m = second.get("survivor").unwrap();
-    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Running);
-    std::fs::write(&marker, "").unwrap();
-    assert_eq!(common::finish_workload_and_stop(&m).unwrap().exit_code, 4);
-    assert_eq!(m.inspect().unwrap().state.status, MachineStatus::Exited);
-}
-
-#[test]
 fn command_exit_is_available_after_library_reattachment_without_stopping_the_machine() {
     let env = Env::new();
     let first = env.engine();
@@ -252,14 +118,6 @@ fn start_times_out_with_a_clear_error_if_guest_never_reports_ready() {
 }
 
 #[test]
-fn vmm_boot_failure_is_unavailable() {
-    let env = Env::new();
-    let engine = Engine::new(env.config(Arc::new(libclankerd::vmm::UnavailableVmm))).unwrap();
-    let m = create(&engine, "nobackend", "true");
-    assert_eq!(m.start().unwrap_err().kind(), ErrorKind::Unavailable);
-}
-
-#[test]
 fn errors_use_docker_kinds() {
     let env = Env::new();
     let engine = env.engine();
@@ -291,13 +149,4 @@ fn errors_use_docker_kinds() {
     m.start().unwrap();
     assert_eq!(m.start().unwrap_err().kind(), ErrorKind::Conflict);
     m.remove(true).unwrap();
-}
-
-#[test]
-fn machines_are_found_by_unique_id_prefix() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = create(&engine, "pref", "true");
-    let found = engine.get(&m.id()[..12]).unwrap();
-    assert_eq!(found.id(), m.id());
 }

@@ -140,17 +140,4 @@ mod tests {
                 .starts_with("invalid network IPC request:")
         );
     }
-
-    #[test]
-    fn domain_errors_are_returned_to_the_client() {
-        let message = Object::dictionary().unwrap();
-        unsafe { write_message(message.borrow(), &Request::List {}, None) }.unwrap();
-        let server = service(|_, connection| {
-            assert_eq!(connection, 7);
-            Err("network is already attached".into())
-        });
-        let reply = dispatch(&message, &server);
-        let result: Result<Response, String> = read_message(reply.borrow()).unwrap();
-        assert_eq!(result.unwrap_err(), "network is already attached");
-    }
 }

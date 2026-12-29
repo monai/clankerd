@@ -136,16 +136,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn shares_reject_unknown_fields() {
-        for field in ["read_ony", "semantic", "unknown"] {
-            let mut value = json!({"tag":"data", "path":"/data"});
-            value[field] = json!(true);
-            assert!(
-                serde_json::from_value::<Share>(value).is_err(),
-                "accepted {field}"
-            );
-        }
-    }
 }

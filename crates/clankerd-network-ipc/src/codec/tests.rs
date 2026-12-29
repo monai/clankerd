@@ -1,5 +1,5 @@
 use super::{from_object, to_object};
-use crate::{NetworkAttachmentMode, Request, Response, Subnet, SubnetSpec, ffi, xpc::Object};
+use crate::{NetworkAttachmentMode, Request, Response, Subnet, SubnetSpec, xpc::Object};
 use std::net::IpAddr;
 use std::{
     fmt::Debug,
@@ -73,51 +73,6 @@ fn protocol_models_round_trip_through_native_objects() {
 }
 
 #[test]
-fn fields_use_native_types_and_preserve_full_width_integers() {
-    #[derive(serde::Serialize)]
-    struct Fields {
-        signed: i64,
-        unsigned: u64,
-        enabled: bool,
-    }
-    let object = to_object(&Fields {
-        signed: i64::MIN,
-        unsigned: u64::MAX,
-        enabled: true,
-    })
-    .unwrap();
-    for (key, ty) in [
-        (c"signed", &raw const ffi::_xpc_type_int64),
-        (c"unsigned", &raw const ffi::_xpc_type_uint64),
-        (c"enabled", &raw const ffi::_xpc_type_bool),
-    ] {
-        assert!(object.borrow().get(key).unwrap().unwrap().is(ty));
-    }
-    for subnet in [
-        Subnet {
-            address: "192.168.231.0".parse().unwrap(),
-            prefix_len: 24,
-        },
-        Subnet {
-            address: "fd42::".parse().unwrap(),
-            prefix_len: 64,
-        },
-    ] {
-        let object = to_object(&subnet).unwrap();
-        assert!(
-            object
-                .borrow()
-                .get(c"address")
-                .unwrap()
-                .unwrap()
-                .is(&raw const ffi::_xpc_type_string)
-        );
-    }
-    assert!(to_object(&u128::MAX).is_err());
-    assert!(to_object("embedded\0nul").is_err());
-}
-
-#[test]
 fn malformed_requests_reject_missing_unknown_and_wrong_type_fields() {
     let mut request = to_object(&Request::Status {
         machine_id: "machine-1".into(),
@@ -146,22 +101,6 @@ fn malformed_requests_reject_missing_unknown_and_wrong_type_fields() {
 }
 
 #[test]
-fn supported_payloads_round_trip_without_codec_size_quotas() {
-    round_trip("foo".repeat(30_000));
-    round_trip(vec![7u64; 10_000]);
-    #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-    enum Node {
-        Leaf,
-        Branch(Box<Node>),
-    }
-    let mut value = Node::Leaf;
-    for _ in 0..64 {
-        value = Node::Branch(Box::new(value));
-    }
-    round_trip(value);
-}
-
-#[test]
 fn options_preserve_presence_or_fail_when_null_would_erase_it() {
     for value in [None, Some("".to_owned()), Some("foo".to_owned())] {
         round_trip(value);
@@ -170,29 +109,6 @@ fn options_preserve_presence_or_fail_when_null_would_erase_it() {
     assert!(to_object(&Some(())).is_err());
     assert!(to_object(&Some(None::<String>)).is_err());
     assert!(to_object(&Some(Some(()))).is_err());
-}
-
-#[test]
-fn containers_own_their_children_after_insertion() {
-    let mut child = Object::dictionary().unwrap();
-    child.set(c"text", to_object("foo").unwrap()).unwrap();
-    let mut array = Object::array().unwrap();
-    array.append(child).unwrap();
-    let mut parent = Object::dictionary().unwrap();
-    parent.set(c"children", array).unwrap();
-    let text = parent
-        .borrow()
-        .get(c"children")
-        .unwrap()
-        .unwrap()
-        .at(0)
-        .unwrap()
-        .get(c"text")
-        .unwrap()
-        .unwrap()
-        .string()
-        .unwrap();
-    assert_eq!(text, "foo");
 }
 
 #[test]

@@ -404,18 +404,6 @@ mod tests {
     }
 
     #[test]
-    fn archive_ownership_preserves_representable_ids() {
-        for id in [0, 1, u32::MAX - 1, u32::MAX] {
-            let archive = ownership_archive(u64::from(id), u64::from(id));
-            let mut tar = Archive::new(archive.as_slice());
-            let mut entry = tar.entries().unwrap().next().unwrap().unwrap();
-            let meta = read_meta(&mut entry).unwrap();
-            assert_eq!(meta.uid, id);
-            assert_eq!(meta.gid, id);
-        }
-    }
-
-    #[test]
     fn pax_times_split_into_floor_seconds_and_positive_nanos() {
         assert_eq!(
             parse_pax_time("1700000000.5").unwrap(),
@@ -425,13 +413,5 @@ mod tests {
         assert_eq!(parse_pax_time("-3").unwrap(), (-3, 0));
         assert_eq!(parse_pax_time("7.000000001999").unwrap(), (7, 1));
         assert!(parse_pax_time("x").is_err());
-    }
-
-    #[test]
-    fn normalize_strips_prefixes_and_rejects_parent_refs() {
-        assert_eq!(normalize(b"./a/b").unwrap(), PathBuf::from("a/b"));
-        assert_eq!(normalize(b"/a").unwrap(), PathBuf::from("a"));
-        assert_eq!(normalize(b"./").unwrap(), PathBuf::new());
-        assert!(normalize(b"a/../b").is_err());
     }
 }

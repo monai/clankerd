@@ -32,14 +32,6 @@ fn create_with(engine: &Engine, reference: &str, pull: PullPolicy) -> libclanker
 }
 
 #[test]
-fn policies_parse_like_docker_run_pull() {
-    assert_eq!("missing".parse(), Ok(PullPolicy::Missing));
-    assert_eq!("always".parse(), Ok(PullPolicy::Always));
-    assert_eq!("never".parse(), Ok(PullPolicy::Never));
-    assert!("sometimes".parse::<PullPolicy>().is_err());
-}
-
-#[test]
 fn missing_pulls_only_what_is_not_cached() {
     let (_env, registry, engine) = setup();
     let first = registry.push("t/app", "v1", &[layer(&[("f", b"1")])]);

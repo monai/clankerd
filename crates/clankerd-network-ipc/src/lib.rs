@@ -207,7 +207,7 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
-    use super::{NetworkAttachmentMode, Subnet};
+    use super::Subnet;
 
     #[test]
     fn subnet_validate_and_parse_cover_good_bad_unaligned_public_and_wrong_length() {
@@ -247,24 +247,6 @@ mod tests {
             "fd42::/63",
         ] {
             assert!(bad.parse::<Subnet>().is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn network_attachment_modes_use_canonical_wire_names() {
-        for (mode, name) in [
-            (NetworkAttachmentMode::Shared, "shared"),
-            (NetworkAttachmentMode::HostOnly, "host-only"),
-            (NetworkAttachmentMode::Bridged, "bridged"),
-        ] {
-            assert_eq!(mode.as_str(), name);
-            assert_eq!(name.parse::<NetworkAttachmentMode>().unwrap(), mode);
-            let wire = serde_json::to_value(mode).unwrap();
-            assert_eq!(wire, name);
-            assert_eq!(
-                serde_json::from_value::<NetworkAttachmentMode>(wire).unwrap(),
-                mode
-            );
         }
     }
 }

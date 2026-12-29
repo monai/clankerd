@@ -219,7 +219,7 @@ Implication: a GUI holding one `Engine` must reopen it or add liveness refresh. 
 
 In the library but in neither CLI nor MCP: `attach` to the main process (`machine.rs:522`; a `-d -it` machine cannot be attached from vmctl), `events`, `wait`/`wait_workload`, `kill` with other signals, `remove_with_volumes` (`:727`), `sync_clock` (also automatic after host sleep), runtime `bind_socket`, volume growth via mount `driver_opts.size`.
 
-Does not exist anywhere: port publishing (`-p`/`--publish` rejected, `vmctl/tests/host_gateway.rs`), rename, restart (one call), pause/snapshot, copy files, stats, restart policy, image build/push/tag/login, volume resize/clone/export command, network edit/connect while running, prune, root-disk size.
+Does not exist anywhere: port publishing (`-p`/`--publish` rejected), rename, restart (one call), pause/snapshot, copy files, stats, restart policy, image build/push/tag/login, volume resize/clone/export command, network edit/connect while running, prune, root-disk size.
 Doc drift: `README.md` (MCP section) says clients can "expose guest services on host ports"; no such feature exists. Guests are reached by their network address.
 
 ## 5. Domain terms and constraints

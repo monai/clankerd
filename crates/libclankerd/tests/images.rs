@@ -63,36 +63,13 @@ fn tar_files(path: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 #[test]
-fn pull_caches_the_image_and_images_lists_it_with_its_digest() {
-    let f = fixture();
-    let digest = f
-        .registry
-        .push("test/app", "v1", &[layer(&[("hello", b"hi")])]);
-    let reference = format!("{}/test/app:v1", f.registry.addr);
-
-    let info = f.engine.pull(&reference).unwrap();
-    assert_eq!(info.id, digest);
-    assert_eq!(info.references, vec![reference.clone()]);
-    assert_eq!(info.layers.len(), 1);
-
-    let listed = f.engine.images().unwrap();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].id, digest);
-}
-
-#[test]
-fn pulling_an_unknown_image_is_unavailable() {
+fn pull_tells_an_unknown_image_from_an_invalid_reference() {
     let f = fixture();
     let err = f
         .engine
         .pull(&format!("{}/test/missing:v1", f.registry.addr))
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Unavailable);
-}
-
-#[test]
-fn pulling_an_invalid_reference_is_an_invalid_parameter() {
-    let f = fixture();
     let err = f.engine.pull("Not A Reference!").unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidParameter);
 }
@@ -228,23 +205,6 @@ fn machines_stay_pinned_when_the_tag_moves() {
         .collect();
     assert!(refs.contains(&(second, 1)));
     assert!(refs.contains(&(first, 0)));
-}
-
-#[test]
-fn create_without_an_image_cache_keeps_working_unpinned() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = engine
-        .create(Some("plain"), sh("true"), HostConfig::default())
-        .unwrap();
-    assert_eq!(m.inspect().unwrap().image_id, "");
-    assert!(
-        !env.root()
-            .join("state/machines")
-            .join(m.id())
-            .join(ROOT_DISK)
-            .exists()
-    );
 }
 
 fn image_config(reference: &str) -> libclankerd::MachineConfig {

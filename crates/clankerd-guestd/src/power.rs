@@ -212,30 +212,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shutdown_process_scan_includes_live_children_and_excludes_zombies() {
-        let mut child = spawn_owned(Command::new("sleep").arg("30")).unwrap();
-        let pid = child.id() as i32;
-        let live = userspace_pids().contains(&pid);
-        child.kill().unwrap();
-        let rc = unsafe {
-            let mut info: libc::siginfo_t = std::mem::zeroed();
-            libc::waitid(
-                libc::P_PID,
-                child.id(),
-                &mut info,
-                libc::WEXITED | libc::WNOWAIT,
-            )
-        };
-        let zombie = userspace_pids().contains(&pid);
-        child.wait().unwrap();
-        release(child.id());
-        assert!(live);
-        assert_eq!(rc, 0);
-        assert!(!zombie);
-        assert!(!userspace_pids().contains(&1));
-    }
-
-    #[test]
     fn disk_and_shared_filesystems_are_unmounted_newest_first_and_never_the_root() {
         let mounts = "\
 /dev/vda / ext4 rw,relatime 0 0

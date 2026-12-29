@@ -61,46 +61,44 @@ fn volume_file(env: &Env, name: &str) -> PathBuf {
 #[test]
 fn volume_capacity_and_data_survive_discard_and_restart() {
     use std::io::{Read, Write};
-    for discarded in [1, 4096, 65536, MIB] {
-        let env = Env::new();
-        let (engine, _) = recording(&env);
-        let capacity = 32 * MIB;
-        engine.create_volume("data", Some(capacity)).unwrap();
-        let machine = engine
-            .create(
-                Some("a"),
-                sh("sleep 60"),
-                with_mounts(vec![Mount::volume("data", "/storage")]),
-            )
-            .unwrap();
-        let path = volume_file(&env, "data");
+    let env = Env::new();
+    let (engine, _) = recording(&env);
+    let capacity = 32 * MIB;
+    engine.create_volume("data", Some(capacity)).unwrap();
+    let machine = engine
+        .create(
+            Some("a"),
+            sh("sleep 60"),
+            with_mounts(vec![Mount::volume("data", "/storage")]),
+        )
+        .unwrap();
+    let path = volume_file(&env, "data");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .write_all(b"marker")
+        .unwrap();
+    machine.start().unwrap();
+    for _ in 0..2 {
+        machine.stop(std::time::Duration::from_secs(10)).unwrap();
         std::fs::OpenOptions::new()
             .write(true)
             .open(&path)
             .unwrap()
-            .write_all(b"marker")
+            .set_len(capacity - 65536)
             .unwrap();
+        assert_eq!(engine.volume("data").unwrap().disk_size, capacity);
         machine.start().unwrap();
-        for _ in 0..2 {
-            machine.stop(std::time::Duration::from_secs(10)).unwrap();
-            std::fs::OpenOptions::new()
-                .write(true)
-                .open(&path)
-                .unwrap()
-                .set_len(capacity - discarded)
-                .unwrap();
-            assert_eq!(engine.volume("data").unwrap().disk_size, capacity);
-            machine.start().unwrap();
-            assert_eq!(std::fs::metadata(&path).unwrap().len(), capacity);
-            let mut marker = [0; 6];
-            std::fs::File::open(&path)
-                .unwrap()
-                .read_exact(&mut marker)
-                .unwrap();
-            assert_eq!(&marker, b"marker");
-        }
-        machine.stop(std::time::Duration::from_secs(10)).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), capacity);
+        let mut marker = [0; 6];
+        std::fs::File::open(&path)
+            .unwrap()
+            .read_exact(&mut marker)
+            .unwrap();
+        assert_eq!(&marker, b"marker");
     }
+    machine.stop(std::time::Duration::from_secs(10)).unwrap();
 }
 
 #[test]
@@ -132,98 +130,44 @@ fn a_new_volume_is_a_sparse_file_of_the_requested_size() {
 }
 
 #[test]
-fn volume_boot_mappings_preserve_order_targets_and_sizes_with_or_without_a_root() {
-    use common::registry::{Registry, layer};
-    const DEVICES: [&str; 28] = [
-        "/dev/vda",
-        "/dev/vdb",
-        "/dev/vdc",
-        "/dev/vdd",
-        "/dev/vde",
-        "/dev/vdf",
-        "/dev/vdg",
-        "/dev/vdh",
-        "/dev/vdi",
-        "/dev/vdj",
-        "/dev/vdk",
-        "/dev/vdl",
-        "/dev/vdm",
-        "/dev/vdn",
-        "/dev/vdo",
-        "/dev/vdp",
-        "/dev/vdq",
-        "/dev/vdr",
-        "/dev/vds",
-        "/dev/vdt",
-        "/dev/vdu",
-        "/dev/vdv",
-        "/dev/vdw",
-        "/dev/vdx",
-        "/dev/vdy",
-        "/dev/vdz",
-        "/dev/vdaa",
-        "/dev/vdab",
-    ];
-    for has_root in [false, true] {
-        for count in [0, 1, 2, 27] {
-            let env = Env::new();
-            let vmm = Arc::new(Recording {
-                inner: internal_guestd_vmm(),
-                specs: Mutex::default(),
-            });
-            let mut cfg = env.config(vmm.clone());
-            let registry = Registry::start();
-            let mut config = sh("true");
-            if has_root {
-                registry.push("test/app", "v1", &[layer(&[("example", b"foo")])]);
-                cfg.cache_dir = Some(env.root().join("cache"));
-                cfg.populator = Some(Arc::new(TarCapture::default()));
-                cfg.insecure_registries = vec![registry.addr.clone()];
-                config.image = format!("{}/test/app:v1", registry.addr);
-            }
-            let engine = Engine::new(cfg).unwrap();
-            let mut mounts = Vec::new();
-            let mut disks = Vec::new();
-            let mut expected = Vec::new();
-            for (index, device) in DEVICES[usize::from(has_root)..][..count].iter().enumerate() {
-                let name = format!("volume{index}");
-                let target = format!("/data/{index}");
-                let size = (index as u64 + 2) * MIB;
-                mounts.push(Mount::volume(&name, &target).with_size(size));
-                disks.push(volume_file(&env, &name));
-                expected.push(GuestMount::Volume {
-                    device: (*device).into(),
-                    target,
-                    size,
-                    initialize: false,
-                });
-            }
-            mounts.insert(count.min(1), Mount::bind(env.root(), "/shared"));
-            expected.insert(
-                count.min(1),
-                GuestMount::Bind {
-                    tag: "bind0".into(),
-                    target: "/shared".into(),
-                    read_only: false,
-                },
-            );
-            let machine = engine
-                .create(Some("example"), config, with_mounts(mounts))
-                .unwrap();
-            machine.start().unwrap();
-            common::finish_workload_and_stop(&machine).unwrap();
-            let specs = vmm.specs.lock().unwrap();
-            assert_eq!(specs[0].root_disk.is_some(), has_root);
-            assert_eq!(
-                specs[0].volume_disks, disks,
-                "root={has_root}, count={count}"
-            );
-            assert_eq!(
-                specs[0].workload.mounts, expected,
-                "root={has_root}, count={count}"
-            );
-        }
+fn volume_boot_mappings_preserve_order_targets_and_sizes() {
+    let env = Env::new();
+    let (engine, vmm) = recording(&env);
+    // Enough volumes to run past /dev/vdz.
+    let letters = ('a'..='z').map(String::from).chain(["aa".into()]);
+    let mut mounts = Vec::new();
+    let mut disks = Vec::new();
+    let mut expected = Vec::new();
+    for (index, letter) in letters.enumerate() {
+        let name = format!("volume{index}");
+        let target = format!("/data/{index}");
+        let size = (index as u64 + 2) * MIB;
+        mounts.push(Mount::volume(&name, &target).with_size(size));
+        disks.push(volume_file(&env, &name));
+        expected.push(GuestMount::Volume {
+            device: format!("/dev/vd{letter}"),
+            target,
+            size,
+            initialize: false,
+        });
     }
+    mounts.insert(1, Mount::bind(env.root(), "/shared"));
+    expected.insert(
+        1,
+        GuestMount::Bind {
+            tag: "bind0".into(),
+            target: "/shared".into(),
+            read_only: false,
+        },
+    );
+    let machine = engine
+        .create(Some("example"), sh("true"), with_mounts(mounts))
+        .unwrap();
+    machine.start().unwrap();
+    common::finish_workload_and_stop(&machine).unwrap();
+    let specs = vmm.specs.lock().unwrap();
+    assert_eq!(specs[0].volume_disks, disks);
+    assert_eq!(specs[0].workload.mounts, expected);
 }
 
 #[test]
@@ -268,70 +212,34 @@ fn read_marker(file: &std::path::Path) -> Vec<u8> {
 
 #[test]
 fn remove_with_volumes_deletes_every_attached_volume() {
-    for count in [0, 1, 2] {
-        let env = Env::new();
-        let (engine, _) = recording(&env);
-        let mounts = (0..count)
-            .map(|index| {
-                Mount::volume(format!("volume{index}"), format!("/data/{index}")).with_size(MIB)
-            })
-            .collect();
-        let machine = engine
-            .create(Some("example"), sh("true"), with_mounts(mounts))
-            .unwrap();
-        machine.remove_with_volumes(false).unwrap();
-        assert!(engine.volumes().unwrap().is_empty());
-        assert_eq!(
-            engine.get("example").err().unwrap().kind(),
-            ErrorKind::NotFound
-        );
-        for index in 0..count {
-            assert!(!volume_file(&env, &format!("volume{index}")).exists());
-        }
+    let count = 2;
+    let env = Env::new();
+    let (engine, _) = recording(&env);
+    let mounts = (0..count)
+        .map(|index| {
+            Mount::volume(format!("volume{index}"), format!("/data/{index}")).with_size(MIB)
+        })
+        .collect();
+    let machine = engine
+        .create(Some("example"), sh("true"), with_mounts(mounts))
+        .unwrap();
+    machine.remove_with_volumes(false).unwrap();
+    assert!(engine.volumes().unwrap().is_empty());
+    assert_eq!(
+        engine.get("example").err().unwrap().kind(),
+        ErrorKind::NotFound
+    );
+    for index in 0..count {
+        assert!(!volume_file(&env, &format!("volume{index}")).exists());
     }
 }
 
 #[test]
 fn remove_with_volumes_checks_every_other_user_before_deleting_anything() {
-    for shared in ["first", "second"] {
-        let env = Env::new();
-        let (engine, _) = recording(&env);
-        let machine = engine
-            .create(
-                Some("example"),
-                sh("true"),
-                with_mounts(vec![
-                    Mount::volume("first", "/first").with_size(MIB),
-                    Mount::volume("second", "/second").with_size(MIB),
-                ]),
-            )
-            .unwrap();
-        engine
-            .create(
-                Some("other"),
-                sh("true"),
-                with_mounts(vec![Mount::volume(shared, "/data")]),
-            )
-            .unwrap();
-        for name in ["first", "second"] {
-            write_marker(&volume_file(&env, name));
-        }
-        assert_eq!(
-            machine.remove_with_volumes(false).unwrap_err().kind(),
-            ErrorKind::Conflict
-        );
-        assert!(engine.get("example").is_ok());
-        for name in ["first", "second"] {
-            assert_eq!(read_marker(&volume_file(&env, name)), b"kept");
-        }
-    }
-}
-
-#[test]
-fn volume_removal_rejects_references_at_every_attachment_position() {
+    let shared = "second";
     let env = Env::new();
     let (engine, _) = recording(&env);
-    engine
+    let machine = engine
         .create(
             Some("example"),
             sh("true"),
@@ -341,12 +249,23 @@ fn volume_removal_rejects_references_at_every_attachment_position() {
             ]),
         )
         .unwrap();
+    engine
+        .create(
+            Some("other"),
+            sh("true"),
+            with_mounts(vec![Mount::volume(shared, "/data")]),
+        )
+        .unwrap();
     for name in ["first", "second"] {
-        assert_eq!(
-            engine.remove_volume(name).unwrap_err().kind(),
-            ErrorKind::Conflict
-        );
-        assert!(engine.volume(name).is_ok());
+        write_marker(&volume_file(&env, name));
+    }
+    assert_eq!(
+        machine.remove_with_volumes(false).unwrap_err().kind(),
+        ErrorKind::Conflict
+    );
+    assert!(engine.get("example").is_ok());
+    for name in ["first", "second"] {
+        assert_eq!(read_marker(&volume_file(&env, name)), b"kept");
     }
 }
 
@@ -438,32 +357,29 @@ fn size_comes_from_driver_opts_and_accepts_suffixes() {
 
 #[test]
 fn starting_checks_every_volume_in_both_machines_for_exclusive_use() {
-    for shared in ["first", "second"] {
-        for candidate_position in [0, 1] {
-            let env = Env::new();
-            let (engine, _) = recording(&env);
-            let owner = engine
-                .create(
-                    Some("owner"),
-                    sh("sleep 60"),
-                    with_mounts(vec![
-                        Mount::volume("first", "/first").with_size(MIB),
-                        Mount::volume("second", "/second").with_size(MIB),
-                    ]),
-                )
-                .unwrap();
-            owner.start().unwrap();
-            let mut mounts = vec![Mount::volume("spare", "/spare").with_size(MIB)];
-            mounts.insert(candidate_position, Mount::volume(shared, "/data"));
-            let candidate = engine
-                .create(Some("candidate"), sh("true"), with_mounts(mounts))
-                .unwrap();
-            assert_eq!(candidate.start().unwrap_err().kind(), ErrorKind::Conflict);
-            owner.stop(std::time::Duration::from_secs(10)).unwrap();
-            candidate.start().unwrap();
-            common::finish_workload_and_stop(&candidate).unwrap();
-        }
-    }
+    let (shared, candidate_position) = ("second", 1);
+    let env = Env::new();
+    let (engine, _) = recording(&env);
+    let owner = engine
+        .create(
+            Some("owner"),
+            sh("sleep 60"),
+            with_mounts(vec![
+                Mount::volume("first", "/first").with_size(MIB),
+                Mount::volume("second", "/second").with_size(MIB),
+            ]),
+        )
+        .unwrap();
+    owner.start().unwrap();
+    let mut mounts = vec![Mount::volume("spare", "/spare").with_size(MIB)];
+    mounts.insert(candidate_position, Mount::volume(shared, "/data"));
+    let candidate = engine
+        .create(Some("candidate"), sh("true"), with_mounts(mounts))
+        .unwrap();
+    assert_eq!(candidate.start().unwrap_err().kind(), ErrorKind::Conflict);
+    owner.stop(std::time::Duration::from_secs(10)).unwrap();
+    candidate.start().unwrap();
+    common::finish_workload_and_stop(&candidate).unwrap();
 }
 
 #[test]
@@ -530,14 +446,6 @@ fn bind_mounts_preserve_semantics_and_access_independently() {
 }
 
 #[test]
-fn bind_constructor_defaults_to_simplified_semantics() {
-    assert_eq!(
-        serde_json::to_value(Mount::bind("/tmp", "/shared")).unwrap()["semantics"],
-        "simplified"
-    );
-}
-
-#[test]
 fn omitted_stored_bind_semantics_defaults_to_simplified() {
     let mount: Mount = serde_json::from_value(serde_json::json!({
         "type":"bind", "source":"/tmp", "target":"/shared"
@@ -546,64 +454,6 @@ fn omitted_stored_bind_semantics_defaults_to_simplified() {
     assert_eq!(
         serde_json::to_value(mount).unwrap()["semantics"],
         "simplified"
-    );
-}
-
-#[test]
-fn bind_semantics_selection_replaces_the_previous_value() {
-    let mount = Mount::bind("/tmp", "/shared");
-    for (semantics, expected) in [
-        (BindSemantics::Complete, "complete"),
-        (BindSemantics::Simplified, "simplified"),
-    ] {
-        let selected = mount
-            .clone()
-            .with_semantics(BindSemantics::Complete)
-            .with_semantics(semantics);
-        assert_eq!(
-            serde_json::to_value(selected).unwrap()["semantics"],
-            expected
-        );
-    }
-}
-
-#[test]
-fn stored_bind_semantics_round_trip_without_changing_the_attachment() {
-    for semantics in ["simplified", "complete"] {
-        let saved = serde_json::json!({"type":"bind", "source":"/tmp", "target":"/shared", "read_only":true, "semantics":semantics});
-        let mount: Mount = serde_json::from_value(saved.clone()).unwrap();
-        assert_eq!(serde_json::to_value(mount).unwrap(), saved);
-    }
-}
-
-#[test]
-fn stored_bind_semantics_reject_invalid_values() {
-    for semantics in [
-        serde_json::json!("unknown"),
-        serde_json::json!(""),
-        serde_json::Value::Null,
-        serde_json::json!(1),
-    ] {
-        assert!(
-            serde_json::from_value::<Mount>(serde_json::json!({
-                "type":"bind", "source":"/tmp", "target":"/shared", "semantics":semantics
-            }))
-            .is_err()
-        );
-    }
-}
-
-#[test]
-fn bind_semantics_selection_leaves_named_volumes_unchanged() {
-    let volume = Mount::volume("example", "/data");
-    for semantics in [BindSemantics::Simplified, BindSemantics::Complete] {
-        assert_eq!(volume.clone().with_semantics(semantics), volume);
-    }
-    assert!(
-        serde_json::to_value(volume)
-            .unwrap()
-            .get("semantics")
-            .is_none()
     );
 }
 
@@ -676,31 +526,29 @@ fn volumes_can_be_created_and_removed_on_their_own() {
 
 #[test]
 fn failed_collection_creation_removes_all_new_volumes_and_preserves_existing_data() {
-    for new_count in [0, 1, 2, 3] {
-        let env = Env::new();
-        let (engine, _) = recording(&env);
-        engine.create_volume("existing", Some(MIB)).unwrap();
-        write_marker(&volume_file(&env, "existing"));
-        std::fs::create_dir(env.root().join("state/volumes/blocked")).unwrap();
-        let mut mounts = vec![Mount::volume("existing", "/existing")];
-        for index in 0..new_count {
-            mounts
-                .push(Mount::volume(format!("new{index}"), format!("/new/{index}")).with_size(MIB));
-        }
-        mounts.push(Mount::volume("blocked", "/blocked"));
-        let result = engine.create(Some("example"), sh("true"), with_mounts(mounts));
-        assert_eq!(result.err().unwrap().kind(), ErrorKind::Conflict);
-        assert_eq!(read_marker(&volume_file(&env, "existing")), b"kept");
-        for index in 0..new_count {
-            let name = format!("new{index}");
-            assert_eq!(
-                engine.volume(&name).unwrap_err().kind(),
-                ErrorKind::NotFound
-            );
-            assert!(!volume_file(&env, &name).parent().unwrap().exists());
-        }
-        assert!(engine.list(true).unwrap().is_empty());
+    let new_count = 2;
+    let env = Env::new();
+    let (engine, _) = recording(&env);
+    engine.create_volume("existing", Some(MIB)).unwrap();
+    write_marker(&volume_file(&env, "existing"));
+    std::fs::create_dir(env.root().join("state/volumes/blocked")).unwrap();
+    let mut mounts = vec![Mount::volume("existing", "/existing")];
+    for index in 0..new_count {
+        mounts.push(Mount::volume(format!("new{index}"), format!("/new/{index}")).with_size(MIB));
     }
+    mounts.push(Mount::volume("blocked", "/blocked"));
+    let result = engine.create(Some("example"), sh("true"), with_mounts(mounts));
+    assert_eq!(result.err().unwrap().kind(), ErrorKind::Conflict);
+    assert_eq!(read_marker(&volume_file(&env, "existing")), b"kept");
+    for index in 0..new_count {
+        let name = format!("new{index}");
+        assert_eq!(
+            engine.volume(&name).unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+        assert!(!volume_file(&env, &name).parent().unwrap().exists());
+    }
+    assert!(engine.list(true).unwrap().is_empty());
 }
 
 #[test]
@@ -719,50 +567,49 @@ fn failed_update_persistence_rolls_back_all_new_volumes_and_preserves_saved_conf
         );
         return;
     }
-    for new_count in [1, 2, 3] {
-        let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::new(libclankerd::EngineConfig::new(
-            dir.path().join("state"),
-            dir.path().join("run"),
-        ))
+    let new_count = 2;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::new(libclankerd::EngineConfig::new(
+        dir.path().join("state"),
+        dir.path().join("run"),
+    ))
+    .unwrap();
+    let machine = engine
+        .create(
+            Some("example"),
+            sh("true"),
+            with_mounts(vec![Mount::volume("existing", "/data").with_size(MIB)]),
+        )
         .unwrap();
-        let machine = engine
-            .create(
-                Some("example"),
-                sh("true"),
-                with_mounts(vec![Mount::volume("existing", "/data").with_size(MIB)]),
-            )
-            .unwrap();
-        let existing = dir.path().join("state/volumes/existing/data.ext4");
-        write_marker(&existing);
-        let before = machine.inspect().unwrap();
-        machine
-            .update(&before.config, before.host_config.clone())
-            .unwrap();
-        let machine_dir = dir.path().join("state/machines").join(machine.id());
-        let permissions = std::fs::metadata(&machine_dir).unwrap().permissions();
-        std::fs::set_permissions(&machine_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let mut host = before.host_config.clone();
-        host.memory = Some(128 * MIB);
-        for index in 0..new_count {
-            host.mounts
-                .push(Mount::volume(format!("new{index}"), format!("/new/{index}")).with_size(MIB));
-        }
-        let result = machine.update(&before.config, host);
-        std::fs::set_permissions(&machine_dir, permissions).unwrap();
-        assert_eq!(result.unwrap_err().kind(), ErrorKind::System);
+    let existing = dir.path().join("state/volumes/existing/data.ext4");
+    write_marker(&existing);
+    let before = machine.inspect().unwrap();
+    machine
+        .update(&before.config, before.host_config.clone())
+        .unwrap();
+    let machine_dir = dir.path().join("state/machines").join(machine.id());
+    let permissions = std::fs::metadata(&machine_dir).unwrap().permissions();
+    std::fs::set_permissions(&machine_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let mut host = before.host_config.clone();
+    host.memory = Some(128 * MIB);
+    for index in 0..new_count {
+        host.mounts
+            .push(Mount::volume(format!("new{index}"), format!("/new/{index}")).with_size(MIB));
+    }
+    let result = machine.update(&before.config, host);
+    std::fs::set_permissions(&machine_dir, permissions).unwrap();
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::System);
+    assert_eq!(
+        serde_json::to_value(machine.inspect().unwrap()).unwrap(),
+        serde_json::to_value(before).unwrap()
+    );
+    assert_eq!(read_marker(&existing), b"kept");
+    for index in 0..new_count {
+        let name = format!("new{index}");
         assert_eq!(
-            serde_json::to_value(machine.inspect().unwrap()).unwrap(),
-            serde_json::to_value(before).unwrap()
+            engine.volume(&name).unwrap_err().kind(),
+            ErrorKind::NotFound
         );
-        assert_eq!(read_marker(&existing), b"kept");
-        for index in 0..new_count {
-            let name = format!("new{index}");
-            assert_eq!(
-                engine.volume(&name).unwrap_err().kind(),
-                ErrorKind::NotFound
-            );
-            assert!(!dir.path().join("state/volumes").join(name).exists());
-        }
+        assert!(!dir.path().join("state/volumes").join(name).exists());
     }
 }

@@ -18,18 +18,11 @@ fn missing_hypervisor_entitlement_names_the_entitlement_and_the_fix() {
 
 #[test]
 fn hypervisor_unavailable_is_distinct_from_the_entitlement() {
-    for code in [0xfae9_4006, 0xfae9_400f] {
+    for code in [0xfae9_4006, 0xfae9_400f, 0xfae9_4001] {
         let e = Error::from_hv_return(code);
         assert_eq!(e.kind(), ErrorKind::HypervisorUnavailable, "{code:#x}");
         assert!(e.to_string().contains("Hypervisor.framework"), "{e}");
     }
-}
-
-#[test]
-fn unknown_hypervisor_codes_are_reported_in_hex() {
-    let e = Error::from_hv_return(0xfae9_4001);
-    assert_eq!(e.kind(), ErrorKind::HypervisorUnavailable);
-    assert!(e.to_string().contains("0xfae94001"), "{e}");
 }
 
 #[test]

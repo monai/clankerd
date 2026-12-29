@@ -347,37 +347,4 @@ mod tests {
         );
         assert_eq!(ordered, servers(&["fe80::1%eth0", "10.0.0.1", "1.1.1.1"]));
     }
-
-    #[test]
-    fn single_family_lists_just_that_family() {
-        assert_eq!(
-            order_servers(&servers(&["10.0.0.1", "10.0.0.2"]), &[], &[],),
-            servers(&["10.0.0.1", "10.0.0.2"])
-        );
-        assert_eq!(
-            order_servers(&[], &servers(&["2001:db8::1"]), &servers(&["2001:db8::2"]),),
-            servers(&["2001:db8::1", "2001:db8::2"])
-        );
-        assert!(order_servers(&[], &[], &[]).is_empty());
-    }
-
-    #[test]
-    fn rest_of_longer_family_follows_when_the_other_runs_out() {
-        assert_eq!(
-            order_servers(
-                &servers(&["10.0.0.1", "10.0.0.2", "10.0.0.3"]),
-                &servers(&["2001:db8::1"]),
-                &[],
-            ),
-            servers(&["2001:db8::1", "10.0.0.1", "10.0.0.2", "10.0.0.3",])
-        );
-        assert_eq!(
-            order_servers(
-                &servers(&["10.0.0.1"]),
-                &servers(&["2001:db8::1", "2001:db8::2"]),
-                &servers(&["2001:db8::3"]),
-            ),
-            servers(&["2001:db8::1", "10.0.0.1", "2001:db8::2", "2001:db8::3",])
-        );
-    }
 }

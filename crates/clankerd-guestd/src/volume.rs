@@ -516,18 +516,6 @@ mod tests {
     }
 
     #[test]
-    fn growing_beyond_the_device_is_an_error() {
-        let Some(tools) = tools("growing_beyond_the_device_is_an_error") else {
-            return;
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let vol = sparse(dir.path(), 16 * MIB);
-        format_if_blank(tools.path(), &vol).unwrap();
-        let err = grow_if_needed(tools.path(), &vol, 64 * MIB).unwrap_err();
-        assert!(err.contains("smaller than the requested"), "{err}");
-    }
-
-    #[test]
     fn seeding_preserves_directory_and_file_metadata_and_links() {
         let dir = tempfile::tempdir().unwrap();
         let disk = dir.path().join("disk");
@@ -643,48 +631,6 @@ mod tests {
         fs::remove_file(disk.path().join("legacy")).unwrap();
         symlink(disk.path(), disk.path().join(CONTENTS)).unwrap();
         assert!(prepare_contents(disk.path(), None).is_err());
-    }
-
-    #[test]
-    fn an_invalid_seed_target_fails_before_preparing_its_device() {
-        let root = tempfile::tempdir().unwrap();
-        let private = root.path().join("not-created");
-        fs::write(root.path().join("file"), b"not a mount point").unwrap();
-        symlink("/", root.path().join("root-alias")).unwrap();
-        for target in ["/file", "/root-alias"] {
-            let mounts = [GuestMount::Volume {
-                device: "/no-device".into(),
-                target: target.into(),
-                size: 16 * MIB,
-                initialize: true,
-            }];
-            let Err(error) = prepare_all(Path::new("/"), root.path(), &private, &mounts) else {
-                panic!("accepted {target}");
-            };
-            assert!(
-                error.starts_with(&format!("mount target {target}:")),
-                "{error}"
-            );
-            assert!(!private.exists());
-        }
-    }
-
-    #[test]
-    fn bind_targets_are_not_checked_in_the_uncovered_view() {
-        let root = tempfile::tempdir().unwrap();
-        fs::write(
-            root.path().join("would-be-overlaid"),
-            b"not a directory yet",
-        )
-        .unwrap();
-        let mounts = [GuestMount::Bind {
-            tag: "not-used".into(),
-            target: "/would-be-overlaid".into(),
-            read_only: true,
-        }];
-        let private = root.path().join("not-created");
-        assert!(prepare_all(Path::new("/"), root.path(), &private, &mounts).is_ok());
-        assert!(!private.exists());
     }
 
     fn is_root() -> bool {

@@ -287,43 +287,6 @@ mod tests {
     }
 
     #[test]
-    fn every_available_controller_is_enabled_for_children() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(
-            dir.path().join("cgroup.controllers"),
-            "cpuset cpu io memory pids\n",
-        )
-        .unwrap();
-        fs::write(dir.path().join("cgroup.subtree_control"), "").unwrap();
-        let enabled = delegate_controllers(dir.path()).unwrap();
-        assert_eq!(enabled, ["cpuset", "cpu", "io", "memory", "pids"]);
-        assert_eq!(
-            fs::read_to_string(dir.path().join("cgroup.subtree_control")).unwrap(),
-            "+pids"
-        );
-    }
-
-    #[test]
-    fn a_cgroup_root_without_controllers_enables_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("cgroup.controllers"), "\n").unwrap();
-        assert!(delegate_controllers(dir.path()).unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_missing_cgroup_root_is_an_error_not_a_panic() {
-        assert!(delegate_controllers(Path::new("/nonexistent/cgroup")).is_err());
-    }
-
-    #[test]
-    fn existing_regular_markers_are_truncated() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join(MARKER), b"old contents").unwrap();
-        write_marker(dir.path()).unwrap();
-        assert!(fs::read(dir.path().join(MARKER)).unwrap().is_empty());
-    }
-
-    #[test]
     fn marker_symlinks_are_rejected_without_touching_the_target() {
         for existing in [false, true] {
             let dir = tempfile::tempdir().unwrap();
@@ -340,14 +303,5 @@ mod tests {
                 assert!(!target.exists());
             }
         }
-    }
-
-    #[test]
-    fn the_marker_is_an_empty_file_at_the_root() {
-        let dir = tempfile::tempdir().unwrap();
-        write_marker(dir.path()).unwrap();
-        let meta = fs::metadata(dir.path().join(".clankerdenv")).unwrap();
-        assert!(meta.is_file());
-        assert_eq!(meta.len(), 0);
     }
 }

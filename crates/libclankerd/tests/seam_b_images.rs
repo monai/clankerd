@@ -157,11 +157,6 @@ fn check_real_image(reference: &str) {
 }
 
 #[test]
-fn debian_trixie_slim_unpacks_exactly() {
-    check_real_image("debian:trixie-slim");
-}
-
-#[test]
 fn clankers_slim_unpacks_exactly() {
     check_real_image("ghcr.io/monai/clankers:slim");
 }

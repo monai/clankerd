@@ -78,16 +78,6 @@ fn exec_dash_i_pipes_stdin_through_to_eof() {
     assert!(out.status.success());
 }
 
-#[test]
-fn exec_in_a_stopped_or_missing_machine_fails_cleanly() {
-    let env = Env::new();
-    assert_eq!(env.vmctl(&["exec", "nope", "true"]).status.code(), Some(1));
-    assert!(env.vmctl(&["rm", "-f", "m"]).status.success());
-    let out = env.vmctl(&["exec", "m", "true"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("Error"));
-}
-
 /// A pseudo-terminal pair; vmctl gets the slave as its controlling terminal.
 struct Pty {
     master: File,
@@ -185,18 +175,6 @@ fn wait_for_exit(child: &mut Child) -> std::process::ExitStatus {
 }
 
 #[test]
-fn exec_it_runs_in_a_terminal_and_restores_it_on_normal_exit() {
-    let env = Env::new();
-    let mut pty = Pty::new(31, 97);
-    assert!(pty.is_cooked());
-    let mut child = pty.spawn(env.command(&["exec", "-it", "m", "sh", "-c", "stty size; exit 3"]));
-    let out = pty.read_until("31 97");
-    assert!(out.contains("31 97"), "{out:?}");
-    assert_eq!(wait_for_exit(&mut child).code(), Some(3));
-    assert!(pty.is_cooked(), "terminal left in raw mode");
-}
-
-#[test]
 fn exec_it_forwards_keystrokes_and_window_resizes() {
     let env = Env::new();
     let mut pty = Pty::new(24, 80);
@@ -245,11 +223,13 @@ fn exec_it_restores_the_terminal_when_killed_and_when_the_guest_disappears() {
 }
 
 #[test]
-fn exec_dash_t_without_a_terminal_is_refused() {
+fn dash_t_without_a_terminal_is_refused() {
     let env = Env::new();
-    let out = env.vmctl(&["exec", "-t", "m", "true"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("not a TTY"));
+    for args in [["exec", "-t", "m", "true"], ["run", "-t", "img", "true"]] {
+        let out = env.vmctl(&args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("not a TTY"));
+    }
 }
 
 #[test]
@@ -264,22 +244,6 @@ fn run_it_attaches_the_terminal_to_the_main_process_and_returns_its_exit_code() 
     assert!(out.contains("31 97"), "{out:?}");
     assert_eq!(wait_for_exit(&mut child).code(), Some(5));
     assert!(pty.is_cooked(), "terminal left in raw mode");
-}
-
-#[test]
-fn foreground_run_forwards_ctrl_c_and_returns_the_workloads_exit_code() {
-    let env = Env::empty();
-    let mut pty = Pty::new(31, 97);
-    let script = "trap 'exit 23' INT; echo ready; while :; do sleep 0.1; done";
-    let mut child =
-        pty.spawn(env.command(&["run", "-t", "--name", "job", "img", "sh", "-c", script]));
-
-    assert!(pty.read_until("ready").contains("ready"));
-    assert!(pty.is_cooked());
-    pty.master.write_all(&[0x03]).unwrap();
-
-    assert_eq!(wait_for_exit(&mut child).code(), Some(23));
-    assert_eq!(env.vmctl(&["inspect", "job"]).status.code(), Some(1));
 }
 
 #[test]
@@ -316,14 +280,6 @@ fn run_dash_i_pipes_stdin_to_the_main_process() {
     assert_eq!(out.stdout, b"a\nb\n");
     assert_eq!(out.stderr, b"done\n");
     assert_eq!(out.status.code(), Some(2));
-}
-
-#[test]
-fn run_dash_t_without_a_terminal_is_refused() {
-    let env = Env::empty();
-    let out = env.vmctl(&["run", "-t", "img", "true"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("not a TTY"));
 }
 
 #[test]

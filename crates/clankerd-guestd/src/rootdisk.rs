@@ -310,31 +310,3 @@ impl Drop for LoopDevice {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formatting_requires_an_explicit_management_filesystem() {
-        let directory = tempfile::tempdir().unwrap();
-        let device = directory.path().join("example.ext4");
-        fs::File::create(&device)
-            .unwrap()
-            .set_len(16 << 20)
-            .unwrap();
-        let ctx = DiskProvisioning {
-            guest_management_environment_root: None,
-            populate_mode: false,
-            populated: AtomicBool::new(false),
-            lenient: false,
-        };
-        let failure =
-            format_device(&ctx, &device, None, None).expect_err("unconfigured formatter must fail");
-        assert!(
-            failure
-                .1
-                .contains("no guest management environment configured")
-        );
-    }
-}

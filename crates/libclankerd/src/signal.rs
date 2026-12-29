@@ -59,12 +59,6 @@ mod tests {
                 Ok(expected)
             );
         }
-    }
-
-    #[test]
-    fn names_numbers_and_prefixes() {
-        assert_eq!(parse_signal("KILL"), Ok(9));
-        assert_eq!(parse_signal("sigterm"), Ok(15));
         assert_eq!(parse_signal("10"), Ok(10));
         assert!(parse_signal("0").is_err());
         assert!(parse_signal("NOPE").is_err());

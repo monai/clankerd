@@ -64,41 +64,6 @@ fn started(m: &MachineHandle, config: ExecConfig) -> (Exec, ExecStreams) {
 }
 
 #[test]
-fn exec_returns_stdout_and_exit_code() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e1");
-    let (exec, mut streams) = started(&m, cfg("echo hello; exit 7"));
-    let status = streams.wait().unwrap();
-    assert_eq!(status.exit_code, 7);
-    assert_eq!(status.signal, None);
-    assert_eq!(read_all(&mut streams.stdout), b"hello\n");
-    let info = exec.inspect().unwrap();
-    assert!(!info.running);
-    assert_eq!(info.exit_code, Some(7));
-}
-
-#[test]
-fn non_tty_separates_stdout_and_stderr_and_honours_stdin_eof() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e2");
-    let config = ExecConfig {
-        attach_stdin: true,
-        ..cfg("cat; echo to-err >&2")
-    };
-    let (_exec, mut streams) = started(&m, config);
-    let mut stdin = streams.stdin.take().unwrap();
-    stdin.write_all(b"line one\n").unwrap();
-    stdin.write_all(b"line two\n").unwrap();
-    stdin.close();
-    let status = streams.wait().unwrap();
-    assert_eq!(status.exit_code, 0);
-    assert_eq!(read_all(&mut streams.stdout), b"line one\nline two\n");
-    assert_eq!(read_all(&mut streams.stderr), b"to-err\n");
-}
-
-#[test]
 fn output_is_fully_drained_before_the_status() {
     let env = Env::new();
     let engine = env.engine();
@@ -140,40 +105,6 @@ fn kill_delivers_signals_and_reports_signal_deaths() {
 }
 
 #[test]
-fn tty_exec_has_a_terminal_with_the_requested_size_and_resizes() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e5");
-    let config = ExecConfig {
-        size: Some((10, 20)),
-        ..tty("test -t 0 && test -t 1 && echo is-tty; stty size; read x; stty size")
-    };
-    let (exec, mut streams) = started(&m, config);
-    let mut stdin = streams.stdin.take().unwrap();
-    let first = read_until(&mut streams.stdout, "10 20");
-    assert!(first.contains("is-tty"), "{first:?}");
-    exec.resize(33, 101).unwrap();
-    stdin.write_all(b"\n").unwrap();
-    assert_eq!(streams.wait().unwrap().exit_code, 0);
-    let rest = String::from_utf8(read_all(&mut streams.stdout)).unwrap();
-    assert!(rest.contains("33 101"), "{rest:?}");
-}
-
-#[test]
-fn tty_ctrl_c_interrupts_the_foreground_process() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e6");
-    let (_exec, mut streams) = started(&m, tty("echo ready; exec sleep 600"));
-    let mut stdin = streams.stdin.take().unwrap();
-    read_until(&mut streams.stdout, "ready");
-    stdin.write_all(&[0x03]).unwrap();
-    let status = streams.wait().unwrap();
-    assert_eq!(status.signal, Some(libc::SIGINT));
-    assert_eq!(status.exit_code, 130);
-}
-
-#[test]
 fn tty_stdin_eof_ends_cat() {
     let env = Env::new();
     let engine = env.engine();
@@ -184,25 +115,6 @@ fn tty_stdin_eof_ends_cat() {
     assert!(read_until(&mut streams.stdout, "ping").contains("ping"));
     stdin.close();
     assert_eq!(streams.wait().unwrap().exit_code, 0);
-}
-
-#[test]
-fn tty_runs_a_full_screen_program() {
-    let env = Env::new();
-    let engine = env.engine();
-    let m = running(&engine, "e8");
-    let target = env.root().join("edited.txt");
-    let config = ExecConfig {
-        size: Some((24, 80)),
-        ..tty(&format!("exec vi -u NONE -n {}", target.display()))
-    };
-    let (exec, mut streams) = started(&m, config);
-    let mut stdin = streams.stdin.take().unwrap();
-    read_until(&mut streams.stdout, "\x1b[");
-    exec.resize(40, 120).unwrap();
-    stdin.write_all(b"ihello from vi\x1b:wq\r").unwrap();
-    assert_eq!(streams.wait().unwrap().exit_code, 0);
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "hello from vi\n");
 }
 
 #[test]

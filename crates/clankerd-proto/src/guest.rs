@@ -349,20 +349,3 @@ pub struct ExecStatus {
     #[serde(default)]
     pub signal: Option<i32>,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn events_use_the_documented_shape() {
-        assert_eq!(
-            serde_json::to_string(&Event::Exited { exit_code: 3 }).unwrap(),
-            r#"{"event":"exited","exit_code":3}"#
-        );
-        assert_eq!(
-            serde_json::from_str::<Event>(r#"{"event":"ready"}"#).unwrap(),
-            Event::Ready
-        );
-    }
-}

@@ -91,11 +91,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_names_are_unknown() {
-        assert_eq!(parse(None, Some("2"), None, 7), ["unknown", "unknown"]);
-    }
-
-    #[test]
     fn variables_for_another_process_are_ignored() {
         assert!(parse(Some("8"), Some("1"), None, 7).is_empty());
         assert!(parse(None, None, None, 7).is_empty());

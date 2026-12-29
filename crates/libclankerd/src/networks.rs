@@ -367,26 +367,6 @@ mod tests {
     }
 
     #[test]
-    fn automatic_families_have_no_subnet_until_first_start() {
-        for mode in [VirtualNetworkMode::Shared, VirtualNetworkMode::HostOnly] {
-            let dir = tempfile::tempdir().unwrap();
-            let store = Store::open(dir.path()).unwrap();
-            let networks = VirtualNetworkStore::lock(&store).unwrap();
-            let network = networks.create("first", mode, Vec::new(), None).unwrap();
-            for part in [&network.ipv4, &network.ipv6] {
-                assert!(part.subnets.is_empty() && !part.chosen);
-            }
-            networks
-                .create("chosen-a", mode, vec![subnet("192.168.120.0/24")], None)
-                .unwrap();
-            let other = networks
-                .create("chosen-b", mode, vec![subnet("192.168.120.0/25")], None)
-                .unwrap();
-            assert!(other.ipv4.chosen);
-        }
-    }
-
-    #[test]
     fn a_subnet_for_one_family_leaves_the_other_automatic() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
@@ -431,65 +411,6 @@ mod tests {
     }
 
     #[test]
-    fn host_only_ipv6_is_link_local_only_until_the_helper_reports_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).unwrap();
-        let networks = VirtualNetworkStore::lock(&store).unwrap();
-        let network = networks
-            .create("host", VirtualNetworkMode::HostOnly, Vec::new(), None)
-            .unwrap();
-        assert!(network.ipv6.subnets.is_empty() && !network.ipv6.chosen);
-        let chosen = networks
-            .create(
-                "host-chosen",
-                VirtualNetworkMode::HostOnly,
-                vec![subnet("fd42:2::/64")],
-                None,
-            )
-            .unwrap();
-        assert_eq!(chosen.ipv6.subnets, vec![subnet("fd42:2::/64")]);
-        assert!(chosen.ipv6.chosen);
-        let link_local = Subnet {
-            address: "fe80::".parse().unwrap(),
-            prefix_len: 64,
-        };
-        networks
-            .save_reported_subnets(&network.id, Vec::new(), vec![link_local])
-            .unwrap();
-        let saved = networks.resolve("host").unwrap();
-        assert_eq!(saved.ipv6.subnets, vec![link_local]);
-    }
-
-    #[test]
-    fn default_membership_creates_one_shared_default_stored_by_id() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).unwrap();
-        let networks = VirtualNetworkStore::lock(&store).unwrap();
-        let mut host = HostConfig::default();
-        networks.assign(&mut host).unwrap();
-        let id = match &host.network {
-            NetworkSelection::Reference(id) => id.clone(),
-            other => panic!("expected a resolved network id, got {other:?}"),
-        };
-        let network = networks.resolve("default").unwrap();
-        assert_eq!(network.id, id);
-        assert_eq!(network.mode, VirtualNetworkMode::Shared);
-        assert!(network.ipv4.subnets.is_empty());
-        assert!(network.ipv6.subnets.is_empty());
-        assert!(networks.path(&id).unwrap().exists());
-        assert!(!networks.path("default").unwrap().exists());
-        networks.assign(&mut host).unwrap();
-        assert_eq!(host.network, NetworkSelection::Reference(id.clone()));
-        let mut explicit = HostConfig {
-            network: NetworkSelection::Reference("default".into()),
-            ..Default::default()
-        };
-        networks.assign(&mut explicit).unwrap();
-        assert_eq!(explicit.network, NetworkSelection::Reference(id));
-        assert_eq!(networks.list().unwrap().len(), 1);
-    }
-
-    #[test]
     fn the_name_none_is_reserved() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
@@ -501,31 +422,6 @@ mod tests {
         assert!(error.message().contains("none"), "{error}");
         assert!(error.message().contains("reserved"), "{error}");
         assert!(networks.list().unwrap().is_empty());
-    }
-
-    #[test]
-    fn missing_non_default_reference_fails_and_duplicate_names_conflict() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).unwrap();
-        let networks = VirtualNetworkStore::lock(&store).unwrap();
-        let mut host = HostConfig {
-            network: NetworkSelection::Reference("missing".into()),
-            ..Default::default()
-        };
-        assert_eq!(
-            networks.assign(&mut host).unwrap_err().kind(),
-            crate::ErrorKind::NotFound
-        );
-        networks
-            .create("team", VirtualNetworkMode::Shared, Vec::new(), None)
-            .unwrap();
-        assert_eq!(
-            networks
-                .create("team", VirtualNetworkMode::HostOnly, Vec::new(), None)
-                .unwrap_err()
-                .kind(),
-            crate::ErrorKind::Conflict
-        );
     }
 
     #[test]

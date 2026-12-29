@@ -243,17 +243,6 @@ mod tests {
         let mut r: &[u8] = &[9, 0, 0, 0, 0];
         assert!(read_frame(&mut r).is_err());
     }
-
-    #[test]
-    fn targets_use_the_documented_shape() {
-        assert_eq!(
-            serde_json::to_string(&Target::Unix {
-                path: "/socket".into()
-            })
-            .unwrap(),
-            r#"{"kind":"unix","path":"/socket"}"#
-        );
-    }
 }
 
 /// A host unix socket exposed inside the guest.

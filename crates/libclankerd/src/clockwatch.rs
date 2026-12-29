@@ -100,21 +100,14 @@ mod tests {
     }
 
     #[test]
-    fn a_wall_clock_that_ran_ahead_of_the_awake_clock_means_the_host_slept() {
+    fn only_a_wall_clock_that_ran_ahead_of_the_awake_clock_means_the_host_slept() {
         assert_eq!(slept(at(100, 50), at(101, 51)), None);
         assert_eq!(
             slept(at(100, 50), at(100 + 28_800, 51)),
             Some(Duration::from_secs(28_799))
         );
-    }
-
-    #[test]
-    fn small_jitter_is_not_a_sleep() {
+        // Jitter, and a wall clock set backwards.
         assert_eq!(slept(at(100, 50), at(102, 50)), None);
-    }
-
-    #[test]
-    fn a_wall_clock_set_backwards_is_not_a_sleep() {
         assert_eq!(slept(at(200, 50), at(100, 51)), None);
     }
 }

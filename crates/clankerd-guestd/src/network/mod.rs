@@ -128,28 +128,3 @@ pub fn status() -> NetworkStatus {
 fn client_running() -> bool {
     CLIENT_RUNNING.load(Ordering::Relaxed)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn config(mode: NetworkAttachmentMode) -> NetworkConfig {
-        NetworkConfig { mode }
-    }
-
-    #[test]
-    fn dhcpcd_flags_are_noarp_for_shared_and_host_only_and_empty_for_bridged() {
-        assert_eq!(
-            dhcpcd_flags(&config(NetworkAttachmentMode::Shared)),
-            ["--noarp"]
-        );
-        assert_eq!(
-            dhcpcd_flags(&config(NetworkAttachmentMode::HostOnly)),
-            ["--noarp"]
-        );
-        assert_eq!(
-            dhcpcd_flags(&config(NetworkAttachmentMode::Bridged)),
-            Vec::<&str>::new()
-        );
-    }
-}

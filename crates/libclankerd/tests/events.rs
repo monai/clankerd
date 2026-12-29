@@ -24,16 +24,19 @@ fn a_machine_lifecycle_emits_its_events_in_order() {
     let mut events = engine.events();
 
     let m = create(&engine, "evt", "exit 3");
+    let info = m.inspect().unwrap();
+    m.update(&info.config, info.host_config).unwrap();
     m.start().unwrap();
     common::finish_workload_and_stop(&m).unwrap();
     m.remove(false).unwrap();
 
-    let got = drain(&mut events, 4);
+    let got = drain(&mut events, 5);
     let actions: Vec<_> = got.iter().map(|e| e.action).collect();
     assert_eq!(
         actions,
         [
             EventAction::Created,
+            EventAction::Updated,
             EventAction::Started,
             EventAction::Exited,
             EventAction::Removed
@@ -43,7 +46,7 @@ fn a_machine_lifecycle_emits_its_events_in_order() {
         got.iter()
             .all(|e| e.machine_name == "evt" && e.machine_id == m.id())
     );
-    assert_eq!(got[2].exit_code, Some(3));
+    assert_eq!(got[3].exit_code, Some(3));
     assert!(events.next_timeout(Duration::from_millis(200)).is_none());
 }
 

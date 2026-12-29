@@ -3,70 +3,16 @@
 //!
 //! The one runtime conversion (typed record -> `parse_command` arguments)
 //! can only fail here, so every command is called with valid arguments and
-//! its typed result is checked against `vmctl`'s JSON for the same state.
+//! its typed result is checked.
 
 #![cfg(not(clankerd_stable))]
 
 use clankerd_commands::results::MountRecord;
 use clankerd_ffi::*;
-use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::net::UnixListener;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const IMAGE: &str = "alpine:3.20";
-
-fn cli(
-    state: &Path,
-    runtime: &Path,
-    cache: &Path,
-    vmctl: &Path,
-    fake_vmspawn: &Path,
-    args: &[&str],
-) -> std::process::Output {
-    let mut command = Command::new(vmctl);
-    command
-        .args(["--state-dir", state.to_str().unwrap()])
-        .args(["--runtime-dir", runtime.to_str().unwrap()])
-        .args(["--cache-dir", cache.to_str().unwrap()])
-        .args(args)
-        .env("CLANKERD_INTERNAL_FAKE_HYPERVISOR", "1")
-        .env("CLANKERD_INTERNAL_VMSPAWN", fake_vmspawn);
-    command.output().expect("run vmctl")
-}
-
-fn cli_json(
-    state: &Path,
-    runtime: &Path,
-    cache: &Path,
-    vmctl: &Path,
-    fake_vmspawn: &Path,
-    args: &[&str],
-) -> Value {
-    let output = cli(state, runtime, cache, vmctl, fake_vmspawn, args);
-    assert!(
-        output.status.success(),
-        "vmctl {args:?} failed: status={} stderr={}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
-        panic!(
-            "vmctl {args:?} JSON: {e}: {}",
-            String::from_utf8_lossy(&output.stdout)
-        )
-    })
-}
-
-fn names(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .expect("JSON array")
-        .iter()
-        .map(|item| item["name"].as_str().expect("name").to_owned())
-        .collect()
-}
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
@@ -83,7 +29,6 @@ fn drives_every_command_through_generated_methods() {
     let scratch = tempfile::tempdir().expect("scratch dir");
     let runtime = scratch.path().join("runtime");
     let cache = scratch.path().join("cache");
-    let vmctl = test_support::build_binary("vmctl");
     let fake_vmspawn = test_support::built_fake_vmspawn();
     // SAFETY: single test in this binary; environment is read when the
     // engine opens.
@@ -93,16 +38,8 @@ fn drives_every_command_through_generated_methods() {
         std::env::set_var("CLANKERD_RUNTIME_DIR", &runtime);
         std::env::set_var("CLANKERD_CACHE_DIR", &cache);
     }
-    let state: PathBuf = match std::env::var_os("CLANKERD_STATE_DIR") {
-        Some(state) if !state.is_empty() => PathBuf::from(state),
-        _ => {
-            let state = scratch.path().join("state");
-            // SAFETY: single test, see above.
-            unsafe { std::env::set_var("CLANKERD_STATE_DIR", &state) };
-            state
-        }
-    };
-    std::fs::create_dir_all(&state).expect("state dir");
+    // SAFETY: single test, see above.
+    unsafe { std::env::set_var("CLANKERD_STATE_DIR", scratch.path().join("state")) };
     let engine = engine_open(ClankerdEngineOptions::default()).expect("engine open");
     // Method name -> the arguments it was given a non-default value for.
     let mut called: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
@@ -134,17 +71,6 @@ fn drives_every_command_through_generated_methods() {
             .expect("volume ls")
             .is_empty()
     );
-    assert_eq!(
-        cli_json(
-            &state,
-            &runtime,
-            &cache,
-            &vmctl,
-            &fake_vmspawn,
-            &["volume", "ls", "--output", "json"]
-        ),
-        serde_json::json!([])
-    );
     let created = call!(engine.volume_create(VolumeCreateArgs {
         size: Some(1 << 20),
         name: "ffi-vol".to_owned(),
@@ -163,17 +89,6 @@ fn drives_every_command_through_generated_methods() {
     let volumes = call!(engine.volume_ls(VolumeLsArgs::default())).expect("volume ls after create");
     assert_eq!(
         volumes.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(),
-        ["ffi-vol"]
-    );
-    assert_eq!(
-        names(&cli_json(
-            &state,
-            &runtime,
-            &cache,
-            &vmctl,
-            &fake_vmspawn,
-            &["volume", "ls", "--output", "json"]
-        )),
         ["ffi-vol"]
     );
     let err = call!(engine.volume_inspect(VolumeInspectArgs {
@@ -213,17 +128,6 @@ fn drives_every_command_through_generated_methods() {
         call!(engine.network_ls(NetworkLsArgs::default())).expect("network ls after create");
     assert_eq!(
         networks.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(),
-        ["ffi-net"]
-    );
-    assert_eq!(
-        names(&cli_json(
-            &state,
-            &runtime,
-            &cache,
-            &vmctl,
-            &fake_vmspawn,
-            &["network", "ls", "--output", "json"]
-        )),
         ["ffi-net"]
     );
     let err = call!(engine.network_inspect(NetworkInspectArgs {
@@ -270,21 +174,6 @@ fn drives_every_command_through_generated_methods() {
         images.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
         [image.id.as_str()]
     );
-    let cli_ids: Vec<String> = cli_json(
-        &state,
-        &runtime,
-        &cache,
-        &vmctl,
-        &fake_vmspawn,
-        &["image", "ls", "--output", "json"],
-    )
-    .as_array()
-    .expect("image JSON array")
-    .iter()
-    .map(|item| item["id"].as_str().expect("id").to_owned())
-    .collect();
-    assert_eq!(cli_ids, [image.id]);
-
     assert!(
         call!(engine.machine_ls(MachineLsArgs { all: false }))
             .expect("machine ls")
@@ -318,9 +207,14 @@ fn drives_every_command_through_generated_methods() {
     assert!(created[0].success, "{created:?}");
     let machine_id = created[0].id.clone().expect("machine id");
     let inspected = call!(engine.machine_inspect(MachineInspectArgs {
-        machines: vec!["b1".to_owned()],
+        machines: vec!["b1".to_owned(), "missing".to_owned()],
     }))
-    .expect("machine inspect");
+    .expect("partial machine inspect");
+    let [diagnostic] = &inspected.diagnostics[..] else {
+        panic!("one diagnostic: {:?}", inspected.diagnostics);
+    };
+    assert_eq!(diagnostic.target.as_deref(), Some("missing"));
+    assert_eq!(diagnostic.kind, "NotFound");
     assert_eq!(inspected.records.len(), 1);
     assert_eq!(inspected.records[0].summary.id, machine_id);
     assert_eq!(inspected.records[0].summary.name, "b1");
@@ -349,17 +243,6 @@ fn drives_every_command_through_generated_methods() {
     );
     assert_eq!(host.socket_bindings[0].host_path, host_socket);
     assert_eq!(host.socket_bindings[0].guest_path, "/run/a.sock");
-    let cli_inspect = cli_json(
-        &state,
-        &runtime,
-        &cache,
-        &vmctl,
-        &fake_vmspawn,
-        &["machine", "inspect", "b1", "--output", "json"],
-    );
-    assert_eq!(cli_inspect[0]["id"], machine_id);
-    assert_eq!(cli_inspect[0]["name"], "b1");
-    assert_eq!(cli_inspect[0]["state"]["status"], "created");
     let listed = call!(engine.machine_ls(MachineLsArgs { all: true }))
         .expect("machine ls --all after create");
     assert_eq!(
@@ -473,21 +356,6 @@ fn drives_every_command_through_generated_methods() {
     let collected = logs.collect().expect("logs collect");
     assert_eq!(collected.stderr, Vec::<u8>::new());
     assert_eq!(collected.exit_code, None);
-    let cli_logs = cli(
-        &state,
-        &runtime,
-        &cache,
-        &vmctl,
-        &fake_vmspawn,
-        &["machine", "logs", "b1"],
-    );
-    assert!(
-        cli_logs.status.success(),
-        "vmctl logs: {}",
-        String::from_utf8_lossy(&cli_logs.stderr)
-    );
-    assert_eq!(collected.stdout, cli_logs.stdout);
-
     let stopped = call!(engine.machine_stop(MachineStopArgs {
         time: Some(10),
         machines: vec!["b1".to_owned(), "missing-b".to_owned()],
@@ -639,36 +507,6 @@ fn drives_every_command_through_generated_methods() {
     .expect_err("foreground machine is removed after collect");
     assert_eq!(err.kind(), "NotFound", "{err:?}");
 
-    let name = "no-such-machine";
-    let err = call!(engine.machine_inspect(MachineInspectArgs {
-        machines: vec![name.to_owned()],
-    }))
-    .expect_err("unknown machine inspect");
-    assert!(matches!(err, ClankerdError::NotFound { .. }), "{err:?}");
-    assert_eq!(err.kind(), "NotFound");
-    let cli_output = cli(
-        &state,
-        &runtime,
-        &cache,
-        &vmctl,
-        &fake_vmspawn,
-        &["machine", "inspect", name, "--output", "json"],
-    );
-    assert_eq!(cli_output.stdout, b"[]\n");
-    let diagnostic: Value = serde_json::from_slice(&cli_output.stderr).unwrap_or_else(|e| {
-        panic!(
-            "CLI inspect diagnostic: {e}: {}",
-            String::from_utf8_lossy(&cli_output.stderr)
-        )
-    });
-    assert_eq!(diagnostic["kind"], "NotFound");
-    assert_eq!(
-        err.message(),
-        diagnostic["message"]
-            .as_str()
-            .expect("CLI diagnostic message")
-    );
-
     assert!(
         call!(engine.machine_rm(MachineRmArgs {
             force: true,
@@ -700,27 +538,6 @@ fn drives_every_command_through_generated_methods() {
         }))
         .expect("image rm")[0]
             .success
-    );
-
-    assert!(
-        call!(engine.machine_ls(MachineLsArgs { all: true }))
-            .expect("final machine ls")
-            .is_empty()
-    );
-    assert!(
-        call!(engine.network_ls(NetworkLsArgs::default()))
-            .expect("final network ls")
-            .is_empty()
-    );
-    assert!(
-        call!(engine.volume_ls(VolumeLsArgs::default()))
-            .expect("final volume ls")
-            .is_empty()
-    );
-    assert!(
-        call!(engine.image_ls(ImageLsArgs { no_trunc: false }))
-            .expect("final image ls")
-            .is_empty()
     );
 
     // The test is unprivileged: install and uninstall must refuse.

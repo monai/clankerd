@@ -145,23 +145,17 @@ impl Drop for Fixture {
 }
 
 #[test]
-fn exec_returns_streams_and_status_synchronously() {
+fn exec_returns_streams_and_status_at_once_or_as_a_resumable_cancellable_job() {
     let mut fixture = Fixture::new();
-    let result = fixture
-        .client
-        .exec("printf hello; printf warning >&2; exit 7", 3, 5);
+    let client = &mut fixture.client;
+    let result = client.exec("printf hello; printf warning >&2; exit 7", 3, 5);
     assert_eq!(result["state"], "exited");
     assert_eq!(result["job_id"], Value::Null);
     assert_eq!(result["exit_code"], 7);
     assert_eq!(result["stdout"]["text"], "hello");
     assert_eq!(result["stderr"]["text"], "warning");
     assert_eq!(result["stdout"]["next_offset"], 5);
-}
 
-#[test]
-fn exec_jobs_can_resume_output_and_cancel() {
-    let mut fixture = Fixture::new();
-    let client = &mut fixture.client;
     let started = client.exec(
         "printf 'first'; sleep 2; printf 'second'; exec sleep 60",
         1,

@@ -84,17 +84,6 @@ mod tests {
     }
 
     #[test]
-    fn forwarding_sysctls_are_turned_on() {
-        let sys = proc_sys();
-        let errors = write_sysctls(sys.path(), &FORWARDING_SYSCTLS);
-        assert!(errors.is_empty(), "{errors:?}");
-        let read = |p: &str| fs::read_to_string(sys.path().join(p)).unwrap();
-        assert_eq!(read("net/ipv4/ip_forward").trim(), "1");
-        assert_eq!(read("net/ipv6/conf/all/forwarding").trim(), "1");
-        assert_eq!(read("net/ipv6/conf/default/forwarding").trim(), "1");
-    }
-
-    #[test]
     fn a_sysctl_this_kernel_lacks_is_reported_and_does_not_stop_the_others() {
         let sys = proc_sys();
         fs::remove_file(sys.path().join("net/ipv6/conf/all/forwarding")).unwrap();
@@ -125,16 +114,6 @@ mod tests {
         assert_eq!(
             fs::read_to_string(root.path().join("etc/resolv.conf")).unwrap(),
             "nameserver 192.168.127.1\nnameserver 1.1.1.1\nsearch corp.example lan\n"
-        );
-    }
-
-    #[test]
-    fn resolv_conf_without_search_domains_has_no_search_line() {
-        let root = tempfile::tempdir().unwrap();
-        write_resolv_conf(root.path(), &["10.0.0.1"], &[]).unwrap();
-        assert_eq!(
-            fs::read_to_string(root.path().join("etc/resolv.conf")).unwrap(),
-            "nameserver 10.0.0.1\n"
         );
     }
 

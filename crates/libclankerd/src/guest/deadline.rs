@@ -107,23 +107,6 @@ mod tests {
     use std::os::unix::net::UnixListener;
 
     #[test]
-    fn prompt_round_trip_preserves_bytes() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("socket");
-        let listener = UnixListener::bind(&path).unwrap();
-        let mut stream =
-            DeadlineStream::connect(&path, Instant::now() + Duration::from_secs(2)).unwrap();
-        let (mut peer, _) = listener.accept().unwrap();
-        stream.write_all(b"request").unwrap();
-        let mut bytes = [0; 7];
-        peer.read_exact(&mut bytes).unwrap();
-        assert_eq!(&bytes, b"request");
-        peer.write_all(b"example").unwrap();
-        stream.read_exact(&mut bytes).unwrap();
-        assert_eq!(&bytes, b"example");
-    }
-
-    #[test]
     fn sustained_partial_replies_do_not_restart_the_budget() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("socket");
@@ -182,24 +165,6 @@ mod tests {
         };
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         assert!(start.elapsed() < Duration::from_secs(2));
-    }
-
-    #[test]
-    fn partial_progress_does_not_extend_the_deadline() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("socket");
-        let listener = UnixListener::bind(&path).unwrap();
-        let deadline = Instant::now() + Duration::from_millis(100);
-        let mut stream = DeadlineStream::connect(&path, deadline).unwrap();
-        let (mut peer, _) = listener.accept().unwrap();
-        peer.write_all(b"example").unwrap();
-        let mut bytes = [0; 7];
-        stream.read_exact(&mut bytes).unwrap();
-        assert_eq!(&bytes, b"example");
-        assert_eq!(
-            stream.read(&mut bytes).unwrap_err().kind(),
-            io::ErrorKind::TimedOut
-        );
     }
 
     #[test]

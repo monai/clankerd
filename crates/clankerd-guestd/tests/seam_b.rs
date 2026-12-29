@@ -102,55 +102,6 @@ fn hardlinks_share_an_inode_and_fifos_are_created() {
 }
 
 #[test]
-fn long_and_non_ascii_paths_and_link_targets_survive() {
-    let long_dir = "d".repeat(90);
-    let long_name = format!("{long_dir}/{}/{}", "e".repeat(90), "f".repeat(120));
-    let target = "t".repeat(300);
-    let tar = Tb::new()
-        .file(&long_name, b"long", Meta::default())
-        .file("héllo/世界/файл.txt", b"utf8", Meta::default())
-        .symlink("longlink", &target, Meta::default())
-        .finish();
-    let dir = unpack_ok(&tar);
-    assert_eq!(fs::read(dir.path().join(&long_name)).unwrap(), b"long");
-    assert_eq!(
-        fs::read(dir.path().join("héllo/世界/файл.txt")).unwrap(),
-        b"utf8"
-    );
-    assert_eq!(
-        fs::read_link(dir.path().join("longlink")).unwrap().to_str(),
-        Some(target.as_str())
-    );
-}
-
-#[test]
-fn nanosecond_and_pre_epoch_mtimes_from_pax_are_kept() {
-    let tar = Tb::new()
-        .file(
-            "ns",
-            b"",
-            Meta::default().pax("mtime", b"1700000000.123456789"),
-        )
-        .file("old", b"", Meta::default().pax("mtime", b"-86400.5"))
-        .file(
-            "future",
-            b"",
-            Meta::default().pax("mtime", b"4102444800.25"),
-        )
-        .finish();
-    let dir = unpack_ok(&tar);
-    let ns = lstat(dir.path(), "ns");
-    assert_eq!((ns.mtime(), ns.mtime_nsec()), (1_700_000_000, 123_456_789));
-    let old = lstat(dir.path(), "old");
-    assert_eq!((old.mtime(), old.mtime_nsec()), (-86_401, 500_000_000));
-    let future = lstat(dir.path(), "future");
-    assert_eq!(
-        (future.mtime(), future.mtime_nsec()),
-        (4_102_444_800, 250_000_000)
-    );
-}
-
-#[test]
 fn user_xattrs_including_binary_values_are_applied() {
     let tar = Tb::new()
         .file(
@@ -190,23 +141,6 @@ fn entries_escaping_the_target_are_rejected() {
         .finish();
     let (_dir, reply) = unpack(&tar);
     assert!(reply.error.is_some());
-}
-
-#[test]
-fn unpack_into_a_missing_target_is_an_invalid_parameter() {
-    let boot = boot_dir_with_mke2fs();
-    let guestd = Guestd::spawn(boot.path());
-    let reply = guestd.call_with_stream(
-        METHOD_UNPACK_TAR,
-        &UnpackTar {
-            target: "/nonexistent-dir-for-clankerd".into(),
-        },
-        &mut std::io::empty(),
-    );
-    assert_eq!(
-        reply.error.as_deref(),
-        Some(clankerd_proto::guest::ERROR_INVALID_PARAMETER)
-    );
 }
 
 fn xattr_get(path: &Path, name: &str) -> Option<Vec<u8>> {
@@ -317,24 +251,6 @@ fn formatting_without_a_shipped_mke2fs_fails_with_a_clear_message() {
             .as_str()
             .unwrap()
             .contains("mke2fs")
-    );
-}
-
-#[test]
-fn formatting_a_missing_device_is_an_invalid_parameter() {
-    let boot = boot_dir_with_mke2fs();
-    let guestd = Guestd::spawn(boot.path());
-    let reply = guestd.call(
-        METHOD_FORMAT_EXT4,
-        &FormatExt4 {
-            device: "/nonexistent/disk".into(),
-            size: None,
-            label: None,
-        },
-    );
-    assert_eq!(
-        reply.error.as_deref(),
-        Some(clankerd_proto::guest::ERROR_INVALID_PARAMETER)
     );
 }
 

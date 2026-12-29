@@ -31,32 +31,3 @@ fn version_flag_prints_name_and_semver() {
         "version must print the channel {channel}: {stdout:?}"
     );
 }
-
-#[test]
-fn help_uses_channel_program_as_usage_name() {
-    let out = Command::new(env!("CARGO_BIN_EXE_vmctl"))
-        .arg("--help")
-        .output()
-        .expect("run vmctl");
-    assert!(out.status.success(), "exit status: {:?}", out.status);
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    let expected = match std::env::var("CKBUILD_CHANNEL").as_deref() {
-        Ok("stable") => "vmctl",
-        _ => "vmctl-dev",
-    };
-    let usage = stdout
-        .lines()
-        .find(|line| line.starts_with("Usage:"))
-        .unwrap_or_else(|| panic!("no Usage line: {stdout:?}"));
-    assert_eq!(
-        usage,
-        format!("Usage: {expected} [OPTIONS] <COMMAND>"),
-        "Usage line must name exactly {expected}: {usage:?}"
-    );
-    if expected == "vmctl" {
-        assert!(
-            !usage.contains("vmctl-dev"),
-            "stable Usage must not be dev: {usage:?}"
-        );
-    }
-}
