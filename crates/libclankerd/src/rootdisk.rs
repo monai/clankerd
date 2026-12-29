@@ -182,8 +182,7 @@ pub(crate) fn remove_tree(path: &Path) {
 
 /// Copy-on-write clone where the filesystem has one (APFS `clonefile`, reflink
 /// on btrfs/xfs), otherwise a sparse-preserving copy. A directory source
-/// is copied recursively, preserving
-/// symlinks and modes.
+/// is copied recursively, preserving symlinks and modes.
 pub(crate) fn clone_file(src: &Path, dst: &Path) -> Result<()> {
     if fs::symlink_metadata(src)?.is_dir() {
         return clone_dir(src, dst);

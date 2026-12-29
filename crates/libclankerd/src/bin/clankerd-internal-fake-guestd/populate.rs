@@ -1,5 +1,3 @@
-//! Populates a root disk as a plain directory by unpacking the merged image tar on the host.
-//!
 //! Files are unpacked but never executed, and belong to the host user. A
 //! device node the host does not let the user create (APFS as a non-root
 //! user) is an error naming its path, and so is a case-insensitive name clash,
