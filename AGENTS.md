@@ -16,7 +16,7 @@ Single-context: root `CONTEXT.md` + `docs/adr/` (neither exists yet; created laz
 
 - After each change, run `check`.
 - Before handing work over, run `check-full`.
-- Never run `end-to-end`; CI runs it.
+- Run `end-to-end` only at the end of a ticket.
 - If lint fails, fix what it names, not the lint.
 
 These are CMake targets: `mise exec -- cmake --build --preset default --target check`.
