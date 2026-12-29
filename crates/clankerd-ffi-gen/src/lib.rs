@@ -51,12 +51,6 @@ pub fn generate() -> Result<String, String> {
         let Some(resource_name) = resource["name"].as_str() else {
             return Err("contract: resource without a name".to_owned());
         };
-        if !matches!(
-            resource_name,
-            "machine" | "image" | "network" | "volume" | "helper"
-        ) {
-            continue; // shortcuts live under the root, not under a resource
-        }
         for action in children(resource, &format!("{resource_name} commands"))? {
             specs.push(spec(resource_name, action, &contract["schemas"])?);
         }
@@ -456,10 +450,19 @@ fn render(specs: &[CommandSpec]) -> String {
     let mut out = String::new();
     out.push_str(HEADER);
     out.push_str(&format!(
-        "pub const GENERATED_COMMANDS: &[(&str, &str)] = &[\n{}\n];\n\n",
+        "pub const GENERATED_COMMANDS: &[(&str, &str, &[&str])] = &[\n{}\n];\n\n",
         specs
             .iter()
-            .map(|spec| format!("    (\"{}\", \"{}\"),", spec.resource, spec.action))
+            .map(|spec| format!(
+                "    (\"{}\", \"{}\", &[{}]),",
+                spec.resource,
+                spec.action,
+                spec.fields
+                    .iter()
+                    .map(|field| format!("\"{}\"", field.rust))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
             .collect::<Vec<_>>()
             .join("\n")
     ));

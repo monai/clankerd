@@ -5,9 +5,11 @@
 //! can only fail here, so every command is called with valid arguments and
 //! its typed result is checked against `vmctl`'s JSON for the same state.
 
-use clankerd_commands::describe_contract;
+use clankerd_commands::results::MountRecord;
 use clankerd_ffi::*;
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -64,27 +66,14 @@ fn names(value: &Value) -> Vec<String> {
         .collect()
 }
 
-fn expected_commands() -> Vec<(String, String)> {
-    let contract = describe_contract();
-    let mut expected = Vec::new();
-    for resource in contract["command"]["commands"]
-        .as_array()
-        .expect("resources")
-    {
-        let Some(name) = resource["name"].as_str() else {
-            continue;
-        };
-        if !matches!(name, "machine" | "image" | "network" | "volume") {
-            continue; // shortcuts are not canonical resources
-        }
-        for action in resource["commands"].as_array().expect("actions") {
-            expected.push((
-                name.to_owned(),
-                action["name"].as_str().expect("action").to_owned(),
-            ));
-        }
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+fn mount_target(mount: &MountRecord) -> &str {
+    match mount {
+        MountRecord::Bind { target, .. } | MountRecord::Volume { target, .. } => target,
     }
-    expected
 }
 
 #[test]
@@ -113,13 +102,33 @@ fn bridge_drives_every_command_through_generated_methods() {
     };
     std::fs::create_dir_all(&state).expect("state dir");
     let engine = engine_open(BridgeEngineOptions::default()).expect("engine open");
-    let mut called: Vec<(&str, &str)> = Vec::new();
-    let mut mark = |resource: &'static str, action: &'static str| called.push((resource, action));
+    // Method name -> the arguments it was given a non-default value for.
+    let mut called: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    // Every generated method is called through this, so coverage follows the call.
+    macro_rules! call {
+        ($engine:ident.$method:ident($record:ident { $($field:ident: $value:expr),* $(,)? })) => {{
+            let args = $record { $($field: $value),* };
+            let passed = called.entry(stringify!($method)).or_default();
+            $(if !is_default(&args.$field) {
+                passed.insert(stringify!($field));
+            })*
+            $engine.$method(args)
+        }};
+        ($engine:ident.$method:ident($args:expr)) => {{
+            called.entry(stringify!($method)).or_default();
+            $engine.$method($args)
+        }};
+    }
+    // Host paths for the bind mounts and socket bindings.
+    let share = scratch.path().join("share");
+    std::fs::create_dir(&share).expect("share dir");
+    let share = share.to_str().unwrap();
+    let host_socket = scratch.path().join("host.sock");
+    let _listener = UnixListener::bind(&host_socket).expect("host socket");
+    let host_socket = host_socket.to_str().unwrap();
 
-    mark("volume", "ls");
     assert!(
-        engine
-            .volume_ls(VolumeLsArgs::default())
+        call!(engine.volume_ls(VolumeLsArgs::default()))
             .expect("volume ls")
             .is_empty()
     );
@@ -134,29 +143,22 @@ fn bridge_drives_every_command_through_generated_methods() {
         ),
         serde_json::json!([])
     );
-    mark("volume", "create");
-    let created = engine
-        .volume_create(VolumeCreateArgs {
-            size: Some(1 << 20),
-            name: "bridge-vol".to_owned(),
-        })
-        .expect("volume create");
+    let created = call!(engine.volume_create(VolumeCreateArgs {
+        size: Some(1 << 20),
+        name: "bridge-vol".to_owned(),
+    }))
+    .expect("volume create");
     assert_eq!(created.len(), 1, "{created:?}");
     assert!(created[0].success, "{created:?}");
     assert_eq!(created[0].id.as_deref(), Some("bridge-vol"));
-    mark("volume", "inspect");
-    let inspected = engine
-        .volume_inspect(VolumeInspectArgs {
-            names: vec!["bridge-vol".to_owned()],
-        })
-        .expect("volume inspect");
+    let inspected = call!(engine.volume_inspect(VolumeInspectArgs {
+        names: vec!["bridge-vol".to_owned()],
+    }))
+    .expect("volume inspect");
     assert_eq!(inspected.records.len(), 1);
     assert_eq!(inspected.records[0].name, "bridge-vol");
     assert_eq!(inspected.records[0].disk_size, 1 << 20);
-    mark("volume", "ls");
-    let volumes = engine
-        .volume_ls(VolumeLsArgs::default())
-        .expect("volume ls after create");
+    let volumes = call!(engine.volume_ls(VolumeLsArgs::default())).expect("volume ls after create");
     assert_eq!(
         volumes.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(),
         ["bridge-vol"]
@@ -172,37 +174,30 @@ fn bridge_drives_every_command_through_generated_methods() {
         )),
         ["bridge-vol"]
     );
-    let err = engine
-        .volume_inspect(VolumeInspectArgs {
-            names: vec!["no-such-volume".to_owned()],
-        })
-        .expect_err("unknown volume inspect");
+    let err = call!(engine.volume_inspect(VolumeInspectArgs {
+        names: vec!["no-such-volume".to_owned()],
+    }))
+    .expect_err("unknown volume inspect");
     assert_eq!(err.kind(), "NotFound", "{err:?}");
 
-    mark("network", "ls");
     assert!(
-        engine
-            .network_ls(NetworkLsArgs::default())
+        call!(engine.network_ls(NetworkLsArgs::default()))
             .expect("network ls")
             .is_empty()
     );
-    mark("network", "create");
-    let created = engine
-        .network_create(NetworkCreateArgs {
-            name: "bridge-net".to_owned(),
-            mode: Some(NetworkMode::HostOnly),
-            bridge_interface: None,
-            subnet: vec!["192.168.120.0/24".to_owned()],
-        })
-        .expect("network create");
+    let created = call!(engine.network_create(NetworkCreateArgs {
+        name: "bridge-net".to_owned(),
+        mode: Some(NetworkMode::HostOnly),
+        bridge_interface: None,
+        subnet: vec!["192.168.120.0/24".to_owned()],
+    }))
+    .expect("network create");
     assert!(created[0].success, "{created:?}");
     assert!(created[0].id.is_some());
-    mark("network", "inspect");
-    let inspected = engine
-        .network_inspect(NetworkInspectArgs {
-            names: vec!["bridge-net".to_owned()],
-        })
-        .expect("network inspect");
+    let inspected = call!(engine.network_inspect(NetworkInspectArgs {
+        names: vec!["bridge-net".to_owned()],
+    }))
+    .expect("network inspect");
     assert_eq!(inspected.records.len(), 1);
     assert_eq!(inspected.records[0].name, "bridge-net");
     assert_eq!(inspected.records[0].mode, "host-only");
@@ -212,10 +207,8 @@ fn bridge_drives_every_command_through_generated_methods() {
         "192.168.120.0"
     );
     assert_eq!(inspected.records[0].ipv4.subnets[0].prefix_len, 24);
-    mark("network", "ls");
-    let networks = engine
-        .network_ls(NetworkLsArgs::default())
-        .expect("network ls after create");
+    let networks =
+        call!(engine.network_ls(NetworkLsArgs::default())).expect("network ls after create");
     assert_eq!(
         networks.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(),
         ["bridge-net"]
@@ -231,36 +224,46 @@ fn bridge_drives_every_command_through_generated_methods() {
         )),
         ["bridge-net"]
     );
-    let err = engine
-        .network_inspect(NetworkInspectArgs {
-            names: vec!["no-such-network".to_owned()],
-        })
-        .expect_err("unknown network inspect");
+    let err = call!(engine.network_inspect(NetworkInspectArgs {
+        names: vec!["no-such-network".to_owned()],
+    }))
+    .expect_err("unknown network inspect");
     assert_eq!(err.kind(), "NotFound", "{err:?}");
+    // The interface is only checked when a machine starts.
+    let created = call!(engine.network_create(NetworkCreateArgs {
+        name: "bridge-lan".to_owned(),
+        mode: Some(NetworkMode::Bridged),
+        bridge_interface: Some("en0".to_owned()),
+        subnet: Vec::new(),
+    }))
+    .expect("bridged network create");
+    assert!(created[0].success, "{created:?}");
+    let inspected = call!(engine.network_inspect(NetworkInspectArgs {
+        names: vec!["bridge-lan".to_owned()],
+    }))
+    .expect("bridged network inspect");
+    assert_eq!(
+        inspected.records[0].bridge_interface.as_deref(),
+        Some("en0")
+    );
 
-    mark("image", "ls");
     assert!(
-        engine
-            .image_ls(ImageLsArgs { no_trunc: false })
+        call!(engine.image_ls(ImageLsArgs { no_trunc: false }))
             .expect("image ls")
             .is_empty()
     );
-    mark("image", "pull");
-    let image = engine
-        .image_pull(ImagePullArgs {
-            image: IMAGE.to_owned(),
-        })
-        .expect("image pull");
+    let image = call!(engine.image_pull(ImagePullArgs {
+        image: IMAGE.to_owned(),
+    }))
+    .expect("image pull");
     assert!(image.id.starts_with("sha256:"), "{}", image.id);
     assert!(
         image.references.iter().any(|r| r.contains("alpine:3.20")),
         "{:?}",
         image.references
     );
-    mark("image", "ls");
-    let images = engine
-        .image_ls(ImageLsArgs { no_trunc: false })
-        .expect("image ls after pull");
+    let images =
+        call!(engine.image_ls(ImageLsArgs { no_trunc: true })).expect("image ls after pull");
     assert_eq!(
         images.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
         [image.id.as_str()]
@@ -280,49 +283,42 @@ fn bridge_drives_every_command_through_generated_methods() {
     .collect();
     assert_eq!(cli_ids, [image.id]);
 
-    mark("machine", "ls");
     assert!(
-        engine
-            .machine_ls(MachineLsArgs { all: false })
+        call!(engine.machine_ls(MachineLsArgs { all: false }))
             .expect("machine ls")
             .is_empty()
     );
     assert!(
-        engine
-            .machine_ls(MachineLsArgs { all: true })
+        call!(engine.machine_ls(MachineLsArgs { all: true }))
             .expect("machine ls --all")
             .is_empty()
     );
-    mark("machine", "create");
-    let created = engine
-        .machine_create(MachineCreateArgs {
-            name: Some("b1".to_owned()),
-            env: vec!["BRIDGE=1".to_owned()],
-            user: None,
-            workdir: None,
-            entrypoint: None,
-            interactive: false,
-            tty: false,
-            stop_signal: None,
-            network: Some("none".to_owned()),
-            cpus: Some(2),
-            memory: Some(512 << 20),
-            pull: Some(PullPolicy::Missing),
-            mount: Vec::new(),
-            volume: Vec::new(),
-            socket: Vec::new(),
-            image: IMAGE.to_owned(),
-            cmd: vec!["sleep".to_owned(), "3600".to_owned()],
-        })
-        .expect("machine create");
+    let created = call!(engine.machine_create(MachineCreateArgs {
+        name: Some("b1".to_owned()),
+        env: vec!["BRIDGE=1".to_owned()],
+        user: Some("0".to_owned()),
+        workdir: Some("/".to_owned()),
+        entrypoint: Some("sleep".to_owned()),
+        interactive: true,
+        tty: true,
+        stop_signal: Some("TERM".to_owned()),
+        network: Some("none".to_owned()),
+        cpus: Some(2),
+        memory: Some(512 << 20),
+        pull: Some(PullPolicy::Missing),
+        mount: vec!["type=volume,source=bridge-vol,target=/data".to_owned()],
+        volume: vec![format!("{share}:/share")],
+        socket: vec![format!("host={host_socket},guest=/run/a.sock")],
+        image: IMAGE.to_owned(),
+        cmd: vec!["3600".to_owned()],
+    }))
+    .expect("machine create");
     assert!(created[0].success, "{created:?}");
     let machine_id = created[0].id.clone().expect("machine id");
-    mark("machine", "inspect");
-    let inspected = engine
-        .machine_inspect(MachineInspectArgs {
-            machines: vec!["b1".to_owned()],
-        })
-        .expect("machine inspect");
+    let inspected = call!(engine.machine_inspect(MachineInspectArgs {
+        machines: vec!["b1".to_owned()],
+    }))
+    .expect("machine inspect");
     assert_eq!(inspected.records.len(), 1);
     assert_eq!(inspected.records[0].summary.id, machine_id);
     assert_eq!(inspected.records[0].summary.name, "b1");
@@ -338,6 +334,19 @@ fn bridge_drives_every_command_through_generated_methods() {
         inspected.records[0].summary.config.env
     );
     assert_eq!(inspected.records[0].summary.state.status, "created");
+    let config = &inspected.records[0].summary.config;
+    assert_eq!(config.user, "0");
+    assert_eq!(config.working_dir, "/");
+    assert_eq!(config.entrypoint, ["sleep"]);
+    assert_eq!(config.stop_signal, "TERM");
+    assert!(config.tty && config.open_stdin, "{config:?}");
+    let host = &inspected.records[0].summary.host_config;
+    assert_eq!(
+        host.mounts.iter().map(mount_target).collect::<Vec<_>>(),
+        ["/data", "/share"]
+    );
+    assert_eq!(host.socket_bindings[0].host_path, host_socket);
+    assert_eq!(host.socket_bindings[0].guest_path, "/run/a.sock");
     let cli_inspect = cli_json(
         &state,
         &runtime,
@@ -349,80 +358,116 @@ fn bridge_drives_every_command_through_generated_methods() {
     assert_eq!(cli_inspect[0]["id"], machine_id);
     assert_eq!(cli_inspect[0]["name"], "b1");
     assert_eq!(cli_inspect[0]["state"]["status"], "created");
-    mark("machine", "ls");
-    let listed = engine
-        .machine_ls(MachineLsArgs { all: true })
+    let listed = call!(engine.machine_ls(MachineLsArgs { all: true }))
         .expect("machine ls --all after create");
     assert_eq!(
         listed.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
         ["b1"]
     );
 
-    mark("machine", "update");
-    let updated = engine
-        .machine_update(MachineUpdateArgs {
-            network: None,
-            cpus: Some(3),
-            memory: None,
-            pull: None,
-            mount_add: Vec::new(),
-            mount_remove: Vec::new(),
-            socket_add: Vec::new(),
-            socket_remove: Vec::new(),
-            machines: vec!["b1".to_owned()],
-        })
-        .expect("machine update");
+    let updated = call!(engine.machine_update(MachineUpdateArgs {
+        network: Some("none".to_owned()),
+        cpus: Some(3),
+        memory: Some(768 << 20),
+        pull: Some(PullPolicy::Never),
+        mount_add: vec![format!("type=bind,source={share},target=/added")],
+        mount_remove: vec!["/share".to_owned()],
+        socket_add: vec![format!("host={host_socket},guest=/run/b.sock")],
+        socket_remove: vec!["/run/a.sock".to_owned()],
+        machines: vec!["b1".to_owned()],
+    }))
+    .expect("machine update");
     assert!(updated[0].success, "{updated:?}");
-    mark("machine", "inspect");
-    let inspected = engine
-        .machine_inspect(MachineInspectArgs {
-            machines: vec!["b1".to_owned()],
-        })
-        .expect("machine inspect after update");
-    assert_eq!(inspected.records[0].summary.host_config.cpus, Some(3));
+    let inspected = call!(engine.machine_inspect(MachineInspectArgs {
+        machines: vec!["b1".to_owned()],
+    }))
+    .expect("machine inspect after update");
+    let host = &inspected.records[0].summary.host_config;
+    assert_eq!(host.cpus, Some(3));
+    assert_eq!(host.memory, Some(768 << 20));
+    assert_eq!(host.pull_policy, "never");
+    assert_eq!(
+        host.mounts.iter().map(mount_target).collect::<Vec<_>>(),
+        ["/data", "/added"]
+    );
+    assert_eq!(
+        host.socket_bindings
+            .iter()
+            .map(|socket| socket.guest_path.as_str())
+            .collect::<Vec<_>>(),
+        ["/run/b.sock"]
+    );
+    // The fake guest has no socket listener, so a machine with a binding
+    // cannot start: remove it again.
+    let updated = call!(engine.machine_update(MachineUpdateArgs {
+        network: None,
+        cpus: None,
+        memory: None,
+        pull: None,
+        mount_add: Vec::new(),
+        mount_remove: Vec::new(),
+        socket_add: Vec::new(),
+        socket_remove: vec!["/run/b.sock".to_owned()],
+        machines: vec!["b1".to_owned()],
+    }))
+    .expect("machine update removing the socket");
+    assert!(updated[0].success, "{updated:?}");
 
-    mark("machine", "start");
-    let started = engine
-        .machine_start(MachineStartArgs {
-            machines: vec!["b1".to_owned()],
-        })
-        .expect("machine start");
+    let started = call!(engine.machine_start(MachineStartArgs {
+        machines: vec!["b1".to_owned()],
+    }))
+    .expect("machine start");
     assert!(started[0].success, "{started:?}");
-    mark("machine", "ls");
-    let running = engine
-        .machine_ls(MachineLsArgs { all: false })
-        .expect("machine ls running");
+    let running =
+        call!(engine.machine_ls(MachineLsArgs { all: false })).expect("machine ls running");
     assert_eq!(
         running.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
         ["b1"]
     );
     assert_eq!(running[0].state.status, "running");
-    mark("machine", "exec");
-    let exec = engine
-        .machine_exec(MachineExecArgs {
-            interactive: false,
-            tty: false,
-            user: None,
-            workdir: None,
-            env: Vec::new(),
-            machine: "b1".to_owned(),
-            cmd: vec![
-                "sh".to_owned(),
-                "-c".to_owned(),
-                "echo out; echo err >&2; exit 4".to_owned(),
-            ],
-        })
-        .expect("machine exec");
+    let exec = call!(engine.machine_exec(MachineExecArgs {
+        interactive: false,
+        tty: false,
+        user: None,
+        workdir: None,
+        env: Vec::new(),
+        machine: "b1".to_owned(),
+        cmd: vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            "echo out; echo err >&2; exit 4".to_owned(),
+        ],
+    }))
+    .expect("machine exec");
     let collected = exec.collect().expect("exec collect");
     assert_eq!(collected.stdout, b"out\n");
     assert_eq!(collected.stderr, b"err\n");
     assert_eq!(collected.exit_code, Some(4));
-    mark("machine", "logs");
-    let logs = engine
-        .machine_logs(MachineLogsArgs {
-            machine: "b1".to_owned(),
-        })
-        .expect("machine logs");
+    let exec = call!(engine.machine_exec(MachineExecArgs {
+        interactive: true,
+        tty: true,
+        user: Some("0".to_owned()),
+        workdir: Some("/".to_owned()),
+        env: vec!["EXEC=1".to_owned()],
+        machine: "b1".to_owned(),
+        cmd: vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            "pwd; echo $EXEC".to_owned(),
+        ],
+    }))
+    .expect("machine exec in a terminal");
+    let collected = exec.collect().expect("terminal exec collect");
+    // A macOS terminal also echoes the end of input as `^D`.
+    let stdout = String::from_utf8(collected.stdout).expect("terminal output");
+    assert!(
+        stdout.contains("/\r\n") && stdout.contains("1\r\n"),
+        "{stdout:?}"
+    );
+    let logs = call!(engine.machine_logs(MachineLogsArgs {
+        machine: "b1".to_owned(),
+    }))
+    .expect("machine logs");
     let collected = logs.collect().expect("logs collect");
     assert_eq!(collected.stderr, Vec::<u8>::new());
     assert_eq!(collected.exit_code, None);
@@ -441,130 +486,143 @@ fn bridge_drives_every_command_through_generated_methods() {
     );
     assert_eq!(collected.stdout, cli_logs.stdout);
 
-    mark("machine", "stop");
-    let stopped = engine
-        .machine_stop(MachineStopArgs {
-            time: Some(10),
-            machines: vec!["b1".to_owned(), "missing-b".to_owned()],
-        })
-        .expect("machine stop batch");
+    let stopped = call!(engine.machine_stop(MachineStopArgs {
+        time: Some(10),
+        machines: vec!["b1".to_owned(), "missing-b".to_owned()],
+    }))
+    .expect("machine stop batch");
     assert_eq!(stopped.len(), 2, "{stopped:?}");
     assert!(stopped[0].success, "{stopped:?}");
     assert!(!stopped[1].success, "{stopped:?}");
     let stop_error = stopped[1].error.as_ref().expect("stop error");
     assert_eq!(stop_error.kind, "NotFound", "{stopped:?}");
     assert!(
-        engine
-            .machine_ls(MachineLsArgs { all: false })
+        call!(engine.machine_ls(MachineLsArgs { all: false }))
             .expect("running after stop")
             .is_empty()
     );
 
-    mark("machine", "start");
     assert!(
-        engine
-            .machine_start(MachineStartArgs {
-                machines: vec!["b1".to_owned()],
-            })
-            .expect("machine start again")[0]
+        call!(engine.machine_start(MachineStartArgs {
+            machines: vec!["b1".to_owned()],
+        }))
+        .expect("machine start again")[0]
             .success
     );
-    mark("machine", "kill");
-    let killed = engine
-        .machine_kill(MachineKillArgs {
-            machines: vec!["b1".to_owned()],
-        })
-        .expect("machine kill");
+    let killed = call!(engine.machine_kill(MachineKillArgs {
+        machines: vec!["b1".to_owned()],
+    }))
+    .expect("machine kill");
     assert!(killed[0].success, "{killed:?}");
-    mark("machine", "inspect");
-    let inspected = engine
-        .machine_inspect(MachineInspectArgs {
-            machines: vec!["b1".to_owned()],
-        })
-        .expect("machine inspect after kill");
+    let inspected = call!(engine.machine_inspect(MachineInspectArgs {
+        machines: vec!["b1".to_owned()],
+    }))
+    .expect("machine inspect after kill");
     assert_eq!(inspected.records[0].summary.state.exit_code, 137);
 
-    mark("machine", "reimage");
-    let reimaged = engine
-        .machine_reimage(MachineReimageArgs {
-            machine: "b1".to_owned(),
-            image: IMAGE.to_owned(),
-        })
-        .expect("machine reimage");
+    let reimaged = call!(engine.machine_reimage(MachineReimageArgs {
+        machine: "b1".to_owned(),
+        image: IMAGE.to_owned(),
+    }))
+    .expect("machine reimage");
     assert!(reimaged[0].success, "{reimaged:?}");
 
-    mark("machine", "run");
-    let detached = match engine
-        .machine_run(MachineRunArgs {
-            detach: true,
-            name: Some("b2".to_owned()),
-            env: Vec::new(),
-            user: None,
-            workdir: None,
-            entrypoint: None,
-            interactive: false,
-            tty: false,
-            stop_signal: None,
-            network: Some("none".to_owned()),
-            cpus: None,
-            memory: None,
-            pull: None,
-            mount: Vec::new(),
-            volume: Vec::new(),
-            socket: Vec::new(),
-            image: IMAGE.to_owned(),
-            cmd: vec!["sleep".to_owned(), "3600".to_owned()],
-        })
-        .expect("machine run detached")
+    let detached = match call!(engine.machine_run(MachineRunArgs {
+        detach: true,
+        name: Some("b2".to_owned()),
+        env: vec!["BRIDGE=2".to_owned()],
+        user: Some("0".to_owned()),
+        workdir: Some("/".to_owned()),
+        entrypoint: Some("sleep".to_owned()),
+        interactive: true,
+        tty: true,
+        stop_signal: Some("TERM".to_owned()),
+        network: Some("none".to_owned()),
+        cpus: Some(1),
+        memory: Some(256 << 20),
+        pull: Some(PullPolicy::Never),
+        mount: vec![format!("type=bind,source={share},target=/bound")],
+        volume: vec![format!("{share}:/share")],
+        socket: Vec::new(),
+        image: IMAGE.to_owned(),
+        cmd: vec!["3600".to_owned()],
+    }))
+    .expect("machine run detached")
     {
         MachineRunResult::Detached(operations) => operations,
         _ => panic!("expected detached run"),
     };
     assert!(detached[0].success, "{detached:?}");
-    mark("machine", "inspect");
-    let inspected = engine
-        .machine_inspect(MachineInspectArgs {
-            machines: vec!["b2".to_owned()],
-        })
-        .expect("machine inspect detached run");
+    let inspected = call!(engine.machine_inspect(MachineInspectArgs {
+        machines: vec!["b2".to_owned()],
+    }))
+    .expect("machine inspect detached run");
     assert_eq!(inspected.records[0].summary.state.status, "running");
-    mark("machine", "stop");
     assert!(
-        engine
-            .machine_stop(MachineStopArgs {
-                time: Some(10),
-                machines: vec!["b2".to_owned()],
-            })
-            .expect("stop detached run")[0]
+        call!(engine.machine_stop(MachineStopArgs {
+            time: Some(10),
+            machines: vec!["b2".to_owned()],
+        }))
+        .expect("stop detached run")[0]
             .success
     );
 
-    mark("machine", "run");
-    let stream = match engine
-        .machine_run(MachineRunArgs {
-            detach: false,
-            name: Some("fg1".to_owned()),
-            env: Vec::new(),
-            user: None,
-            workdir: None,
-            entrypoint: Some("/bin/sh".to_owned()),
-            interactive: false,
-            tty: false,
-            stop_signal: None,
-            network: Some("none".to_owned()),
-            cpus: None,
-            memory: None,
-            pull: None,
-            mount: Vec::new(),
-            volume: Vec::new(),
-            socket: Vec::new(),
-            image: IMAGE.to_owned(),
-            cmd: vec![
-                "-c".to_owned(),
-                "echo fg-out; echo fg-err >&2; exit 3".to_owned(),
-            ],
-        })
-        .expect("machine run foreground")
+    // The start fails on the fake (no socket listener), so what shows the
+    // binding arrived is the machine the run created.
+    call!(engine.machine_run(MachineRunArgs {
+        detach: true,
+        name: Some("b3".to_owned()),
+        env: Vec::new(),
+        user: None,
+        workdir: None,
+        entrypoint: None,
+        interactive: false,
+        tty: false,
+        stop_signal: None,
+        network: Some("none".to_owned()),
+        cpus: None,
+        memory: None,
+        pull: None,
+        mount: Vec::new(),
+        volume: Vec::new(),
+        socket: vec![format!("host={host_socket},guest=/run/c.sock")],
+        image: IMAGE.to_owned(),
+        cmd: vec!["sleep".to_owned(), "3600".to_owned()],
+    }))
+    .expect("machine run with a socket");
+    let inspected = call!(engine.machine_inspect(MachineInspectArgs {
+        machines: vec!["b3".to_owned()],
+    }))
+    .expect("machine inspect run with a socket");
+    assert_eq!(
+        inspected.records[0].summary.host_config.socket_bindings[0].guest_path,
+        "/run/c.sock"
+    );
+
+    let stream = match call!(engine.machine_run(MachineRunArgs {
+        detach: false,
+        name: Some("fg1".to_owned()),
+        env: Vec::new(),
+        user: None,
+        workdir: None,
+        entrypoint: Some("/bin/sh".to_owned()),
+        interactive: false,
+        tty: false,
+        stop_signal: None,
+        network: Some("none".to_owned()),
+        cpus: None,
+        memory: None,
+        pull: None,
+        mount: Vec::new(),
+        volume: Vec::new(),
+        socket: Vec::new(),
+        image: IMAGE.to_owned(),
+        cmd: vec![
+            "-c".to_owned(),
+            "echo fg-out; echo fg-err >&2; exit 3".to_owned(),
+        ],
+    }))
+    .expect("machine run foreground")
     {
         MachineRunResult::Foreground(stream) => stream,
         _ => panic!("expected foreground run stream"),
@@ -573,21 +631,17 @@ fn bridge_drives_every_command_through_generated_methods() {
     assert_eq!(collected.stdout, b"fg-out\n");
     assert_eq!(collected.stderr, b"fg-err\n");
     assert_eq!(collected.exit_code, Some(3));
-    mark("machine", "inspect");
-    let err = engine
-        .machine_inspect(MachineInspectArgs {
-            machines: vec!["fg1".to_owned()],
-        })
-        .expect_err("foreground machine is removed after collect");
+    let err = call!(engine.machine_inspect(MachineInspectArgs {
+        machines: vec!["fg1".to_owned()],
+    }))
+    .expect_err("foreground machine is removed after collect");
     assert_eq!(err.kind(), "NotFound", "{err:?}");
 
-    mark("machine", "inspect");
     let name = "no-such-machine";
-    let err = engine
-        .machine_inspect(MachineInspectArgs {
-            machines: vec![name.to_owned()],
-        })
-        .expect_err("unknown machine inspect");
+    let err = call!(engine.machine_inspect(MachineInspectArgs {
+        machines: vec![name.to_owned()],
+    }))
+    .expect_err("unknown machine inspect");
     assert!(matches!(err, ClankerdError::NotFound { .. }), "{err:?}");
     assert_eq!(err.kind(), "NotFound");
     let cli_output = cli(
@@ -613,79 +667,98 @@ fn bridge_drives_every_command_through_generated_methods() {
             .expect("CLI diagnostic message")
     );
 
-    mark("machine", "rm");
     assert!(
-        engine
-            .machine_rm(MachineRmArgs {
-                force: false,
-                machines: vec!["b1".to_owned(), "b2".to_owned()],
-            })
-            .expect("machine rm")
-            .iter()
-            .all(|op| op.success)
+        call!(engine.machine_rm(MachineRmArgs {
+            force: true,
+            machines: vec!["b1".to_owned(), "b2".to_owned(), "b3".to_owned()],
+        }))
+        .expect("machine rm")
+        .iter()
+        .all(|op| op.success)
     );
-    mark("network", "rm");
     assert!(
-        engine
-            .network_rm(NetworkRmArgs {
-                names: vec!["bridge-net".to_owned()],
-            })
-            .expect("network rm")[0]
+        call!(engine.network_rm(NetworkRmArgs {
+            names: vec!["bridge-net".to_owned(), "bridge-lan".to_owned()],
+        }))
+        .expect("network rm")
+        .iter()
+        .all(|op| op.success)
+    );
+    assert!(
+        call!(engine.volume_rm(VolumeRmArgs {
+            names: vec!["bridge-vol".to_owned()],
+        }))
+        .expect("volume rm")[0]
             .success
     );
-    mark("volume", "rm");
     assert!(
-        engine
-            .volume_rm(VolumeRmArgs {
-                names: vec!["bridge-vol".to_owned()],
-            })
-            .expect("volume rm")[0]
-            .success
-    );
-    mark("image", "rm");
-    assert!(
-        engine
-            .image_rm(ImageRmArgs {
-                force: false,
-                images: vec![IMAGE.to_owned()],
-            })
-            .expect("image rm")[0]
+        call!(engine.image_rm(ImageRmArgs {
+            force: true,
+            images: vec![IMAGE.to_owned()],
+        }))
+        .expect("image rm")[0]
             .success
     );
 
     assert!(
-        engine
-            .machine_ls(MachineLsArgs { all: true })
+        call!(engine.machine_ls(MachineLsArgs { all: true }))
             .expect("final machine ls")
             .is_empty()
     );
     assert!(
-        engine
-            .network_ls(NetworkLsArgs::default())
+        call!(engine.network_ls(NetworkLsArgs::default()))
             .expect("final network ls")
             .is_empty()
     );
     assert!(
-        engine
-            .volume_ls(VolumeLsArgs::default())
+        call!(engine.volume_ls(VolumeLsArgs::default()))
             .expect("final volume ls")
             .is_empty()
     );
     assert!(
-        engine
-            .image_ls(ImageLsArgs { no_trunc: false })
+        call!(engine.image_ls(ImageLsArgs { no_trunc: false }))
             .expect("final image ls")
             .is_empty()
     );
 
-    for (resource, action) in expected_commands() {
+    // The test is unprivileged: install and uninstall must refuse.
+    for (action, operations) in [
+        (
+            "install",
+            call!(engine.helper_install(HelperInstallArgs::default())),
+        ),
+        (
+            "uninstall",
+            call!(engine.helper_uninstall(HelperUninstallArgs::default())),
+        ),
+    ] {
+        let operations = operations.expect("helper operation");
+        let error = operations[0].error.as_ref().expect("needs root");
         assert!(
-            called.iter().any(|(r, a)| *r == resource && *a == action),
-            "bridge test did not call {resource} {action} through a generated method"
+            error
+                .message
+                .contains(&format!("network helper {action} requires root")),
+            "{error:?}"
         );
     }
+    let status = call!(engine.helper_status(HelperStatusArgs::default())).expect("helper status");
+    assert_eq!(status.version, env!("CARGO_PKG_VERSION"));
+
+    let mut gaps = Vec::new();
+    for (resource, action, arguments) in GENERATED_COMMANDS {
+        match called.get(format!("{resource}_{action}").as_str()) {
+            None => gaps.push(format!("{resource} {action}: never called")),
+            Some(passed) => gaps.extend(
+                arguments
+                    .iter()
+                    .filter(|argument| !passed.contains(*argument))
+                    .map(|argument| format!("{resource} {action}: {argument} never passed")),
+            ),
+        }
+    }
     assert!(
-        called.iter().any(|(r, a)| *r == "machine" && *a == "stop"),
-        "bridge test did not call machine stop"
+        gaps.is_empty(),
+        "bridge test misses generated commands or arguments:\n{}",
+        gaps.join("\n")
     );
 }
