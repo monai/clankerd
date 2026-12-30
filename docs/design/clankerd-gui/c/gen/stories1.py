@@ -54,7 +54,7 @@ def s01():
       S('Helper explanation and install', mainw('', empty(), 'clankerd', 'No machines', **empty_side, h=600,
             overlay=sheet(alert('Install the network helper?', 'clankerd uses a small system service (io.clankerd.network) that runs as root to create virtual network interfaces. macOS will ask for an administrator password. Machine operations never do.',
               [btn('Use Without Network'), SPACER, btn('Cancel'), btn('Install…', 'default', 1)],
-              extra=help_('Or install from the source checkout:') + m(2, textview('cmake --build --preset homebrew \\\n      --target install-network-helper', 44), 'display:block')))),
+              extra=help_('Or install from the source checkout:') + m(2, textview('cmake --build --preset default \\\n      --target install-network-helper', 44), 'display:block')))),
         N('Install… runs the privileged install and shows the macOS authorization dialog. The contract has no install command (only CMake targets), so this button is a GUI feature the app must implement itself.', 'beyond:helper install'),
         N('Fallback when the app cannot install it (development builds): the documented command, selectable for copying. “Use Without Network” closes the sheet; machines then need Network set to none.', 'beyond:helper instructions')),
       S('macOS authorization, then ready', panel('clankerd wants to make changes', m(1, '<div class="row"><span class="NSImageView app-icon">lock</span><div class="col"><span>Enter an administrator password to install the network helper.</span>' + field('me', 220) + field('••••••••', 220, 'secure') + '</div></div>', 'display:block') + buttons(btn('Cancel'), btn('Install Helper', 'default')), w=520),

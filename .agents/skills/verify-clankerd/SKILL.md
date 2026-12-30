@@ -51,7 +51,7 @@ and without a terminal, volumes, networks and images), real boots failing with a
 `Hypervisor.framework` error, side-by-side state and helpers, helper
 install/status/reinstall/uninstall, archive and bundle contents and
 signatures, checksums, a bad signing identity, notarization without
-credentials, no Homebrew paths, and symlinked CLIs:
+credentials, and symlinked CLIs:
 
 ```sh
 mise exec -- cmake --build --preset stable --target verify-package
@@ -66,7 +66,7 @@ line per failed check. It uses temporary state/cache/runtime directories
 and removes only what it created.
 Run it twice when checking idempotence: the second run must leave no extra
 `/tmp` files and no machines, networks or volumes in either channel's
-default state. The `dev` and `stable` presets do not require Homebrew.
+default state.
 
 Machine flows on a Mac without nested virtualization (for example the
 packaging VM, where real boots fail with a `Hypervisor.framework` error) are

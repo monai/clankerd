@@ -490,10 +490,6 @@ def check_macho(path: Path, info, want_rpath, fail):
     load_commands = run(["otool", "-l", str(path)]).stdout
     if want_rpath is not None and want_rpath not in load_commands:
         fail("rpath", f"{path} has LC_RPATH {want_rpath}", "rpath missing")
-    linked = run(["otool", "-L", str(path)]).stdout + load_commands
-    for forbidden in ("/opt/homebrew", "/usr/local", "/Library/Developer"):
-        if forbidden in linked:
-            fail("no-homebrew", f"{path} without {forbidden} paths", f"found {forbidden}")
 
 
 def main(argv=None) -> int:

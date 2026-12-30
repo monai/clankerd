@@ -138,7 +138,7 @@ Deferred to start time (not create): chosen subnet already in use (error names s
 
 Network helper = root LaunchDaemon `io.clankerd.network` (`/Library/PrivilegedHelperTools/clankerd-network`, plist in `/Library/LaunchDaemons`, log `/var/log/clankerd-network.log`). Managed by CMake targets only (`cmake/NetworkHelper.cmake`, `cmake/scripts/network-helper.sh`):
 
-| Action | `cmake --build --preset homebrew --target …` | Admin |
+| Action | `cmake --build --preset default --target …` | Admin |
 |---|---|---|
 | install/update | `install-network-helper` (repeat after helper changes; stop VMs first) | sudo prompt |
 | restart / uninstall | `restart-network-helper` / `uninstall-network-helper` | sudo prompt |
@@ -244,7 +244,7 @@ Use verbatim (`/GLOSSARY.md`; name is always lowercase **clankerd**):
 "Bind mount", "socket binding", "pull policy" are contract words not defined in the glossary. Naming rule: one term per concept, no aliases; new concepts (template) need a glossary entry.
 
 Constraints:
-- Apple Silicon macOS only; Homebrew `libkrun`/`libkrunfw` must stay installed; keep `build/artifact/` together. GUI app must ship or locate `clankerd-vmspawn` (hypervisor entitlement, `clankerd-vmspawn/entitlements.plist`) and the guest management environment (default paths are relative to the executable).
+- Apple Silicon macOS only; keep `build/artifact/` together. GUI app must ship or locate `clankerd-vmspawn` (hypervisor entitlement, `clankerd-vmspawn/entitlements.plist`) and the guest management environment (default paths are relative to the executable).
 - Admin prompt only for network helper install/restart/uninstall. Machine operations need none.
 - Host directory mounts expose anything the account can read; bind sources must be existing directories at create **and every start**.
 - Root disk capacity = 1.5 x unpacked image tar + 1 GiB, not configurable (`rootdisk.rs:148`). Put data in volumes.

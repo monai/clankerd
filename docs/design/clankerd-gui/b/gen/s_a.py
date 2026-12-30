@@ -97,7 +97,7 @@ def s01():
         f'Empty source list and an empty state with one default action (HIG: tell people how to get started). The app lists machines and networks and finds none. {op("machine_ls", "network_ls")}'], None))
     expl = sheet('<h3>Install the clankerd network helper?</h3><p class="secondary">A small system service (io.clankerd.network) connects machines to shared, host-only and bridged networks. macOS asks for an administrator password. Updating or restarting it later cuts networking for running machines until they are stopped and started.</p>'
                  '<div class="cap" style="margin-top:10px">Or install it from a clankerd source checkout:</div>'
-                 f'<div class="NSTextView cmd" style="height:52px">cmake --build --preset homebrew --target install-network-helper</div>'
+                 f'<div class="NSTextView cmd" style="height:52px">cmake --build --preset default --target install-network-helper</div>'
                  + buttons(btn('?', 'help-button'), SPACER, btn('Copy Command') + M(2), btn('Not Now'), btn('Install…', 'default') + M(1)), 520)
     steps.append(('What the helper is', empty_window(EMPTY_MACHINE, expl), [
         f'Default button leads to the system authorization prompt. In-app install is not in the contract; today only CMake targets install the helper, so the app would have to bundle and register it (SMAppService). {beyond("helper install")}',

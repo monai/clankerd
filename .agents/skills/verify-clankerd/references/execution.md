@@ -17,7 +17,7 @@ End-to-end tests execute a local Linux guestd process. They are useful process/p
 
 ## macOS launch and doctor
 
-The operator needs native Apple Silicon macOS, Python 3.12+, Apple's command-line SDK, libkrun, libkrunfw and liblzma. See the build and helper setup in `README.md`. Configure `default` for existing native library paths or `homebrew` for Homebrew discovery. Build with the same preset used to configure.
+The operator needs native Apple Silicon macOS, Python 3.12+, Apple's command-line SDK. See the build and helper setup in `README.md`. Build with the same preset used to configure.
 
 ```sh
 mise exec -- cmake --preset default

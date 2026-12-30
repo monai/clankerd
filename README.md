@@ -9,16 +9,12 @@ and connect machines through virtual networks.
 ## Build and install
 
 Requires **Apple Silicon macOS**, Apple's command-line tools, Python 3.12+
-and mise. The `dev` and `stable` presets do not require Homebrew: they build
-libkrun and libkrunfw from pinned, checksummed sources and bundle them with
-the programs. Homebrew is only one convenient way to install mise and
-Python; the `homebrew` preset is a development preset that discovers
-Homebrew libraries instead:
+and mise. The build compiles libkrun and libkrunfw from pinned, checksummed
+sources and bundles them with the programs:
 
 ```sh
 # Skip if Apple's command-line tools are installed.
 xcode-select --install
-brew install mise python@3.12 xz
 mise install
 mise exec -- cmake --preset dev
 mise exec -- cmake --build --preset dev --target build
@@ -36,10 +32,6 @@ build/artifact-dev/darwin-arm64/vmctl-dev helper status --output json
 ```
 
 `helper status` reports whether the helper is installed and running, its installed version, this binary's version and whether they match. `sudo … helper uninstall` removes only this channel's helper. `helper` is a contract resource like `machine` or `volume`: `clankerd-mcp` exposes `helper_install`, `helper_status` and `helper_uninstall`, and `helper status` prints a table by default. `uninstall` stops and removes only this channel's helper and plist.
-
-Keep a `homebrew` preset's `build/artifact/` together and its Homebrew
-libraries installed: those host binaries retain runtime paths to them. The
-`dev` and `stable` presets do not have that requirement.
 
 ### Channels
 
@@ -76,7 +68,7 @@ These CMake targets are macOS-only and use the `dev` or `stable` preset:
   volumes, networks and images), real boots failing with a `Hypervisor.framework` error,
   side-by-side state and helpers, helper install/status/reinstall/uninstall,
   archive and bundle contents, signatures, entitlements, checksums, a bad
-  signing identity, notarization without credentials, no Homebrew paths and
+  signing identity, notarization without credentials and
   symlinked CLIs. Run it as a non-root user with passwordless sudo (it uses
   `sudo -n` for the root steps), with neither helper installed and no
   `/usr/local/bin/vmctl` or `vmctl-dev`. It prints only `verify-package: OK` on

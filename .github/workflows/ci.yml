@@ -61,13 +61,8 @@ jobs:
         with:
           cache: true
       - uses: Swatinem/rust-cache@v2
-      - name: Install native library
-        run: |
-          brew tap slp/krun
-          brew trust slp/krun
-          brew install libkrun
-      - run: mise exec -- cmake --preset homebrew
-      - run: mise exec -- cmake --build --preset homebrew --target test-code test-build test-end-to-end build
+      - run: mise exec -- cmake --preset default
+      - run: mise exec -- cmake --build --preset default --target test-code test-build test-end-to-end build
       - uses: actions/upload-artifact@v7
         with:
           name: clankerd-rust

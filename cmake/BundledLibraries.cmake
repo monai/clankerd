@@ -1,6 +1,6 @@
 # macOS-only bundled libkrun and libkrunfw, built from the pinned inputs in
-# cmake/Inputs.cmake. The homebrew preset keeps using Homebrew libraries.
-if(NOT CKBUILD_BUNDLED_LIBRARIES)
+# cmake/Inputs.cmake.
+if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" OR NOT CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     return()
 endif()
 find_program(CKBUILD_MAKE NAMES make REQUIRED)

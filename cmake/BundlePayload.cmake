@@ -1,8 +1,5 @@
 include("${CONFIG}")
 include("${CLANKERD_INPUTS}")
-if(NOT CKBUILD_BUNDLED_LIBRARIES)
-    message(FATAL_ERROR "bundle-payload requires bundled libraries (use the dev or stable preset, not homebrew)")
-endif()
 
 set(app "${CKBUILD_BUNDLE_DIR}/${CKBUILD_APP_BUNDLE_NAME}")
 set(contents "${app}/Contents")

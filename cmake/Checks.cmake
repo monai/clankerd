@@ -9,13 +9,9 @@ add_custom_target(test-build
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 set(run_tests "${Python3_EXECUTABLE}" -u "${CLANKERD_SOURCE_DIR}/cmake/scripts/run-tests.py" "${CLANKERD_CARGO_EXECUTABLE}")
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
-    if(CKBUILD_BUNDLED_LIBRARIES)
-        # Test executables live in deps/, out of reach of @executable_path/lib.
-        list(TRANSFORM check_env APPEND "${separator}-Clink-arg=-Wl,-rpath,${CKBUILD_BUNDLED_LIB_DIR}" REGEX "^CARGO_ENCODED_RUSTFLAGS=")
-    endif()
-    if(CKBUILD_BUNDLED_LIBRARIES)
-        set(test_prerequisites bundled-libraries)
-    endif()
+    # Test executables live in deps/, out of reach of @executable_path/lib.
+    list(TRANSFORM check_env APPEND "${separator}-Clink-arg=-Wl,-rpath,${CKBUILD_BUNDLED_LIB_DIR}" REGEX "^CARGO_ENCODED_RUSTFLAGS=")
+    set(test_prerequisites bundled-libraries)
     add_custom_target(test-native
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "OUT=${CLANKERD_ARTIFACT_DIR}" ${run_tests} native --ignored --test-threads=1 vmctl::native_bind_semantics::
         DEPENDS build WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
