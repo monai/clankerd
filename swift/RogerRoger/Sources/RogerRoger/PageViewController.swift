@@ -102,7 +102,8 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        if !isRendering { revealKey = nil }
+        guard !isRendering else { return }
+        revealKey = nil
         onSelectionChange()
     }
 }

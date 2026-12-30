@@ -4,7 +4,6 @@ use crate::swift::{HEADER, camel, literal};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-/// The result schema whose inspector sections are generated.
 const ROOT: &str = "machine";
 
 fn path(field: &InspectorField) -> &str {
@@ -22,7 +21,6 @@ fn in_root(path: &str) -> bool {
     path.split('.').next() == Some(ROOT)
 }
 
-/// The row id: the field's path below its group, so `state.error` is `error`.
 fn id(path: &str) -> String {
     let segments: Vec<&str> = path.split('.').skip(1).collect();
     if segments.len() == 1 {
@@ -65,6 +63,16 @@ fn is_list(kind: Kind, format: Option<InspectorFormat>) -> bool {
 
 pub fn errors(contract: &Contract, overlay: &Overlay) -> Vec<String> {
     let mut errors = Vec::new();
+    let mut section_ids = BTreeSet::new();
+    for section in &overlay.inspector {
+        if !section_ids.insert(section.id()) {
+            errors.push(format!(
+                "inspector section `{}` repeats the section id `{}`: give one an `id`",
+                section.section,
+                section.id()
+            ));
+        }
+    }
     let mut ids = BTreeSet::new();
     for field in overlay.inspector.iter().flat_map(|section| &section.fields) {
         let path = path(field);
@@ -76,6 +84,14 @@ pub fn errors(contract: &Contract, overlay: &Overlay) -> Vec<String> {
             continue;
         }
         let format = detail(field).and_then(|detail| detail.format);
+        for status in detail(field).and_then(|d| d.statuses.as_ref()).into_iter().flatten() {
+            if !libclankerd::MachineStatus::ALL
+                .iter()
+                .any(|known| known.to_string() == *status)
+            {
+                errors.push(crate::unknown(&format!("field status {status}"), "machine status"));
+            }
+        }
         if node.kind == Kind::Object {
             errors.push(format!(
                 "inspector field `{}` is an object: list its fields",
@@ -98,7 +114,6 @@ pub fn errors(contract: &Contract, overlay: &Overlay) -> Vec<String> {
     errors
 }
 
-/// A Swift expression for the field's `[String]` values, read from `record`.
 fn values(contract: &Contract, path: &str, format: Option<InspectorFormat>) -> String {
     let segments: Vec<&str> = path.split('.').skip(1).collect();
     let mut expression = if segments[0] == "workload" {
@@ -162,7 +177,7 @@ pub fn generate(contract: &Contract, overlay: &Overlay) -> String {
         let _ = writeln!(
             out,
             "            InspectorSection(id: {}, title: {}, rows: [",
-            literal(&section.section.to_lowercase()),
+            literal(&section.id()),
             literal(&section.section)
         );
         for field in fields {
@@ -173,9 +188,19 @@ pub fn generate(contract: &Contract, overlay: &Overlay) -> String {
             let label = detail
                 .and_then(|detail| detail.label.clone())
                 .unwrap_or_else(|| humanize(&id));
+            if let Some(statuses) = detail.and_then(|detail| detail.statuses.as_ref()) {
+                let statuses: Vec<String> = statuses.iter().map(|s| literal(s)).collect();
+                let _ = write!(
+                    out,
+                    "                [{}].contains(record.summary.state.status) ? ",
+                    statuses.join(", ")
+                );
+            } else {
+                out.push_str("                ");
+            }
             let _ = write!(
                 out,
-                "                InspectorRow.rows(id: {}, label: {}, values: {}",
+                "InspectorRow.rows(id: {}, label: {}, values: {}",
                 literal(&id),
                 literal(&label),
                 values(contract, path, format)
@@ -189,7 +214,11 @@ pub fn generate(contract: &Contract, overlay: &Overlay) -> String {
             if let Some(empty) = detail.and_then(|detail| detail.empty.as_ref()) {
                 let _ = write!(out, ", empty: {}", literal(empty));
             }
-            out.push_str("),\n");
+            out.push(')');
+            if detail.is_some_and(|detail| detail.statuses.is_some()) {
+                out.push_str(" : []");
+            }
+            out.push_str(",\n");
         }
         out.push_str("            ].flatMap { $0 }),\n");
     }

@@ -9,7 +9,7 @@ enum MachineInspector {
             InspectorSection(id: "state", title: "State", rows: [
                 InspectorRow.rows(id: "status", label: "Status", values: [record.summary.state.status]),
                 InspectorRow.rows(id: "workload", label: "Workload", values: (record.workload).map { [Format.workload($0)] } ?? []),
-                InspectorRow.rows(id: "exit_code", label: "Exit code", values: [String(record.summary.state.exitCode)]),
+                ["exited", "dead"].contains(record.summary.state.status) ? InspectorRow.rows(id: "exit_code", label: "Exit code", values: [String(record.summary.state.exitCode)]) : [],
                 InspectorRow.rows(id: "error", label: "Error", values: [record.summary.state.error]),
                 InspectorRow.rows(id: "pid", label: "PID", values: (record.summary.state.pid).map { [String($0)] } ?? []),
                 InspectorRow.rows(id: "started_at", label: "Started at", values: (record.summary.state.startedAt).map { [Format.time($0)] } ?? []),

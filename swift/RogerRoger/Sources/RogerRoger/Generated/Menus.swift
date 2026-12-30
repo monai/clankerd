@@ -88,8 +88,8 @@ extension MenuCommand {
             let matching = machines.filter { pending[$0.name] == nil && !workloadExited.contains($0.name) && ["running"].contains($0.state.status) }
             return machines.count == 1 ? matching : []
         case ("machine", "run_command"):
-            let matching = machines.filter { pending[$0.name] == nil && !workloadExited.contains($0.name) && ["running"].contains($0.state.status) }
-            return machines.count == 1 ? matching : []
+            let matching = machines.filter { pending[$0.name] == nil && ["running"].contains($0.state.status) }
+            return matching
         case ("machine", "show_logs"):
             let matching = machines.filter { ["created", "running", "exited", "dead"].contains($0.state.status) }
             return machines.count == 1 ? matching : []

@@ -175,7 +175,7 @@ items = [
     { id = "kill", label = "Kill", selector = "killMachine:", actions = ["machine.kill"], selection = { statuses = ["running"], allow_pending = true } },
     { separator = true },
     { id = "shell", label = "Open Shell", key = "ctrl+cmd+t", actions = ["machine.exec"], selection = { statuses = ["running"], exactly_one = true, workload_runs = true } },
-    { id = "run_command", label = "Run Command in Machine…", key = "cmd+e", actions = ["machine.exec"], selection = { statuses = ["running"], exactly_one = true, workload_runs = true } },
+    { id = "run_command", label = "Run Command in Machine…", key = "cmd+e", actions = ["machine.exec"], selection = { statuses = ["running"] } },
     { id = "show_logs", label = "Show Logs", key = "cmd+l", selector = "showLogs:", actions = ["machine.logs"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true, allow_pending = true } },
     { separator = true },
     { id = "edit", label = "Edit…", key = "cmd+i", actions = ["machine.update"] },
@@ -313,7 +313,7 @@ section = "State"
 fields = [
     "result.machine.state.status",
     { field = "result.machine.workload", format = "workload" },
-    "result.machine.state.exit_code",
+    { field = "result.machine.state.exit_code", statuses = ["exited", "dead"] },
     "result.machine.state.error",
     "result.machine.state.pid",
     { field = "result.machine.state.started_at", format = "time" },
@@ -374,6 +374,7 @@ fields = ["result.image"]
 
 [[inspector]]
 section = "Network"
+id = "virtual-network"
 fields = ["result.network"]
 
 [[inspector]]

@@ -15,6 +15,11 @@ struct Failure: Error {
     let message: String
 }
 
+struct Problem {
+    let target: String?
+    let error: PlainError
+}
+
 struct MachineStatus {
     let word: String
     let tone: StatusTone
@@ -25,12 +30,12 @@ struct MachineStatus {
 protocol EngineStoreObserver: AnyObject {
     func storeDidChange(_ store: EngineStore)
     /// An automatic refresh failed. Reported once, until a refresh succeeds again.
-    func store(_ store: EngineStore, didFailInBackground message: String)
+    func store(_ store: EngineStore, didFailInBackground error: PlainError)
 }
 
 extension EngineStoreObserver {
     func storeDidChange(_ store: EngineStore) {}
-    func store(_ store: EngineStore, didFailInBackground message: String) {}
+    func store(_ store: EngineStore, didFailInBackground error: PlainError) {}
 }
 
 @MainActor
@@ -38,13 +43,18 @@ final class EngineStore {
     private(set) var page = SidebarPage.machines
     private(set) var rows: [PageRow] = []
     private(set) var machines: [MachineSummaryRecord] = []
-    /// Every machine's inspect record: only inspect knows the workload state.
-    private(set) var inspected: [String: MachineRecord] = [:]
+    /// The running machines' inspect records: only inspect knows the workload state.
+    private(set) var inspected: [String: MachineRecord] = [:] {
+        didSet {
+            workloadExited = Set(inspected.values.filter { $0.summary.state.status == "running" && $0.workload.isExited }.map(\.summary.name))
+        }
+    }
+    private(set) var workloadExited: Set<String> = []
     private(set) var pending: [String: String] = [:]
 
     private var observers: [EngineStoreObserver] = []
     private var engine: ClankerdEngine?
-    private var refreshTask: Task<String?, Never>?
+    private var refreshTask: Task<PlainError?, Never>?
     private var refreshAgain = false
     private var failureReported = false
 
@@ -77,11 +87,6 @@ final class EngineStore {
         Task { await refreshInBackground() }
     }
 
-    /// Running machines whose workload has exited.
-    var workloadExited: Set<String> {
-        Set(inspected.values.filter { $0.summary.state.status == "running" && $0.workload.isExited }.map(\.summary.name))
-    }
-
     func machines(named names: [String]) -> [MachineSummaryRecord] {
         machines.filter { names.contains($0.name) }
     }
@@ -100,7 +105,7 @@ final class EngineStore {
     }
 
     /// Reloads now and returns the failure, for the user action that asked.
-    func refresh() async -> String? {
+    func refresh() async -> PlainError? {
         let failure = await load()
         if failure != nil { failureReported = true }
         return failure
@@ -111,19 +116,19 @@ final class EngineStore {
         reportInBackground(failure)
     }
 
-    func run(_ word: String?, on names: [String], _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) async -> [String] {
+    func run(_ word: String?, on names: [String], _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) async -> [Problem] {
         let owned = word == nil ? [] : names
         if let word { owned.forEach { pending[$0] = word } }
         notify()
-        var failures: [String]
+        var failures: [Problem]
         do {
             let operations = try await perform(call)
             failures = operations.compactMap { operation in
                 guard let error = operation.error else { return nil }
-                return operation.target.map { "\($0): \(error.message)" } ?? error.message
+                return Problem(target: operation.target, error: PlainError(kind: error.kind, detail: error.message))
             }
         } catch {
-            failures = [describe(error)]
+            failures = [Problem(target: nil, error: PlainError(error))]
         }
         owned.forEach { pending[$0] = nil }
         await refreshInBackground()
@@ -160,19 +165,19 @@ final class EngineStore {
         observers.forEach { $0.storeDidChange(self) }
     }
 
-    private func reportInBackground(_ message: String) {
+    private func reportInBackground(_ error: PlainError) {
         guard !failureReported else { return }
         failureReported = true
-        observers.forEach { $0.store(self, didFailInBackground: message) }
+        observers.forEach { $0.store(self, didFailInBackground: error) }
     }
 
-    private func load() async -> String? {
+    private func load() async -> PlainError? {
         if let refreshTask {
             refreshAgain = true
             return await refreshTask.value
         }
         let task = Task {
-            var failure: String?
+            var failure: PlainError?
             repeat {
                 refreshAgain = false
                 failure = await loadOnce()
@@ -184,16 +189,15 @@ final class EngineStore {
         return await task.value
     }
 
-    private func loadOnce() async -> String? {
+    private func loadOnce() async -> PlainError? {
         let page = page
         do {
             let engine = try await openEngine()
             let (machines, inspected, rows) = try await Task.detached {
                 try engine.refresh()
                 let machines = try engine.machineLs(args: MachineLsArgs(all: true))
-                let names = machines.map(\.name)
-                let records = names.isEmpty ? [] : try engine.machineInspect(args: MachineInspectArgs(machines: names)).records
-                return (machines, records, try page.rows(engine: engine))
+                let running = machines.filter { $0.state.status == "running" }.map(\.name)
+                return (machines, try inspectMachines(running, with: engine), try page.rows(engine: engine))
             }.value
             if page != self.page {
                 refreshAgain = true
@@ -206,8 +210,13 @@ final class EngineStore {
             notify()
             return nil
         } catch {
-            return describe(error)
+            return PlainError(error)
         }
+    }
+
+    /// Inspects `name`; `nil` when it no longer exists.
+    func inspect(_ name: String) async throws -> MachineRecord? {
+        try await perform { try inspectMachines([name], with: $0).first }
     }
 
     private func openEngine() async throws -> ClankerdEngine {
@@ -226,7 +235,7 @@ final class EngineStore {
             let events = try await Task.detached { try engine.events().stream() }.value
             for try await _ in events { await refreshInBackground() }
         } catch {
-            reportInBackground(describe(error))
+            reportInBackground(PlainError(error))
         }
     }
 
@@ -238,5 +247,19 @@ final class EngineStore {
 extension Optional where Wrapped == WorkloadRecord {
     var isExited: Bool {
         if case .exited = self { true } else { false }
+    }
+}
+
+/// A machine that is gone, as when removed since the listing, is left out; any other failure propagates.
+private func inspectMachines(_ names: [String], with engine: ClankerdEngine) throws -> [MachineRecord] {
+    if names.isEmpty { return [] }
+    do {
+        let inspection = try engine.machineInspect(args: MachineInspectArgs(machines: names))
+        if let other = inspection.diagnostics.first(where: { $0.kind != "NotFound" }) {
+            throw PlainError(kind: other.kind, detail: other.message)
+        }
+        return inspection.records
+    } catch ClankerdError.NotFound {
+        return []
     }
 }

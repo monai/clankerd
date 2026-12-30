@@ -79,6 +79,7 @@ pub enum Format {
 #[serde(deny_unknown_fields)]
 pub struct InspectorSection {
     pub section: String,
+    pub id: Option<String>,
     pub fields: Vec<InspectorField>,
 }
 
@@ -97,8 +98,15 @@ pub struct InspectorDetail {
     pub format: Option<InspectorFormat>,
     #[serde(default)]
     pub copy: bool,
-    /// The text of the single row shown when the field has no value.
     pub empty: Option<String>,
+    /// Machine statuses in which the field shows; all when absent.
+    pub statuses: Option<Vec<String>>,
+}
+
+impl InspectorSection {
+    pub fn id(&self) -> String {
+        self.id.clone().unwrap_or_else(|| self.section.to_lowercase())
+    }
 }
 
 impl InspectorField {
@@ -153,7 +161,6 @@ pub struct Item {
     pub submenu: bool,
     #[serde(default)]
     pub alternate: bool,
-    /// The label while the item's toggle is on.
     pub active_label: Option<String>,
     pub selection: Option<Selection>,
 }
@@ -166,7 +173,6 @@ pub struct Selection {
     pub exactly_one: bool,
     #[serde(default)]
     pub allow_pending: bool,
-    /// Excludes machines whose workload has exited.
     #[serde(default)]
     pub workload_runs: bool,
 }

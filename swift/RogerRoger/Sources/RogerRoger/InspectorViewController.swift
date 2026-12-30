@@ -1,10 +1,19 @@
 import AppKit
 import ClankerdFFI
 
-/// Shows the inspect record of the selected machine; the window controller says which.
 final class InspectorViewController: NSViewController {
+    private let store: EngineStore
+    private var generation = 0
     private let inspector = InspectorView(idPrefix: "inspector.machine", copyTitle: MenuCommands.Edit.copy.label)
     private let message = NSTextField.message()
+
+    init(store: EngineStore) {
+        self.store = store
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
         message.preferredMaxLayoutWidth = 220
@@ -30,20 +39,40 @@ final class InspectorViewController: NSViewController {
         view = scroll
     }
 
-    func display(_ records: [MachineRecord]) {
+    func display(_ machines: [MachineSummaryRecord]) {
         _ = view
-        guard records.count == 1, let record = records.first else {
-            message.stringValue = records.isEmpty ? "No machine selected." : "\(records.count) machines selected."
-            message.isHidden = false
-            inspector.isHidden = true
+        generation += 1
+        guard let machine = machines.first, machines.count == 1 else {
+            show(message: machines.isEmpty ? "No machine selected." : "\(machines.count) machines selected.")
             return
         }
+        if let record = store.inspected[machine.name] {
+            show(record)
+            return
+        }
+        let current = generation
+        Task {
+            do {
+                let record = try await store.inspect(machine.name)
+                guard current == generation else { return }
+                if let record { show(record) } else { show(message: "No machine selected.") }
+            } catch {
+                guard current == generation else { return }
+                let plain = PlainError(error)
+                show(message: "\(plain.headline). \(plain.text)")
+            }
+        }
+    }
+
+    private func show(message text: String) {
+        message.stringValue = text
+        message.isHidden = false
+        inspector.isHidden = true
+    }
+
+    private func show(_ record: MachineRecord) {
         message.isHidden = true
         inspector.isHidden = false
-        var sections = MachineInspector.sections(for: record)
-        if let action = MachineDiagnosis.nextAction(for: record) {
-            sections.insert(InspectorSection(id: "next", title: "Next step", rows: [InspectorRow(id: "next-action", label: "Next action", value: action)]), at: 0)
-        }
-        inspector.update(sections: sections)
+        inspector.update(sections: [MachineDiagnosis.section(for: record)].compactMap { $0 } + MachineInspector.sections(for: record))
     }
 }

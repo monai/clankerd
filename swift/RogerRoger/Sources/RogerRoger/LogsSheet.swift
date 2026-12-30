@@ -4,7 +4,7 @@ import ClankerdFFI
 @MainActor
 final class LogsSheet {
     var onClose: () -> Void = {}
-    private let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+    private let window = LogsWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
     private let console: ConsoleView
 
     init(store: EngineStore, machine: String) {
@@ -27,9 +27,9 @@ final class LogsSheet {
         footer.widthAnchor.constraint(equalTo: console.widthAnchor).isActive = true
         window.contentView = content
         window.setContentSize(content.fittingSize)
-        console.onError = { [weak self, weak store] error in
-            guard let self, let store else { return }
-            AlertBuilder.error(message: store.describe(error)).beginSheetModal(for: self.window)
+        console.onError = { [weak self] error in
+            guard let self else { return }
+            AlertBuilder.error(PlainError(error)).beginSheetModal(for: self.window)
         }
     }
 
@@ -39,5 +39,11 @@ final class LogsSheet {
 
     @objc private func close() {
         window.sheetParent?.endSheet(window)
+    }
+}
+
+private final class LogsWindow: NSWindow {
+    override func cancelOperation(_ sender: Any?) {
+        sheetParent?.endSheet(self)
     }
 }

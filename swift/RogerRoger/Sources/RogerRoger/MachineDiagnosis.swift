@@ -1,14 +1,29 @@
 import ClankerdFFI
 
 enum MachineDiagnosis {
-    /// What the user can do about a machine that ended without being stopped; `nil` when nothing is wrong.
-    static func nextAction(for record: MachineRecord) -> String? {
+    static func section(for record: MachineRecord) -> InspectorSection? {
         let start = MenuCommands.Machine.start.label
         let state = record.summary.state
+        let rows: [InspectorRow]
         if state.status == "running" {
-            return record.workload.isExited ? "\(MenuCommands.Machine.stop.label), then \(start)." : nil
+            guard record.workload.isExited else { return nil }
+            rows = [
+                InspectorRow(id: "what-happened", label: "What happened", value: "The workload ended, but the machine is still running."),
+                InspectorRow(id: "next-action", label: "Next action", value: "\(MenuCommands.Machine.stop.label), then \(start)."),
+            ]
+        } else if !state.error.isEmpty {
+            rows = [
+                InspectorRow(id: "what-happened", label: "What happened", value: "The last start failed."),
+                InspectorRow(id: "next-action", label: "Next action", value: "Fix the cause, then \(start)."),
+            ]
+        } else if state.status == "dead" {
+            rows = [
+                InspectorRow(id: "what-happened", label: "What happened", value: "The machine ended without being asked to, as after a crash or a host restart."),
+                InspectorRow(id: "next-action", label: "Next action", value: "\(start) to run it again."),
+            ]
+        } else {
+            return nil
         }
-        if !state.error.isEmpty { return "Fix the cause, then \(start)." }
-        return state.status == "dead" ? "\(start) to run it again." : nil
+        return InspectorSection(id: "next", title: "Next step", rows: rows)
     }
 }

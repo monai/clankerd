@@ -10,14 +10,18 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     private var commandsBySelector: [Selector: MenuCommand] = [:]
     private var commandsByToolbarIdentifier: [String: MenuCommand] = [:]
     private let sidebar = SidebarViewController()
-    private var pendingErrors: [String] = []
-    private let inspector = InspectorViewController()
+    private var pendingErrors: [PendingError] = []
+    private let inspector: InspectorViewController
+    private let inspectorItem: NSSplitViewItem
+    private var inspectorObservation: NSKeyValueObservation?
     private var machineSheet: MachineCreateSheet?
     private var logsSheet: LogsSheet?
 
     init(store: EngineStore) {
         self.store = store
         content = ContentViewController(store: store)
+        inspector = InspectorViewController(store: store)
+        inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -32,9 +36,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         sidebarItem.minimumThickness = 180
         splitViewController.addSplitViewItem(sidebarItem)
         splitViewController.addSplitViewItem(NSSplitViewItem(contentListWithViewController: content))
-        let inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
         inspectorItem.minimumThickness = 260
-        inspectorItem.isCollapsed = true
         splitViewController.addSplitViewItem(inspectorItem)
         window.contentViewController = splitViewController
         window.setContentSize(NSSize(width: 960, height: 600))
@@ -46,20 +48,22 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             renderInspector()
         }
         window.delegate = self
+        inspectorObservation = inspectorItem.observe(\.isCollapsed) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.renderInspector() }
+        }
         store.addObserver(self)
     }
 
     func storeDidChange(_ store: EngineStore) {
         content.render()
-        renderInspector()
         switch store.page {
         case .machines, .running: window?.subtitle = "\(store.runningCount) running"
         default: window?.subtitle = ""
         }
     }
 
-    func store(_ store: EngineStore, didFailInBackground message: String) {
-        showError(message)
+    func store(_ store: EngineStore, didFailInBackground error: PlainError) {
+        showError(PendingError(error: error))
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -139,7 +143,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
 
     @objc func startMachine(_ sender: Any?) {
         let names = eligibleNames(MenuCommands.Machine.start)
-        perform(StatusWord.starting, on: names) { try $0.machineStart(args: MachineStartArgs(machines: names)) }
+        perform(StatusWord.starting, on: names, startFailed: true) { try $0.machineStart(args: MachineStartArgs(machines: names)) }
     }
 
     @objc func stopMachine(_ sender: Any?) {
@@ -169,7 +173,12 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     }
 
     @objc func showLogs(_ sender: Any?) {
-        guard let window, window.attachedSheet == nil, let name = eligibleNames(MenuCommands.Machine.showLogs).first else { return }
+        guard let name = eligibleNames(MenuCommands.Machine.showLogs).first else { return }
+        presentLogs(of: name)
+    }
+
+    private func presentLogs(of name: String) {
+        guard let window, window.attachedSheet == nil else { return }
         let sheet = LogsSheet(store: store, machine: name)
         sheet.onClose = { [weak self] in self?.logsSheet = nil }
         logsSheet = sheet
@@ -178,7 +187,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
 
     @objc func reload(_ sender: Any?) {
         Task {
-            if let failure = await store.refresh() { showError(failure) }
+            if let failure = await store.refresh() { showError(PendingError(error: failure)) }
         }
     }
 
@@ -187,26 +196,44 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         perform(StatusWord.stopping, on: names) { try $0.machineStop(args: MachineStopArgs(time: timeout, machines: names)) }
     }
 
-    private func perform(_ word: String?, on names: [String], _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) {
+    private func perform(_ word: String?, on names: [String], startFailed: Bool = false, _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) {
         Task {
-            let failures = await store.run(word, on: names, call)
-            if !failures.isEmpty { showError(failures.joined(separator: "\n")) }
+            for problem in await store.run(word, on: names, call) {
+                var failed = PendingError(error: problem.error)
+                if startFailed, let name = problem.target {
+                    failed.headline = "“\(name)” did not start."
+                    failed.logsOf = name
+                }
+                showError(failed)
+            }
         }
     }
 
     private func renderInspector() {
-        inspector.display(content.selectedMachines.compactMap { store.inspected[$0.name] })
+        guard !inspectorItem.isCollapsed else { return }
+        inspector.display(content.selectedMachines)
     }
 
-    private func showError(_ message: String) {
-        pendingErrors.append(message)
+    private func showError(_ error: PendingError) {
+        pendingErrors.append(error)
         presentNextError()
     }
 
     private func presentNextError() {
         guard let window, window.attachedSheet == nil, !pendingErrors.isEmpty else { return }
-        AlertBuilder.error(message: pendingErrors.removeFirst()).beginSheetModal(for: window)
+        let failed = pendingErrors.removeFirst()
+        let alert = AlertBuilder.error(failed.error, headline: failed.headline, logsTitle: failed.logsOf == nil ? nil : MenuCommands.Machine.showLogs.label)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            // The alert's sheet is still attached while this runs.
+            if response == .alertSecondButtonReturn, let name = failed.logsOf { Task { self?.presentLogs(of: name) } }
+        }
     }
+}
+
+private struct PendingError {
+    let error: PlainError
+    var headline: String?
+    var logsOf: String?
 }
 
 /// AppKit leaves the toggle's menu title alone, so it says what the toggle will do.

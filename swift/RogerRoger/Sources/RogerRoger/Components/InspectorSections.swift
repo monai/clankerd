@@ -14,7 +14,6 @@ struct InspectorSection {
 }
 
 extension InspectorRow {
-    /// One row per non-empty value; a row's id gets the value's index when `indexed`, and only the first shows the label.
     static func rows(id: String, label: String, values: [String], indexed: Bool = false, copyable: Bool = false, empty: String? = nil) -> [InspectorRow] {
         let shown = values.filter { !$0.isEmpty }
         if shown.isEmpty { return empty.map { [InspectorRow(id: id, label: label, value: $0)] } ?? [] }
@@ -24,7 +23,6 @@ extension InspectorRow {
     }
 }
 
-/// `update` keeps each section's disclosure state and each unchanged value's text selection.
 final class InspectorView: NSStackView {
     private let idPrefix: String
     private let copyTitle: String
@@ -46,10 +44,10 @@ final class InspectorView: NSStackView {
     func update(sections: [InspectorSection]) {
         let views = sections.map { section in
             let view = sectionViews[section.id] ?? InspectorSectionView(idPrefix: idPrefix, copyTitle: copyTitle, id: section.id)
+            sectionViews[section.id] = view
             view.update(section)
             return view
         }
-        sectionViews = Dictionary(uniqueKeysWithValues: zip(sections.map(\.id), views))
         if !arrangedSubviews.elementsEqual(views, by: ===) {
             arrangedSubviews.forEach { $0.removeFromSuperview() }
             views.forEach(addArrangedSubview)

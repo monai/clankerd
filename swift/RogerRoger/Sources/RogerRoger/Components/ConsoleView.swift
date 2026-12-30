@@ -1,6 +1,5 @@
 import AppKit
 
-/// A read-only text view over bytes loaded off the main thread, with Reload and Save….
 @MainActor
 final class ConsoleView: NSStackView {
     var onError: (Error) -> Void = { _ in }
@@ -43,21 +42,22 @@ final class ConsoleView: NSStackView {
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
 
-    /// A result that arrives after a newer Reload, or after the view is gone, is dropped.
     @objc private func reloadText() {
         generation += 1
         let current = generation
+        data = nil
+        saveButton.isEnabled = false
         Task { [weak self, load] in
-            let result: Result<Data, Error>
-            do { result = .success(try await load()) } catch { result = .failure(error) }
-            guard let self, current == self.generation else { return }
-            switch result {
-            case .success(let loaded):
+            do {
+                let loaded = try await load()
+                let text = await Task.detached { String(decoding: loaded, as: UTF8.self) }.value
+                guard let self, current == generation else { return }
                 data = loaded
-                textView.string = String(decoding: loaded, as: UTF8.self)
+                textView.string = text
                 textView.scrollToEndOfDocument(nil)
                 saveButton.isEnabled = true
-            case .failure(let error):
+            } catch {
+                guard let self, current == generation else { return }
                 onError(error)
             }
         }
