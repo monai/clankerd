@@ -146,7 +146,7 @@ fn events_report_every_state_change_including_a_run_between_two_polls() {
     }
     std::thread::sleep(Duration::from_millis(500));
 
-    let second = engine_open(super::engine_options(scratch.path())).expect("second engine");
+    let second = super::engine_at(scratch.path());
     second
         .machine_run(run_args("quick", &["true"]))
         .expect("detached run");

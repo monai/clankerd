@@ -1,7 +1,7 @@
 mod contract;
 mod streams;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clankerd_ffi::{ClankerdEngine, ClankerdEngineOptions, engine_open};
 
@@ -37,30 +37,36 @@ fn open_engine() -> (
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let scratch = tempfile::tempdir().expect("scratch dir");
-    let engine = engine_open(engine_options(scratch.path())).expect("engine open");
+    let engine = engine_at(scratch.path());
     (scratch, engine, serial)
 }
 
-fn engine_options(scratch: &Path) -> ClankerdEngineOptions {
-    ClankerdEngineOptions {
+/// The internal hypervisor comes from the environment, as in a shipped app.
+/// Callers hold `POPULATION`, so no other thread reads the environment.
+fn engine_at(scratch: &Path) -> std::sync::Arc<ClankerdEngine> {
+    let path = |p: PathBuf| p.into_os_string();
+    // SAFETY: serialized by `POPULATION`.
+    unsafe {
+        std::env::set_var(
+            "CLANKERD_INTERNAL_HYPERVISOR_GUESTD",
+            path(test_support::prebuilt_binary("clankerd-guestd")),
+        );
+        std::env::set_var(
+            "CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN",
+            path(test_support::prebuilt_binary("clankerd-vmspawn")),
+        );
+        std::env::set_var(
+            "CLANKERD_INTERNAL_HYPERVISOR_GUEST_MANAGEMENT_ENVIRONMENT",
+            path(crate::libclankerd::common::guest_management_environment(
+                scratch,
+            )),
+        );
+    }
+    engine_open(ClankerdEngineOptions {
         state_dir: Some(scratch.join("state").to_string_lossy().into_owned()),
         cache_dir: Some(scratch.join("cache").to_string_lossy().into_owned()),
         runtime_dir: Some(scratch.join("runtime").to_string_lossy().into_owned()),
         insecure_registries: Some(vec![local_registry().0.addr.clone()]),
-        internal_hypervisor_guestd: Some(
-            test_support::prebuilt_binary("clankerd-guestd")
-                .to_string_lossy()
-                .into_owned(),
-        ),
-        internal_hypervisor_vmspawn: Some(
-            test_support::prebuilt_binary("clankerd-vmspawn")
-                .to_string_lossy()
-                .into_owned(),
-        ),
-        internal_hypervisor_guest_management_environment: Some(
-            crate::libclankerd::common::guest_management_environment(scratch)
-                .to_string_lossy()
-                .into_owned(),
-        ),
-    }
+    })
+    .expect("engine open")
 }
