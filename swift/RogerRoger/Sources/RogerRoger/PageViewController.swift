@@ -1,38 +1,43 @@
 import AppKit
 import ClankerdFFI
 
-private let columns: [(field: String, title: String, value: (MachineSummaryRecord) -> String)] = [
-    ("name", "Name", { $0.name }),
-    ("image", "Image", { $0.config.image }),
-    ("status", "Status", { $0.state.status }),
-]
-
-final class MachinesViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+final class PageViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+    private let page: SidebarPage
     private let table = NSTableView()
-    private var machines: [MachineSummaryRecord] = []
+    private var rows: [[String: String]] = []
+
+    init(page: SidebarPage) {
+        self.page = page
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
-        for column in columns {
-            let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.field))
+        for column in page.columns {
+            let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
             tableColumn.title = column.title
-            tableColumn.headerCell.setAccessibilityIdentifier("table.machines.column.\(column.field)")
+            tableColumn.headerCell.setAccessibilityIdentifier("table.\(page.rawValue).column.\(column.id)")
             table.addTableColumn(tableColumn)
         }
         table.dataSource = self
         table.delegate = self
-        table.setAccessibilityIdentifier("table.machines")
+        table.menu = GeneratedMenus.contextMenu(for: page, appName: AppDelegate.appName)
+        table.setAccessibilityIdentifier("table.\(page.rawValue)")
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         view = scroll
     }
 
-    override func viewDidLoad() {
+    func reload() {
+        let page = page
         Task {
             do {
-                machines = try await Task.detached {
+                rows = try await Task.detached {
                     let options = ClankerdEngineOptions(stateDir: nil, cacheDir: nil, runtimeDir: nil, insecureRegistries: nil)
-                    return try engineOpen(options: options).machineLs(args: MachineLsArgs(all: true))
+                    return try page.rows(engine: engineOpen(options: options))
                 }.value
                 table.reloadData()
             } catch {
@@ -50,12 +55,11 @@ final class MachinesViewController: NSViewController, NSTableViewDataSource, NST
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
-        machines.count
+        rows.count
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let column = columns.first { $0.field == tableColumn!.identifier.rawValue }!
-        let label = NSTextField(labelWithString: column.value(machines[row]))
+        let label = NSTextField(labelWithString: rows[row][tableColumn!.identifier.rawValue]!)
         let cell = NSTableCellView()
         cell.textField = label
         cell.addSubview(label)

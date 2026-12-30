@@ -1,0 +1,257 @@
+//! Codemod generating the Roger Roger Swift layer from the contract plus
+//! the overlay (`swift/RogerRoger/overlay.toml`).
+//!
+//! It fails, naming each item, when the overlay names something the contract
+//! lacks, or when a contract resource, action, argument or result field is
+//! neither placed nor excluded. Output is deterministic: overlay order, no
+//! iteration over unordered collections.
+
+mod contract;
+mod overlay;
+mod swift;
+#[cfg(test)]
+mod tests;
+
+use contract::Contract;
+use overlay::Overlay;
+use serde_json::Value;
+
+/// The generated Swift files as `(file name, source)`.
+pub fn generate(contract: &Value, overlay: &str) -> Result<Vec<(String, String)>, String> {
+    let overlay: Overlay = toml::from_str(overlay).map_err(|error| format!("overlay: {error}"))?;
+    let contract = Contract::read(contract)?;
+    let errors = check(&contract, &overlay);
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
+    }
+    Ok(vec![
+        ("Pages.swift".to_owned(), swift::pages(&contract, &overlay)),
+        ("Menus.swift".to_owned(), swift::menus(&overlay)),
+    ])
+}
+
+/// Fail when hand-written Swift holds a string literal equal to a contract
+/// action or argument name or to an overlay label.
+pub fn check_hand_written(
+    contract: &Value,
+    overlay: &str,
+    sources: &[(String, String)],
+) -> Result<(), String> {
+    let overlay: Overlay = toml::from_str(overlay).map_err(|error| format!("overlay: {error}"))?;
+    let contract = Contract::read(contract)?;
+    let mut names: Vec<String> = Vec::new();
+    for (action, entry) in &contract.actions {
+        names.extend(action.rsplit('.').next().map(str::to_owned));
+        names.extend(entry.arguments.iter().cloned());
+    }
+    for page in &overlay.pages {
+        names.push(page.title.clone());
+        names.extend(page.columns.iter().map(|column| column.label.clone()));
+    }
+    for menu in &overlay.menus {
+        names.extend(menu.items.iter().filter_map(|item| item.label.clone()));
+    }
+    let mut found = Vec::new();
+    for (file, source) in sources {
+        for (number, line) in source.lines().enumerate() {
+            for name in &names {
+                if line.contains(&format!("\"{}\"", swift::escape(name))) {
+                    found.push(format!(
+                        "{file}:{}: hand-written Swift repeats the generated name \"{name}\"",
+                        number + 1
+                    ));
+                }
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    if found.is_empty() {
+        Ok(())
+    } else {
+        Err(found.join("\n"))
+    }
+}
+
+fn covers(key: &str, path: &str) -> bool {
+    path == key
+        || path
+            .strip_prefix(key)
+            .is_some_and(|rest| rest.starts_with('.'))
+}
+
+fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
+    let mut errors = Vec::new();
+    let argument = |name: &str| {
+        name.rsplit_once('.').is_some_and(|(action, argument)| {
+            contract
+                .actions
+                .get(action)
+                .is_some_and(|a| a.arguments.iter().any(|x| x == argument))
+        })
+    };
+    let result = |name: &str| {
+        name.strip_prefix("result.")
+            .is_some_and(|path| contract.results.contains_key(path))
+    };
+    let mut placed_results: Vec<String> = overlay
+        .inspector
+        .keys()
+        .map(|key| key.strip_prefix("result.").unwrap_or(key).to_owned())
+        .collect();
+    let mut placed_actions: Vec<&str> = Vec::new();
+    let mut placed_resources: Vec<&str> = Vec::new();
+
+    for page in &overlay.pages {
+        let Some(list) = &page.list else {
+            for column in &page.columns {
+                if let Some(name) = &column.argument
+                    && !argument(name)
+                {
+                    errors.push(unknown(name, "argument"));
+                }
+            }
+            continue;
+        };
+        let Some(action) = contract.actions.get(list) else {
+            errors.push(unknown(list, "action"));
+            continue;
+        };
+        placed_actions.push(list);
+        placed_resources.extend(list.split('.').next());
+        for name in page.args.keys() {
+            if !action.arguments.contains(name) {
+                errors.push(unknown(&format!("{list}.{name}"), "argument"));
+            }
+        }
+        for name in action.arguments.iter().filter(|name| *name != "output") {
+            if !page.args.contains_key(name) {
+                errors.push(format!("page `{}` must set `{list}.{name}`", page.id));
+            }
+        }
+        let schema = action.schema.clone().unwrap_or_default();
+        for column in &page.columns {
+            let sources = [
+                column.field.is_some(),
+                column.argument.is_some(),
+                column.derived.is_some(),
+            ];
+            if sources.iter().filter(|set| **set).count() != 1 {
+                errors.push(format!(
+                    "column `{}.{}` needs exactly one of field, argument, derived",
+                    page.id, column.id
+                ));
+            }
+            if let Some(field) = &column.field {
+                let path = format!("{schema}.{field}");
+                if contract.results.contains_key(&path) {
+                    placed_results.push(path);
+                } else {
+                    errors.push(unknown(&format!("result.{path}"), "result field"));
+                }
+            }
+            if let Some(name) = &column.argument
+                && !argument(name)
+            {
+                errors.push(unknown(name, "argument"));
+            }
+        }
+    }
+    for menu in &overlay.menus {
+        for name in menu.items.iter().flat_map(|item| &item.actions) {
+            if contract.actions.contains_key(name) {
+                placed_actions.push(name);
+            } else {
+                errors.push(unknown(name, "action"));
+            }
+        }
+    }
+    for context in &overlay.context_menus {
+        if !overlay.menus.iter().any(|menu| menu.id == context.menu) {
+            errors.push(unknown(&context.menu, "menu"));
+        }
+        for page in &context.pages {
+            if !overlay.pages.iter().any(|candidate| candidate.id == *page) {
+                errors.push(unknown(page, "page"));
+            }
+        }
+    }
+    for name in overlay.arguments.keys() {
+        if !argument(name) {
+            errors.push(unknown(name, "argument"));
+        }
+    }
+    for name in overlay.inspector.keys() {
+        if !result(name) {
+            errors.push(unknown(name, "result field"));
+        }
+    }
+    for name in overlay.exclusions.keys() {
+        let known = if let Some(suffix) = name.strip_prefix("*.") {
+            contract
+                .actions
+                .values()
+                .any(|a| a.arguments.iter().any(|x| x == suffix))
+        } else if name.starts_with("result.") {
+            result(name)
+        } else {
+            match name.matches('.').count() {
+                0 => contract.resources.contains(name),
+                1 => contract.actions.contains_key(name),
+                _ => argument(name),
+            }
+        };
+        if !known {
+            let kind = match name.matches('.').count() {
+                _ if name.starts_with("result.") => "result field",
+                0 => "resource",
+                1 => "action",
+                _ => "argument",
+            };
+            errors.push(unknown(name, kind));
+        }
+    }
+
+    let excluded = |name: &str| {
+        let parts: Vec<&str> = name.split('.').collect();
+        overlay.exclusions.contains_key(name)
+            || (1..parts.len()).any(|n| overlay.exclusions.contains_key(&parts[..n].join(".")))
+            || parts
+                .last()
+                .is_some_and(|last| overlay.exclusions.contains_key(&format!("*.{last}")))
+    };
+    let unplaced = |name: &str| format!("`{name}` is neither placed nor excluded in the overlay");
+    for resource in &contract.resources {
+        if !excluded(resource) && !placed_resources.contains(&resource.as_str()) {
+            errors.push(unplaced(resource));
+        }
+    }
+    for (name, action) in &contract.actions {
+        if !excluded(name) && !placed_actions.contains(&name.as_str()) {
+            errors.push(unplaced(name));
+        }
+        for argument in &action.arguments {
+            let full = format!("{name}.{argument}");
+            if !excluded(&full) && !overlay.arguments.contains_key(&full) {
+                errors.push(unplaced(&full));
+            }
+        }
+    }
+    for path in contract
+        .results
+        .iter()
+        .filter(|(_, node)| node.kind != contract::Kind::Object)
+        .map(|(path, _)| path)
+    {
+        let name = format!("result.{path}");
+        let placed = placed_results.iter().any(|key| covers(key, path));
+        if !placed && !excluded(&name) {
+            errors.push(unplaced(&name));
+        }
+    }
+    errors
+}
+
+fn unknown(name: &str, kind: &str) -> String {
+    format!("overlay names `{name}`, but the contract has no such {kind}")
+}

@@ -1,0 +1,322 @@
+# Roger Roger overlay: everything the contract does not say. `clankerd-app-gen`
+# reads this file and the contract and writes Sources/RogerRoger/Generated/.
+# It fails when a name here is not in the contract, and when a contract
+# resource, action, argument or result field is neither placed nor excluded.
+#
+# Names: `machine` (resource), `machine.create` (action),
+# `machine.create.memory` (argument), `result.machine.state.status` (result
+# field; a schema or a node covers everything below it).
+#
+# [status_words]   GUI-only constants; `state` maps `state.status` to its word.
+# [[pages]]        Sidebar pages in order. `list` is the action that fills the
+#                  table, `args` sets each of its arguments. A column takes one
+#                  of `field` (a result field of the list schema), `argument` (a
+#                  create argument, for pages without a list) or `derived`
+#                  (status_word, members, users). `format`: text, bytes, list,
+#                  short_id.
+# [[menus]]        Main menu bar in order. An item has `label` (`{app}` is the
+#                  app name), `key` (modifiers cmd, shift, ctrl, opt, then a
+#                  character, return or backspace), `selector` (AppKit action
+#                  enabled from the start) and `actions` (contract actions it
+#                  runs). An item without `selector` is disabled until its
+#                  action is wired.
+# [[context_menus]] Pages whose rows get the items of a menu.
+# [arguments]      Placement of each argument: form component, tab, label.
+# [inspector]      Inspector section for a result field or node.
+# [exclusions]     Not in the GUI, with the reason.
+
+[status_words]
+workload_exited = "Running — workload exited"
+starting = "Starting…"
+stopping = "Stopping…"
+
+[status_words.state]
+created = "Created"
+running = "Running"
+exited = "Stopped (exited {exit_code})"
+dead = "Dead"
+
+[[pages]]
+id = "machines"
+title = "Machines"
+section = "Machines"
+symbol = "shippingbox"
+list = "machine.ls"
+args = { all = true }
+columns = [
+    { id = "name", label = "Name", field = "name" },
+    { id = "image", label = "Image", field = "config.image" },
+    { id = "status", label = "Status", derived = "status_word" },
+    { id = "cpus", label = "CPUs", field = "host_config.cpus" },
+    { id = "memory", label = "Memory", field = "host_config.memory", format = "bytes" },
+    { id = "network", label = "Network", field = "host_config.virtual_network" },
+]
+
+[[pages]]
+id = "running"
+title = "Running"
+section = "Machines"
+symbol = "play.circle"
+list = "machine.ls"
+args = { all = false }
+columns = [
+    { id = "name", label = "Name", field = "name" },
+    { id = "image", label = "Image", field = "config.image" },
+    { id = "status", label = "Status", derived = "status_word" },
+    { id = "cpus", label = "CPUs", field = "host_config.cpus" },
+    { id = "memory", label = "Memory", field = "host_config.memory", format = "bytes" },
+    { id = "network", label = "Network", field = "host_config.virtual_network" },
+]
+
+[[pages]]
+id = "templates"
+title = "Templates"
+section = "Machines"
+symbol = "doc.on.doc"
+columns = [
+    { id = "name", label = "Name", argument = "machine.create.name" },
+    { id = "image", label = "Image", argument = "machine.create.image" },
+    { id = "cpus", label = "CPUs", argument = "machine.create.cpus" },
+    { id = "memory", label = "Memory", argument = "machine.create.memory" },
+    { id = "network", label = "Network", argument = "machine.create.network" },
+]
+
+[[pages]]
+id = "volumes"
+title = "Volumes"
+section = "Resources"
+symbol = "externaldrive"
+list = "volume.ls"
+columns = [
+    { id = "name", label = "Name", field = "name" },
+    { id = "size", label = "Size", field = "disk_size", format = "bytes" },
+    { id = "users", label = "Users", derived = "users" },
+]
+
+[[pages]]
+id = "networks"
+title = "Networks"
+section = "Resources"
+symbol = "network"
+list = "network.ls"
+columns = [
+    { id = "name", label = "Name", field = "name" },
+    { id = "mode", label = "Mode", field = "mode" },
+    { id = "members", label = "Members", derived = "members" },
+]
+
+[[pages]]
+id = "images"
+title = "Images"
+section = "Resources"
+symbol = "photo.stack"
+list = "image.ls"
+args = { no_trunc = false }
+columns = [
+    { id = "reference", label = "Reference", field = "references", format = "list" },
+    { id = "id", label = "Image ID", field = "id", format = "short_id" },
+    { id = "size", label = "Size", field = "size", format = "bytes" },
+]
+
+[[menus]]
+id = "app"
+title = "{app}"
+items = [
+    { id = "about", label = "About {app}", selector = "orderFrontStandardAboutPanel:" },
+    { separator = true },
+    { id = "settings", label = "Settings…", key = "cmd+," },
+    { separator = true },
+    { id = "hide", label = "Hide {app}", key = "cmd+h", selector = "hide:" },
+    { separator = true },
+    { id = "quit", label = "Quit {app}", key = "cmd+q", selector = "terminate:" },
+]
+
+[[menus]]
+id = "file"
+title = "File"
+items = [
+    { id = "new_machine", label = "New Machine…", key = "cmd+n", actions = ["machine.create"] },
+    { id = "new_from_template", label = "New from Template", submenu = true },
+    { id = "run_command", label = "Run Command…", key = "cmd+shift+r", actions = ["machine.run"] },
+    { separator = true },
+    { id = "new_template", label = "New Template…" },
+    { id = "new_volume", label = "New Volume…", actions = ["volume.create"] },
+    { id = "new_network", label = "New Network…", actions = ["network.create"] },
+    { id = "pull_image", label = "Pull Image…", actions = ["image.pull"] },
+    { separator = true },
+    { id = "close", label = "Close", key = "cmd+w", selector = "performClose:" },
+]
+
+[[menus]]
+id = "edit"
+title = "Edit"
+items = [
+    { id = "undo", label = "Undo", key = "cmd+z", selector = "undo:" },
+    { id = "redo", label = "Redo", key = "cmd+shift+z", selector = "redo:" },
+    { separator = true },
+    { id = "cut", label = "Cut", key = "cmd+x", selector = "cut:" },
+    { id = "copy", label = "Copy", key = "cmd+c", selector = "copy:" },
+    { id = "paste", label = "Paste", key = "cmd+v", selector = "paste:" },
+    { id = "select_all", label = "Select All", key = "cmd+a", selector = "selectAll:" },
+    { separator = true },
+    { id = "find", label = "Find", key = "cmd+f" },
+    { separator = true },
+    { id = "edit_template", label = "Edit Template…" },
+    { id = "rename", label = "Rename" },
+    { id = "duplicate", label = "Duplicate", key = "cmd+d" },
+    { id = "delete", label = "Delete", key = "cmd+backspace", actions = ["image.rm", "network.rm", "volume.rm"] },
+]
+
+[[menus]]
+id = "view"
+title = "View"
+items = [
+    { id = "show_sidebar", label = "Show Sidebar", selector = "toggleSidebar:" },
+    { id = "show_inspector", label = "Show Inspector" },
+    { id = "customize_toolbar", label = "Customize Toolbar…", selector = "runToolbarCustomizationPalette:" },
+    { separator = true },
+    { id = "reload", label = "Reload", key = "cmd+r" },
+    { id = "show_all", label = "Show All Machines/Running Only" },
+]
+
+[[menus]]
+id = "machine"
+title = "Machine"
+items = [
+    { id = "start", label = "Start", key = "cmd+return", actions = ["machine.start"] },
+    { id = "stop", label = "Stop", key = "cmd+.", actions = ["machine.stop"] },
+    { id = "kill", label = "Kill", actions = ["machine.kill"] },
+    { separator = true },
+    { id = "open_shell", label = "Open Shell", key = "ctrl+cmd+t", actions = ["machine.exec"] },
+    { id = "run_command", label = "Run Command in Machine…", key = "cmd+e", actions = ["machine.exec"] },
+    { id = "show_logs", label = "Show Logs", key = "cmd+l", actions = ["machine.logs"] },
+    { separator = true },
+    { id = "edit", label = "Edit…", key = "cmd+i", actions = ["machine.update"] },
+    { id = "reimage", label = "Reimage…", actions = ["machine.reimage"] },
+    { id = "save_as_template", label = "Save as Template…", actions = ["machine.inspect", "network.inspect", "volume.inspect"] },
+    { separator = true },
+    { id = "remove", label = "Remove", key = "cmd+backspace", actions = ["machine.rm"] },
+]
+
+[[menus]]
+id = "window"
+title = "Window"
+role = "window"
+items = [
+    { id = "minimize", label = "Minimize", key = "cmd+m", selector = "performMiniaturize:" },
+    { id = "zoom", label = "Zoom", selector = "performZoom:" },
+    { separator = true },
+    { id = "bring_all_to_front", label = "Bring All to Front", selector = "arrangeInFront:" },
+]
+
+[[menus]]
+id = "help"
+title = "Help"
+role = "help"
+items = [
+    { id = "help", label = "{app} Help" },
+]
+
+[[context_menus]]
+pages = ["machines", "running"]
+menu = "machine"
+
+[arguments]
+"machine.run.detach" = { component = "toggle", tab = "General", label = "Detach" }
+"machine.run.name" = { component = "text", tab = "General", label = "Name" }
+"machine.run.env" = { component = "key-value", tab = "Environment", label = "Environment" }
+"machine.run.user" = { component = "text", tab = "Advanced", label = "User" }
+"machine.run.workdir" = { component = "text", tab = "Advanced", label = "Working directory" }
+"machine.run.entrypoint" = { component = "entrypoint", tab = "Advanced", label = "Entrypoint" }
+"machine.run.interactive" = { component = "toggle", tab = "Advanced", label = "Interactive" }
+"machine.run.tty" = { component = "toggle", tab = "Advanced", label = "TTY" }
+"machine.run.stop_signal" = { component = "text", tab = "Advanced", label = "Stop signal" }
+"machine.run.network" = { component = "network-picker", tab = "Network", label = "Network" }
+"machine.run.cpus" = { component = "integer", tab = "Resources", label = "CPUs" }
+"machine.run.memory" = { component = "byte-size", tab = "Resources", label = "Memory" }
+"machine.run.pull" = { component = "pull-policy", tab = "General", label = "Pull policy" }
+"machine.run.mount" = { component = "mount-list", tab = "Storage", label = "Mounts" }
+"machine.run.volume" = { component = "mount-list", tab = "Storage", label = "Volumes" }
+"machine.run.socket" = { component = "socket-list", tab = "Storage", label = "Sockets" }
+"machine.run.image" = { component = "image-override", tab = "General", label = "Image" }
+"machine.run.cmd" = { component = "text", tab = "Advanced", label = "Command" }
+"machine.create.name" = { component = "text", tab = "General", label = "Name" }
+"machine.create.env" = { component = "key-value", tab = "Environment", label = "Environment" }
+"machine.create.user" = { component = "text", tab = "Advanced", label = "User" }
+"machine.create.workdir" = { component = "text", tab = "Advanced", label = "Working directory" }
+"machine.create.entrypoint" = { component = "entrypoint", tab = "Advanced", label = "Entrypoint" }
+"machine.create.interactive" = { component = "toggle", tab = "Advanced", label = "Interactive" }
+"machine.create.tty" = { component = "toggle", tab = "Advanced", label = "TTY" }
+"machine.create.stop_signal" = { component = "text", tab = "Advanced", label = "Stop signal" }
+"machine.create.network" = { component = "network-picker", tab = "Network", label = "Network" }
+"machine.create.cpus" = { component = "integer", tab = "Resources", label = "CPUs" }
+"machine.create.memory" = { component = "byte-size", tab = "Resources", label = "Memory" }
+"machine.create.pull" = { component = "pull-policy", tab = "General", label = "Pull policy" }
+"machine.create.mount" = { component = "mount-list", tab = "Storage", label = "Mounts" }
+"machine.create.volume" = { component = "mount-list", tab = "Storage", label = "Volumes" }
+"machine.create.socket" = { component = "socket-list", tab = "Storage", label = "Sockets" }
+"machine.create.image" = { component = "image-override", tab = "General", label = "Image" }
+"machine.create.cmd" = { component = "text", tab = "Advanced", label = "Command" }
+"machine.start.machines" = { component = "selection", label = "Selection" }
+"machine.update.network" = { component = "network-picker", tab = "Network", label = "Network" }
+"machine.update.cpus" = { component = "integer", tab = "Resources", label = "CPUs" }
+"machine.update.memory" = { component = "byte-size", tab = "Resources", label = "Memory" }
+"machine.update.pull" = { component = "pull-policy", tab = "General", label = "Pull policy" }
+"machine.update.mount_add" = { component = "mount-list", tab = "Storage", label = "Mounts to add" }
+"machine.update.mount_remove" = { component = "mount-list", tab = "Storage", label = "Mounts to remove" }
+"machine.update.socket_add" = { component = "socket-list", tab = "Storage", label = "Sockets to add" }
+"machine.update.socket_remove" = { component = "socket-list", tab = "Storage", label = "Sockets to remove" }
+"machine.update.machines" = { component = "selection", label = "Selection" }
+"machine.reimage.machine" = { component = "selection", label = "Selection" }
+"machine.reimage.image" = { component = "image-override", label = "Image" }
+"machine.stop.time" = { component = "integer", label = "Timeout (seconds)" }
+"machine.stop.machines" = { component = "selection", label = "Selection" }
+"machine.kill.machines" = { component = "selection", label = "Selection" }
+"machine.ls.all" = { component = "page-argument", label = "Show all machines" }
+"machine.inspect.machines" = { component = "selection", label = "Selection" }
+"machine.logs.machine" = { component = "selection", label = "Selection" }
+"machine.exec.interactive" = { component = "toggle", tab = "Advanced", label = "Interactive" }
+"machine.exec.tty" = { component = "toggle", tab = "Advanced", label = "TTY" }
+"machine.exec.user" = { component = "text", tab = "Advanced", label = "User" }
+"machine.exec.workdir" = { component = "text", tab = "Advanced", label = "Working directory" }
+"machine.exec.env" = { component = "key-value", tab = "Environment", label = "Environment" }
+"machine.exec.machine" = { component = "selection", label = "Selection" }
+"machine.exec.cmd" = { component = "text", tab = "Advanced", label = "Command" }
+"machine.rm.force" = { component = "toggle", label = "Force" }
+"machine.rm.machines" = { component = "selection", label = "Selection" }
+"image.pull.image" = { component = "text", label = "Image" }
+"image.ls.no_trunc" = { component = "page-argument", label = "Full image IDs" }
+"image.rm.force" = { component = "toggle", label = "Force" }
+"image.rm.images" = { component = "selection", label = "Selection" }
+"network.create.name" = { component = "text", label = "Name" }
+"network.create.mode" = { component = "network-mode", tab = "Network", label = "Mode" }
+"network.create.bridge_interface" = { component = "text", tab = "Network", label = "Bridge interface" }
+"network.create.subnet" = { component = "subnet", tab = "Network", label = "Subnets" }
+"network.inspect.names" = { component = "selection", label = "Selection" }
+"network.rm.names" = { component = "selection", label = "Selection" }
+"volume.create.size" = { component = "byte-size", label = "Size" }
+"volume.create.name" = { component = "text", label = "Name" }
+"volume.inspect.names" = { component = "selection", label = "Selection" }
+"volume.rm.names" = { component = "selection", label = "Selection" }
+
+[inspector]
+"result.machine.id" = "General"
+"result.machine.name" = "General"
+"result.machine.created" = "General"
+"result.machine.image_id" = "General"
+"result.machine.config" = "Configuration"
+"result.machine.host_config" = "Host"
+"result.machine.state" = "State"
+"result.machine.workload" = "State"
+"result.machine.network_status" = "Network"
+"result.image" = "Image"
+"result.network" = "Network"
+"result.volume" = "Volume"
+
+[exclusions]
+helper = "The network helper is installed and checked by the app shell, with no page or menu item of its own."
+"*.output" = "Output format is a command-line choice; the app reads typed results."
+"result.machine_summary" = "List rows show only the page columns; the inspector reads result.machine."
+"result.operation" = "Outcomes reach the user as alerts built from the diagnostic kind."
+"result.helper_status" = "Outcomes reach the user as alerts built from the diagnostic kind."
+"result.diagnostic" = "Outcomes reach the user as alerts built from the diagnostic kind."

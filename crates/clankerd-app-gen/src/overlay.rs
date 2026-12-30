@@ -1,0 +1,114 @@
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Overlay {
+    pub status_words: StatusWords,
+    pub pages: Vec<Page>,
+    pub menus: Vec<Menu>,
+    pub context_menus: Vec<ContextMenu>,
+    pub arguments: BTreeMap<String, ArgumentPlacement>,
+    pub inspector: BTreeMap<String, String>,
+    pub exclusions: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatusWords {
+    pub state: BTreeMap<String, String>,
+    pub workload_exited: String,
+    pub starting: String,
+    pub stopping: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    pub id: String,
+    pub title: String,
+    pub section: String,
+    pub symbol: String,
+    pub list: Option<String>,
+    #[serde(default)]
+    pub args: BTreeMap<String, bool>,
+    pub columns: Vec<Column>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Column {
+    pub id: String,
+    pub label: String,
+    pub field: Option<String>,
+    pub argument: Option<String>,
+    pub derived: Option<Derived>,
+    #[serde(default)]
+    pub format: Format,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Derived {
+    StatusWord,
+    Members,
+    Users,
+}
+
+#[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    #[default]
+    Text,
+    Bytes,
+    List,
+    ShortId,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Menu {
+    pub id: String,
+    pub title: String,
+    pub role: Option<Role>,
+    pub items: Vec<Item>,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Window,
+    Help,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Item {
+    #[serde(default)]
+    pub separator: bool,
+    pub id: Option<String>,
+    pub label: Option<String>,
+    pub key: Option<String>,
+    pub selector: Option<String>,
+    #[serde(default)]
+    pub actions: Vec<String>,
+    #[serde(default)]
+    pub submenu: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextMenu {
+    pub pages: Vec<String>,
+    pub menu: String,
+}
+
+/// Only checked for names until the form generator reads it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct ArgumentPlacement {
+    pub component: String,
+    pub tab: Option<String>,
+    pub label: String,
+}

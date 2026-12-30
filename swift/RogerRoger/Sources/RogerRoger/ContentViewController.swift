@@ -1,29 +1,23 @@
 import AppKit
 
 final class ContentViewController: NSViewController {
-    private let machines = MachinesViewController()
-    private let placeholder = NSTextField(labelWithString: "")
+    private let pages = SidebarPage.allCases.map { PageViewController(page: $0) }
 
     override func loadView() {
         view = NSView()
-        placeholder.font = .preferredFont(forTextStyle: .title2)
-        placeholder.textColor = .secondaryLabelColor
-        placeholder.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(placeholder)
-        NSLayoutConstraint.activate([
-            placeholder.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            placeholder.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-        ])
-        addChild(machines)
-        machines.view.frame = view.bounds
-        machines.view.autoresizingMask = [.width, .height]
-        view.addSubview(machines.view)
+        for page in pages {
+            addChild(page)
+            page.view.frame = view.bounds
+            page.view.autoresizingMask = [.width, .height]
+            view.addSubview(page.view)
+        }
         show(.machines)
     }
 
     func show(_ page: SidebarPage) {
-        machines.view.isHidden = page != .machines
-        placeholder.isHidden = page == .machines
-        placeholder.stringValue = page.title
+        for (candidate, controller) in zip(SidebarPage.allCases, pages) {
+            controller.view.isHidden = candidate != page
+        }
+        pages[SidebarPage.allCases.firstIndex(of: page)!].reload()
     }
 }

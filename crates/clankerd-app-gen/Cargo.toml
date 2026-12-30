@@ -1,0 +1,16 @@
+[package]
+name = "clankerd-app-gen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+clankerd-commands = { path = "../clankerd-commands" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json.workspace = true
+toml = "1.2.3"

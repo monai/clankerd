@@ -328,6 +328,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "clankerd-app-gen"
+version = "0.1.0"
+dependencies = [
+ "clankerd-commands",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "clankerd-commands"
 version = "0.1.0"
 dependencies = [
