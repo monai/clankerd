@@ -54,6 +54,48 @@ pub fn arguments(overlay: &Overlay) -> String {
     out
 }
 
+pub fn forms(overlay: &Overlay) -> String {
+    let mut components: Vec<String> = overlay
+        .forms
+        .values()
+        .flat_map(|form| &form.fields)
+        .map(|name| camel(&overlay.arguments[name].component))
+        .collect();
+    components.sort();
+    components.dedup();
+    let mut out = String::from(HEADER);
+    let _ = write!(
+        out,
+        "\nenum FormComponent {{\n    case {}\n}}\n\nstruct FormField {{\n    let argument: Argument\n    let component: FormComponent\n    let tab: String\n}}\n\nstruct FormSpec {{\n    let id: String\n    let title: String\n    let confirm: String\n    let tabs: [String]\n    let fields: [FormField]\n}}\n\nenum Forms {{\n",
+        components.join(", ")
+    );
+    for (action, form) in &overlay.forms {
+        let tabs: Vec<String> = form.tabs.iter().map(|tab| literal(tab)).collect();
+        let _ = writeln!(
+            out,
+            "    static let {} = FormSpec(\n        id: {}, title: {}, confirm: {},\n        tabs: [{}],\n        fields: [",
+            camel(&action.replace('.', "_")),
+            literal(action),
+            literal(&form.title),
+            literal(&form.confirm),
+            tabs.join(", ")
+        );
+        for name in &form.fields {
+            let placement = &overlay.arguments[name];
+            let _ = writeln!(
+                out,
+                "            FormField(argument: Arguments.{}, component: .{}, tab: {}),",
+                camel(&name.replace('.', "_")),
+                camel(&placement.component),
+                literal(placement.tab.as_deref().unwrap_or_default())
+            );
+        }
+        out.push_str("        ])\n");
+    }
+    out.push_str("}\n");
+    out
+}
+
 pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
     out.push_str("\nimport ClankerdFFI\nimport Foundation\n\nstruct PageColumn {\n    let id: String\n    let title: String\n    let isStatus: Bool\n}\n\nstruct PageRow {\n    let key: String\n    let cells: [String: String]\n}\n\n");
@@ -114,8 +156,9 @@ pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
     out.push_str("        }\n    }\n}\n\n");
     let _ = write!(
         out,
-        "enum Constants {{\n    static let refreshInterval: TimeInterval = {}\n}}\n\n",
-        overlay.constants.refresh_interval
+        "enum Constants {{\n    static let refreshInterval: TimeInterval = {}\n    static let defaultVolumeSize: UInt64 = {}\n}}\n\n",
+        overlay.constants.refresh_interval,
+        libclankerd::DEFAULT_VOLUME_SIZE
     );
     out.push_str(&status_words(overlay));
     out

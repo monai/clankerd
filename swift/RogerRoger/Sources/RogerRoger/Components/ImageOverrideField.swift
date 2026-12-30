@@ -28,14 +28,16 @@ final class EntrypointField: NSStackView, NSTextFieldDelegate {
     private let customField = NSTextField()
     private let noneLabel = NSTextField.message("The command runs directly, without an entrypoint.")
     private let resolvedLabel = NSTextField(labelWithString: "")
-    private let imageValue: String
+    var imageValue: String? {
+        didSet { update() }
+    }
     let isReadOnly: Bool
 
     var choice: EntrypointChoice {
         didSet { update() }
     }
 
-    init(imageValue: String, choice: EntrypointChoice = .imageDefault, isReadOnly: Bool = false) {
+    init(imageValue: String?, choice: EntrypointChoice = .imageDefault, isReadOnly: Bool = false) {
         self.imageValue = imageValue
         self.choice = choice
         self.isReadOnly = isReadOnly
@@ -43,7 +45,7 @@ final class EntrypointField: NSStackView, NSTextFieldDelegate {
         orientation = .vertical
         alignment = .leading
         spacing = 4
-        popUp.addItems(withTitles: ["Image default (\(imageValue))", "Custom", "None"])
+        popUp.addItems(withTitles: ["", "Custom", "None"])
         popUp.target = self
         popUp.action = #selector(popUpChanged)
         customField.placeholderString = "Entrypoint"
@@ -68,11 +70,18 @@ final class EntrypointField: NSStackView, NSTextFieldDelegate {
         choice = .custom(customField.stringValue)
     }
 
+    func identify(_ id: String) {
+        popUp.setAccessibilityIdentifier(id)
+        customField.setAccessibilityIdentifier("\(id).custom")
+    }
+
     private func update() {
+        let imageDefault = imageValue.map { "Image default (\($0))" } ?? "Image default"
+        popUp.item(at: 0)?.title = imageDefault
         switch choice {
         case .imageDefault:
             popUp.selectItem(at: 0)
-            resolvedLabel.stringValue = "Image default (\(imageValue))"
+            resolvedLabel.stringValue = imageDefault
         case .custom(let text):
             popUp.selectItem(at: 1)
             if customField.stringValue != text { customField.stringValue = text }

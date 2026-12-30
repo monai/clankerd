@@ -68,3 +68,51 @@ fn a_list_page_without_a_key_fails_naming_the_page() {
         "{error}"
     );
 }
+
+fn generated(overlay: &str, file: &str) -> String {
+    generate(&clankerd_commands::describe_contract(), overlay)
+        .unwrap()
+        .into_iter()
+        .find(|(name, _)| name == file)
+        .unwrap()
+        .1
+}
+
+#[test]
+fn the_new_machine_form_places_each_field_on_its_tab_in_overlay_order() {
+    let forms = generated(OVERLAY, "Forms.swift");
+    assert!(
+        forms.contains("tabs: [\"General\", \"Storage\", \"Network\", \"Advanced\"]"),
+        "{forms}"
+    );
+    assert!(
+        forms.contains(
+            "FormField(argument: Arguments.machineCreateMemory, component: .byteSize, tab: \"General\")"
+        ),
+        "{forms}"
+    );
+    let name = forms.find("machineCreateName").unwrap();
+    let image = forms.find("machineCreateImage").unwrap();
+    assert!(name < image, "{forms}");
+}
+
+#[test]
+fn a_form_missing_a_contract_argument_fails_naming_it() {
+    let overlay = OVERLAY.replace("    \"machine.create.tty\",\n", "");
+    let error = generate_with(&overlay).unwrap_err();
+    assert!(error.contains("machine.create.tty"), "{error}");
+    assert!(error.contains("form `machine.create`"), "{error}");
+}
+
+#[test]
+fn a_form_field_on_a_tab_the_form_lacks_fails_naming_it() {
+    let overlay = OVERLAY.replace(
+        "\"machine.create.tty\" = { component = \"toggle\", tab = \"Advanced\"",
+        "\"machine.create.tty\" = { component = \"toggle\", tab = \"Terminal\"",
+    );
+    let error = generate_with(&overlay).unwrap_err();
+    assert!(
+        error.contains("field `machine.create.tty` needs a `tab`"),
+        "{error}"
+    );
+}

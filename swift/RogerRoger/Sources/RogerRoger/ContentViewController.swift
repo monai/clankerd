@@ -38,6 +38,10 @@ final class ContentViewController: NSViewController {
         store.show(page)
     }
 
+    func reveal(key: String, on page: SidebarPage) {
+        pages.first { $0.page == page }!.reveal(key: key)
+    }
+
     func render() {
         current.render()
     }

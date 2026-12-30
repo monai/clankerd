@@ -121,7 +121,7 @@ items = [
 id = "file"
 title = "File"
 items = [
-    { id = "new_machine", label = "New Machine…", key = "cmd+n", actions = ["machine.create"] },
+    { id = "new_machine", label = "New Machine…", key = "cmd+n", selector = "newMachine:", actions = ["machine.create"] },
     { id = "new_from_template", label = "New from Template", submenu = true },
     { id = "run_command", label = "Run Command…", key = "cmd+shift+r", actions = ["machine.run"] },
     { separator = true },
@@ -228,22 +228,21 @@ menu = "machine"
 "machine.run.image" = { component = "image-override", tab = "General", label = "Image" }
 "machine.run.cmd" = { component = "text", tab = "Advanced", label = "Command" }
 "machine.create.name" = { component = "text", tab = "General", label = "Name" }
-"machine.create.env" = { component = "key-value", tab = "Environment", label = "Environment" }
-"machine.create.user" = { component = "text", tab = "Advanced", label = "User" }
-"machine.create.workdir" = { component = "text", tab = "Advanced", label = "Working directory" }
-"machine.create.entrypoint" = { component = "entrypoint", tab = "Advanced", label = "Entrypoint" }
-"machine.create.interactive" = { component = "toggle", tab = "Advanced", label = "Interactive" }
-"machine.create.tty" = { component = "toggle", tab = "Advanced", label = "TTY" }
-"machine.create.stop_signal" = { component = "text", tab = "Advanced", label = "Stop signal" }
-"machine.create.network" = { component = "network-picker", tab = "Network", label = "Network" }
-"machine.create.cpus" = { component = "integer", tab = "Resources", label = "CPUs" }
-"machine.create.memory" = { component = "byte-size", tab = "Resources", label = "Memory" }
-"machine.create.pull" = { component = "pull-policy", tab = "General", label = "Pull policy" }
+"machine.create.image" = { component = "image-reference", tab = "General", label = "Image" }
+"machine.create.cmd" = { component = "image-override", tab = "General", label = "Command" }
+"machine.create.cpus" = { component = "integer", tab = "General", label = "CPUs" }
+"machine.create.memory" = { component = "byte-size", tab = "General", label = "Memory" }
+"machine.create.env" = { component = "key-value", tab = "General", label = "Environment" }
+"machine.create.user" = { component = "image-override", tab = "General", label = "User" }
+"machine.create.workdir" = { component = "image-override", tab = "General", label = "Working directory" }
 "machine.create.mount" = { component = "mount-list", tab = "Storage", label = "Mounts" }
-"machine.create.volume" = { component = "mount-list", tab = "Storage", label = "Volumes" }
-"machine.create.socket" = { component = "socket-list", tab = "Storage", label = "Sockets" }
-"machine.create.image" = { component = "image-override", tab = "General", label = "Image" }
-"machine.create.cmd" = { component = "text", tab = "Advanced", label = "Command" }
+"machine.create.network" = { component = "network-picker", tab = "Network", label = "Network" }
+"machine.create.entrypoint" = { component = "entrypoint", tab = "Advanced", label = "Entrypoint" }
+"machine.create.stop_signal" = { component = "image-override", tab = "Advanced", label = "Stop signal" }
+"machine.create.tty" = { component = "toggle", tab = "Advanced", label = "TTY" }
+"machine.create.interactive" = { component = "toggle", tab = "Advanced", label = "Interactive" }
+"machine.create.pull" = { component = "pull-policy", tab = "Advanced", label = "Pull policy" }
+"machine.create.socket" = { component = "socket-list", tab = "Advanced", label = "Sockets" }
 "machine.start.machines" = { component = "selection", label = "Selection" }
 "machine.update.network" = { component = "network-picker", tab = "Network", label = "Network" }
 "machine.update.cpus" = { component = "integer", tab = "Resources", label = "CPUs" }
@@ -286,6 +285,29 @@ menu = "machine"
 "volume.inspect.names" = { component = "selection", label = "Selection" }
 "volume.rm.names" = { component = "selection", label = "Selection" }
 
+[forms."machine.create"]
+title = "New Machine"
+confirm = "Create"
+tabs = ["General", "Storage", "Network", "Advanced"]
+fields = [
+    "machine.create.name",
+    "machine.create.image",
+    "machine.create.cmd",
+    "machine.create.cpus",
+    "machine.create.memory",
+    "machine.create.env",
+    "machine.create.user",
+    "machine.create.workdir",
+    "machine.create.mount",
+    "machine.create.network",
+    "machine.create.entrypoint",
+    "machine.create.stop_signal",
+    "machine.create.tty",
+    "machine.create.interactive",
+    "machine.create.pull",
+    "machine.create.socket",
+]
+
 [inspector]
 "result.machine.id" = "General"
 "result.machine.name" = "General"
@@ -301,6 +323,7 @@ menu = "machine"
 "result.volume" = "Volume"
 
 [exclusions]
+"machine.create.volume" = "Volumes are entered in the mounts list, which sends them as volume mounts."
 helper = "The network helper is installed and checked by the app shell, with no page or menu item of its own."
 "*.output" = "Output format is a command-line choice; the app reads typed results."
 "result.machine_summary" = "List rows show only the page columns; the inspector reads result.machine."

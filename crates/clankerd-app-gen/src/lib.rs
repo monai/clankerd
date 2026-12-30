@@ -17,6 +17,7 @@ pub fn generate(contract: &Value, overlay: &str) -> Result<Vec<(String, String)>
     }
     Ok(vec![
         ("Arguments.swift".to_owned(), swift::arguments(&overlay)),
+        ("Forms.swift".to_owned(), swift::forms(&overlay)),
         ("Pages.swift".to_owned(), swift::pages(&contract, &overlay)),
         ("Menus.swift".to_owned(), swift::menus(&overlay)),
     ])
@@ -219,6 +220,45 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
             errors.push(unknown(name, "argument"));
         }
     }
+    let excluded = |name: &str| {
+        let parts: Vec<&str> = name.split('.').collect();
+        overlay.exclusions.contains_key(name)
+            || (1..parts.len()).any(|n| overlay.exclusions.contains_key(&parts[..n].join(".")))
+            || parts
+                .last()
+                .is_some_and(|last| overlay.exclusions.contains_key(&format!("*.{last}")))
+    };
+    for (action, form) in &overlay.forms {
+        let Some(known) = contract.actions.get(action) else {
+            errors.push(unknown(action, "action"));
+            continue;
+        };
+        for name in &form.fields {
+            match overlay.arguments.get(name) {
+                Some(placement)
+                    if placement
+                        .tab
+                        .as_ref()
+                        .is_some_and(|tab| form.tabs.contains(tab)) => {}
+                Some(_) => errors.push(format!(
+                    "form `{action}` field `{name}` needs a `tab` among {:?}",
+                    form.tabs
+                )),
+                None => errors.push(unknown(name, "argument")),
+            }
+            if !name.starts_with(&format!("{action}.")) {
+                errors.push(format!("form `{action}` has the foreign field `{name}`"));
+            }
+        }
+        for argument in &known.arguments {
+            let full = format!("{action}.{argument}");
+            if !form.fields.contains(&full) && !excluded(&full) {
+                errors.push(format!(
+                    "form `{action}` neither has a field for `{full}` nor excludes it"
+                ));
+            }
+        }
+    }
     for name in overlay.inspector.keys() {
         if !result(name) {
             errors.push(unknown(name, "result field"));
@@ -250,14 +290,6 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
         }
     }
 
-    let excluded = |name: &str| {
-        let parts: Vec<&str> = name.split('.').collect();
-        overlay.exclusions.contains_key(name)
-            || (1..parts.len()).any(|n| overlay.exclusions.contains_key(&parts[..n].join(".")))
-            || parts
-                .last()
-                .is_some_and(|last| overlay.exclusions.contains_key(&format!("*.{last}")))
-    };
     let unplaced = |name: &str| format!("`{name}` is neither placed nor excluded in the overlay");
     for resource in &contract.resources {
         if !excluded(resource) && !placed_resources.contains(&resource.as_str()) {

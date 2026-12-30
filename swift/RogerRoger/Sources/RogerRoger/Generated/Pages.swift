@@ -113,6 +113,7 @@ enum SidebarPage: String, CaseIterable {
 
 enum Constants {
     static let refreshInterval: TimeInterval = 10
+    static let defaultVolumeSize: UInt64 = 17179869184
 }
 
 enum StatusWord {

@@ -36,7 +36,12 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     override func viewDidLoad() {
         outline.expandItem(nil, expandChildren: true)
-        outline.selectRowIndexes([outline.row(forItem: sections[0].children[0])], byExtendingSelection: false)
+        select(sections[0].children[0].page!)
+    }
+
+    func select(_ page: SidebarPage) {
+        let item = sections.flatMap(\.children).first { $0.page == page }!
+        outline.selectRowIndexes([outline.row(forItem: item)], byExtendingSelection: false)
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {

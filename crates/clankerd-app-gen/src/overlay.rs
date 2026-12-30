@@ -10,6 +10,7 @@ pub struct Overlay {
     pub menus: Vec<Menu>,
     pub context_menus: Vec<ContextMenu>,
     pub arguments: BTreeMap<String, ArgumentPlacement>,
+    pub forms: BTreeMap<String, Form>,
     pub inspector: BTreeMap<String, String>,
     pub exclusions: BTreeMap<String, String>,
 }
@@ -127,9 +128,17 @@ pub struct ContextMenu {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-#[allow(dead_code)]
 pub struct ArgumentPlacement {
     pub component: String,
     pub tab: Option<String>,
     pub label: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Form {
+    pub title: String,
+    pub confirm: String,
+    pub tabs: Vec<String>,
+    pub fields: Vec<String>,
 }

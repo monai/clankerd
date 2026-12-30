@@ -11,6 +11,10 @@ extension ClankerdError {
     }
 }
 
+struct Failure: Error {
+    let message: String
+}
+
 struct MachineStatus {
     let word: String
     let tone: StatusTone
@@ -105,8 +109,7 @@ final class EngineStore {
         notify()
         var failures: [String]
         do {
-            let engine = try await openEngine()
-            let operations = try await Task.detached { try call(engine) }.value
+            let operations = try await perform(call)
             failures = operations.compactMap { operation in
                 guard let error = operation.error else { return nil }
                 return operation.target.map { "\($0): \(error.message)" } ?? error.message
@@ -115,9 +118,25 @@ final class EngineStore {
             failures = [describe(error)]
         }
         owned.forEach { pending[$0] = nil }
-        await refreshInBackground()
         notify()
         return failures
+    }
+
+    func perform<T: Sendable>(_ call: @escaping @Sendable (ClankerdEngine) throws -> T) async throws -> T {
+        let engine = try await openEngine()
+        let result = await Task.detached { Result { try call(engine) } }.value
+        await refreshInBackground()
+        return try result.get()
+    }
+
+    func createMachine(_ args: MachineCreateArgs) async -> Result<String, Failure> {
+        do {
+            let operation = try await perform { try $0.machineCreate(args: args) }[0]
+            if let error = operation.error { return .failure(Failure(message: error.message)) }
+            return .success(operation.target!)
+        } catch {
+            return .failure(Failure(message: describe(error)))
+        }
     }
 
     private func notify() {
@@ -190,7 +209,7 @@ final class EngineStore {
         }
     }
 
-    private func describe(_ error: Error) -> String {
+    func describe(_ error: Error) -> String {
         (error as? ClankerdError)?.message ?? error.localizedDescription
     }
 }

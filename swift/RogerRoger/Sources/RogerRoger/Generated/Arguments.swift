@@ -26,7 +26,6 @@ enum Arguments {
     static let machineCreateStopSignal = Argument(id: "machine.create.stop_signal", label: "Stop signal")
     static let machineCreateTty = Argument(id: "machine.create.tty", label: "TTY")
     static let machineCreateUser = Argument(id: "machine.create.user", label: "User")
-    static let machineCreateVolume = Argument(id: "machine.create.volume", label: "Volumes")
     static let machineCreateWorkdir = Argument(id: "machine.create.workdir", label: "Working directory")
     static let machineExecCmd = Argument(id: "machine.exec.cmd", label: "Command")
     static let machineExecEnv = Argument(id: "machine.exec.env", label: "Environment")

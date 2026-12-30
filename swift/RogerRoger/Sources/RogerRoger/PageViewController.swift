@@ -16,6 +16,7 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     private let store: EngineStore
     private let table = RowTable()
     private var rows: [PageRow] = []
+    private var revealKey: String?
 
     init(page: SidebarPage, store: EngineStore) {
         self.page = page
@@ -54,7 +55,20 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         rows = store.rows
         table.reloadData()
         table.selectRowIndexes(IndexSet(rows.indices.filter { selected.contains(rows[$0].key) }), byExtendingSelection: false)
+        revealPending()
         onSelectionChange()
+    }
+
+    func reveal(key: String) {
+        revealKey = key
+        revealPending()
+    }
+
+    private func revealPending() {
+        guard let key = revealKey, let row = rows.firstIndex(where: { $0.key == key }) else { return }
+        revealKey = nil
+        table.selectRowIndexes([row], byExtendingSelection: false)
+        table.scrollRowToVisible(row)
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {

@@ -132,7 +132,7 @@ enum GeneratedMenus {
 
     private static func fileItems(prefix: String, appName: String) -> [NSMenuItem] {
         [
-            item("New Machine…", id: "\(prefix).new_machine", key: "n", modifiers: [.command]),
+            item("New Machine…", id: "\(prefix).new_machine", selector: Selector(("newMachine:")), key: "n", modifiers: [.command]),
             item("New from Template", id: "\(prefix).new_from_template", submenu: true),
             item("Run Command…", id: "\(prefix).run_command", key: "r", modifiers: [.command, .shift]),
             NSMenuItem.separator(),

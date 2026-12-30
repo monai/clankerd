@@ -9,7 +9,10 @@ struct Mount: Equatable {
 }
 
 final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
-    private(set) var mounts: [Mount]
+    private(set) var mounts: [Mount] {
+        didSet { onChange?() }
+    }
+    var onChange: (() -> Void)?
     private let table = NSTableView()
     private let list = DropScrollView()
     private let bar = AddRemoveBar(width: 520)

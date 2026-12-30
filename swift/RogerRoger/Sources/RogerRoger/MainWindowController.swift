@@ -8,7 +8,9 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     private var toolbarFactory: ToolbarFactory?
     private var commandsBySelector: [Selector: MenuCommand] = [:]
     private var commandsByToolbarIdentifier: [String: MenuCommand] = [:]
+    private let sidebar = SidebarViewController()
     private var pendingErrors: [String] = []
+    private var machineSheet: MachineCreateSheet?
 
     init(store: EngineStore) {
         self.store = store
@@ -19,7 +21,6 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             backing: .buffered, defer: false)
         super.init(window: window)
 
-        let sidebar = SidebarViewController()
         sidebar.onSelect = { [unowned self] page in
             content.show(page)
             window.title = page.title
@@ -80,7 +81,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             uniqueKeysWithValues: [machine.start, machine.stop, machine.shell, machine.kill].map { ($0.toolbarIdentifier, $0) })
         let factory = ToolbarFactory(
             groupLabel: "Machine", center: [start, stop, shell], extras: [kill],
-            add: ToolbarAdd(id: "toolbar.add", label: MenuCommands.File.newMachine.label, primary: {}, menu: nil),
+            add: ToolbarAdd(id: "toolbar.add", label: MenuCommands.File.newMachine.label, primary: { [unowned self] in newMachine(nil) }, menu: nil),
             validator: self)
         factory.install(on: window, identifier: "main", title: SidebarPage.machines.title, subtitle: "")
         toolbarFactory = factory
@@ -95,7 +96,20 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        item.action.flatMap { commandsBySelector[$0] }.map { !eligibleNames($0).isEmpty } ?? true
+        if item.action == #selector(newMachine) { return window?.attachedSheet == nil }
+        return item.action.flatMap { commandsBySelector[$0] }.map { !eligibleNames($0).isEmpty } ?? true
+    }
+
+    @objc func newMachine(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = MachineCreateSheet(store: store)
+        sheet.onCreated = { [unowned self] name in
+            sidebar.select(.machines)
+            content.reveal(key: name, on: .machines)
+        }
+        sheet.onClose = { [unowned self] in machineSheet = nil }
+        machineSheet = sheet
+        sheet.begin(on: window)
     }
 
     @objc func startMachine(_ sender: Any?) {
