@@ -1,5 +1,3 @@
-# Roger Roger: SwiftPM builds the executable, then the payload that
-# `bundle-payload` stages is copied, completed and signed as a whole.
 if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     add_custom_target(roger-roger-app COMMAND "${CMAKE_COMMAND}" -E echo "roger-roger-app requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     return()

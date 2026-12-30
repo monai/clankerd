@@ -1,6 +1,5 @@
 import AppKit
 
-// Placeholder walkie-talkie icon: writes the PNGs of an .iconset folder.
 func draw(size: Int) -> Data {
     let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8,

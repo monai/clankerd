@@ -1,6 +1,8 @@
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as! String
+
     private var windowController: MainWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -15,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makeMainMenu() -> NSMenu {
-        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as! String
+        let name = Self.appName
         let quit = NSMenuItem(title: "Quit \(name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.setAccessibilityIdentifier("menu.app.quit")
         let appMenu = NSMenu(title: name)

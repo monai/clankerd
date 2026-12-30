@@ -25,6 +25,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         outline.outlineTableColumn = column
         outline.headerView = nil
         outline.style = .sourceList
+        outline.setAccessibilityIdentifier("sidebar")
         outline.dataSource = self
         outline.delegate = self
         let scroll = NSScrollView()
@@ -70,13 +71,13 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             let icon = NSImageView(image: NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil)!)
             icon.translatesAutoresizingMaskIntoConstraints = false
             cell.imageView = icon
+            label.setAccessibilityIdentifier(page.accessibilityIdentifier)
             cell.addSubview(icon)
             constraints += [
                 icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
                 icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
                 label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
             ]
-            label.setAccessibilityIdentifier(page.accessibilityIdentifier)
         } else {
             constraints.append(label.leadingAnchor.constraint(equalTo: cell.leadingAnchor))
         }

@@ -1,16 +1,14 @@
 import AppKit
 
-private let sidebarToggleItem = NSToolbarItem.Identifier("toolbar.sidebar")
-
 final class MainWindowController: NSWindowController, NSToolbarDelegate {
     private let splitViewController = NSSplitViewController()
 
     init() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
-        window.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as! String
+        window.title = AppDelegate.appName
         window.toolbarStyle = .unified
         super.init(window: window)
 
@@ -27,6 +25,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate {
 
         let toolbar = NSToolbar(identifier: "main")
         toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
     }
 
@@ -34,26 +33,17 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [sidebarToggleItem]
+        [.toggleSidebar, .sidebarTrackingSeparator]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [sidebarToggleItem]
+        [.toggleSidebar, .sidebarTrackingSeparator]
     }
 
     func toolbar(
         _ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
-        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-        item.label = "Sidebar"
-        item.toolTip = "Show or hide the sidebar"
-        let button = NSButton(
-            image: NSImage(systemSymbolName: "sidebar.leading", accessibilityDescription: "Sidebar")!,
-            target: splitViewController, action: #selector(NSSplitViewController.toggleSidebar(_:)))
-        button.bezelStyle = .texturedRounded
-        button.setAccessibilityIdentifier(itemIdentifier.rawValue)
-        item.view = button
-        return item
+        nil
     }
 }

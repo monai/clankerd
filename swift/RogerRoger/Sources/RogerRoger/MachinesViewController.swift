@@ -29,13 +29,24 @@ final class MachinesViewController: NSViewController, NSTableViewDataSource, NST
 
     override func viewDidLoad() {
         Task {
-            let machines = try await Task.detached {
-                let options = ClankerdEngineOptions(stateDir: nil, cacheDir: nil, runtimeDir: nil, insecureRegistries: nil)
-                return try engineOpen(options: options).machineLs(args: MachineLsArgs(all: true))
-            }.value
-            self.machines = machines
-            table.reloadData()
+            do {
+                machines = try await Task.detached {
+                    let options = ClankerdEngineOptions(stateDir: nil, cacheDir: nil, runtimeDir: nil, insecureRegistries: nil)
+                    return try engineOpen(options: options).machineLs(args: MachineLsArgs(all: true))
+                }.value
+                table.reloadData()
+            } catch {
+                showAlert(message: (error as? ClankerdError)?.message ?? error.localizedDescription)
+            }
         }
+    }
+
+    private func showAlert(message: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.window.setAccessibilityIdentifier("alert.error")
+        alert.addButton(withTitle: "OK").setAccessibilityIdentifier("alert.error.confirm")
+        alert.runModal()
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -55,5 +66,15 @@ final class MachinesViewController: NSViewController, NSTableViewDataSource, NST
             label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
+    }
+}
+
+private extension ClankerdError {
+    var message: String {
+        switch self {
+        case .NotFound(let message), .Conflict(let message), .InvalidParameter(let message),
+            .Unavailable(let message), .System(let message):
+            message
+        }
     }
 }

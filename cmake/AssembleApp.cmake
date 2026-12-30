@@ -18,8 +18,7 @@ run(swift "${CLANKERD_SOURCE_DIR}/cmake/scripts/make-icon.swift" "${iconset}")
 run(iconutil -c icns "${iconset}" -o "${app}/Contents/Resources/AppIcon.icns")
 file(REMOVE_RECURSE "${iconset}")
 
-# The payload's helpers are already signed; the bundle signature seals them
-# and signs the main executable.
+# The helpers are already signed; signing the bundle last seals them.
 set(args --force --options runtime --identifier "${CKBUILD_ROGER_ROGER_BUNDLE_ID}" --sign "${CKBUILD_SIGNING_IDENTITY}")
 if(NOT CKBUILD_SIGNING_IDENTITY STREQUAL "-")
     list(APPEND args --timestamp)
