@@ -70,6 +70,7 @@ include(cmake/Artifact.cmake)
 include(cmake/Checks.cmake)
 include(cmake/NetworkHelper.cmake)
 include(cmake/Release.cmake)
+include(cmake/App.cmake)
 
 if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     add_custom_target(guest-runtime ALL DEPENDS cargo-guest guest-management-environment)
