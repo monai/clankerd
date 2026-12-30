@@ -1,7 +1,7 @@
 mod contract;
 mod streams;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use clankerd_ffi::{ClankerdEngine, ClankerdEngineOptions, engine_open};
 
@@ -41,27 +41,30 @@ fn open_engine() -> (
     (scratch, engine, serial)
 }
 
-/// The internal hypervisor comes from the environment, as in a shipped app.
-/// Callers hold `POPULATION`, so no other thread reads the environment.
 fn engine_at(scratch: &Path) -> std::sync::Arc<ClankerdEngine> {
-    let path = |p: PathBuf| p.into_os_string();
-    // SAFETY: serialized by `POPULATION`.
-    unsafe {
-        std::env::set_var(
-            "CLANKERD_INTERNAL_HYPERVISOR_GUESTD",
-            path(test_support::prebuilt_binary("clankerd-guestd")),
-        );
-        std::env::set_var(
-            "CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN",
-            path(test_support::prebuilt_binary("clankerd-vmspawn")),
-        );
-        std::env::set_var(
-            "CLANKERD_INTERNAL_HYPERVISOR_GUEST_MANAGEMENT_ENVIRONMENT",
-            path(crate::libclankerd::common::guest_management_environment(
-                scratch,
-            )),
-        );
-    }
+    static ENVIRONMENT: std::sync::Once = std::sync::Once::new();
+    ENVIRONMENT.call_once(|| {
+        // Never per test: its content does not depend on the scratch dir.
+        let guest_management = Box::leak(Box::new(tempfile::tempdir().expect("scratch dir")));
+        let variables = [
+            (
+                "CLANKERD_INTERNAL_HYPERVISOR_GUESTD",
+                test_support::prebuilt_binary("clankerd-guestd"),
+            ),
+            (
+                "CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN",
+                test_support::prebuilt_binary("clankerd-vmspawn"),
+            ),
+            (
+                "CLANKERD_INTERNAL_HYPERVISOR_GUEST_MANAGEMENT_ENVIRONMENT",
+                crate::libclankerd::common::guest_management_environment(guest_management.path()),
+            ),
+        ];
+        for (name, value) in variables {
+            // SAFETY: runs once, before the first engine of this process exists.
+            unsafe { std::env::set_var(name, value) };
+        }
+    });
     engine_open(ClankerdEngineOptions {
         state_dir: Some(scratch.join("state").to_string_lossy().into_owned()),
         cache_dir: Some(scratch.join("cache").to_string_lossy().into_owned()),
