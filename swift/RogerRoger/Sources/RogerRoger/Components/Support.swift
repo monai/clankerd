@@ -80,3 +80,7 @@ func verticalStack(_ views: [NSView], spacing: CGFloat = 6) -> NSStackView {
     stack.spacing = spacing
     return stack
 }
+
+final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}

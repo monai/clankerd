@@ -100,7 +100,7 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
             ]),
             ("alert", "Alert", [("Destructive", button("Show Alert", "gallery.alert.show", #selector(showAlert)))]),
             ("batch-result", "Batch result sheet", [("Three targets", button("Show Sheet", "gallery.batch-result.show", #selector(showBatch)))]),
-            ("console", "Console view", [("Sample text", ConsoleView(id: "gallery.console.text", reloadTitle: MenuCommands.View.reload.label, load: { [weak self] in self?.consoleText() ?? "" }))]),
+            ("console", "Console view", [("Sample text", ConsoleView(id: "gallery.console.text", reloadTitle: MenuCommands.View.reload.label, saveTitle: "Save…", fileName: "console.log", load: { [weak self] in Data((self?.consoleText() ?? "").utf8) }))]),
             ("progress", "Blocking progress sheet", [("Indeterminate, no Cancel", button("Show Sheet", "gallery.progress.show", #selector(showProgress)))]),
             ("info-line", "Info line", [
                 ("Info", InfoLine("\"team\" doesn't exist. It will be created as Shared, automatic subnet.")),
@@ -265,10 +265,6 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
-}
-
-private final class FlippedView: NSView {
-    override var isFlipped: Bool { true }
 }
 
 private extension NSView {

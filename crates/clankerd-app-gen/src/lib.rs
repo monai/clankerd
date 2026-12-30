@@ -1,4 +1,5 @@
 mod contract;
+mod inspector;
 mod overlay;
 mod swift;
 #[cfg(test)]
@@ -18,6 +19,10 @@ pub fn generate(contract: &Value, overlay: &str) -> Result<Vec<(String, String)>
     Ok(vec![
         ("Arguments.swift".to_owned(), swift::arguments(&overlay)),
         ("Forms.swift".to_owned(), swift::forms(&contract, &overlay)),
+        (
+            "Inspector.swift".to_owned(),
+            inspector::generate(&contract, &overlay),
+        ),
         ("Pages.swift".to_owned(), swift::pages(&contract, &overlay)),
         ("Menus.swift".to_owned(), swift::menus(&overlay)),
     ])
@@ -87,8 +92,15 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
     };
     let mut placed_results: Vec<String> = overlay
         .inspector
-        .keys()
-        .map(|key| key.strip_prefix("result.").unwrap_or(key).to_owned())
+        .iter()
+        .flat_map(|section| &section.fields)
+        .map(|field| {
+            field
+                .path()
+                .strip_prefix("result.")
+                .unwrap_or(field.path())
+                .to_owned()
+        })
         .collect();
     let mut placed_actions: Vec<&str> = Vec::new();
     let mut placed_resources: Vec<&str> = Vec::new();
@@ -259,11 +271,7 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
             }
         }
     }
-    for name in overlay.inspector.keys() {
-        if !result(name) {
-            errors.push(unknown(name, "result field"));
-        }
-    }
+    errors.extend(inspector::errors(contract, overlay));
     for name in overlay.exclusions.keys() {
         let known = if let Some(suffix) = name.strip_prefix("*.") {
             contract
@@ -322,6 +330,6 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
     errors
 }
 
-fn unknown(name: &str, kind: &str) -> String {
+pub(crate) fn unknown(name: &str, kind: &str) -> String {
     format!("overlay names `{name}`, but the contract has no such {kind}")
 }

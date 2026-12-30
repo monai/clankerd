@@ -1,3 +1,4 @@
+import ClankerdFFI
 import Foundation
 
 enum Format {
@@ -10,5 +11,31 @@ enum Format {
 
     static func shortID(_ id: String) -> String {
         String(id.split(separator: ":").last!.prefix(12))
+    }
+
+    static func time(_ epochMillis: UInt64) -> String {
+        Date(timeIntervalSince1970: Double(epochMillis) / 1000).formatted(date: .abbreviated, time: .standard)
+    }
+
+    static func workload(_ workload: WorkloadRecord) -> String {
+        switch workload {
+        case .running: "running"
+        case .exited(let exitCode): "exited (\(exitCode))"
+        }
+    }
+
+    static func mount(_ mount: MountRecord) -> String {
+        switch mount {
+        case .bind(let source, let target, let readOnly, _): "\(source) → \(target)" + (readOnly ? " (read-only)" : "")
+        case .volume(let name, let target): "volume \(name) → \(target)"
+        }
+    }
+
+    static func socket(_ socket: SocketRecord) -> String {
+        "\(socket.hostPath) → \(socket.guestPath)"
+    }
+
+    static func route(_ route: RouteRecord) -> String {
+        "\(route.destination)/\(route.prefixLen)" + (route.gateway.map { " via \($0)" } ?? "") + " on \(route.interface)"
     }
 }

@@ -89,3 +89,14 @@ fn a_form_field_on_a_tab_the_form_lacks_fails_naming_it() {
         "{error}"
     );
 }
+
+#[test]
+fn an_inspector_field_the_contract_lacks_fails_naming_it() {
+    let overlay = OVERLAY.replace(
+        "\"result.machine.state.status\",",
+        "\"result.machine.state.colour\",",
+    );
+    let error = generate_with(&overlay).unwrap_err();
+    assert!(error.contains("result.machine.state.colour"), "{error}");
+    assert!(error.contains("no such result field"), "{error}");
+}

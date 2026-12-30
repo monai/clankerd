@@ -38,6 +38,8 @@ final class EngineStore {
     private(set) var page = SidebarPage.machines
     private(set) var rows: [PageRow] = []
     private(set) var machines: [MachineSummaryRecord] = []
+    /// Every machine's inspect record: only inspect knows the workload state.
+    private(set) var inspected: [String: MachineRecord] = [:]
     private(set) var pending: [String: String] = [:]
 
     private var observers: [EngineStoreObserver] = []
@@ -75,6 +77,11 @@ final class EngineStore {
         Task { await refreshInBackground() }
     }
 
+    /// Running machines whose workload has exited.
+    var workloadExited: Set<String> {
+        Set(inspected.values.filter { $0.summary.state.status == "running" && $0.workload.isExited }.map(\.summary.name))
+    }
+
     func machines(named names: [String]) -> [MachineSummaryRecord] {
         machines.filter { names.contains($0.name) }
     }
@@ -82,6 +89,7 @@ final class EngineStore {
     func status(ofMachineNamed name: String) -> MachineStatus? {
         guard let machine = machines.first(where: { $0.name == name }) else { return nil }
         if let word = pending[name] { return MachineStatus(word: word, tone: .pending) }
+        if workloadExited.contains(name) { return MachineStatus(word: StatusWord.workloadExited, tone: .running) }
         let tone: StatusTone =
             switch machine.state.status {
             case "running": .running
@@ -180,15 +188,19 @@ final class EngineStore {
         let page = page
         do {
             let engine = try await openEngine()
-            let (machines, rows) = try await Task.detached {
+            let (machines, inspected, rows) = try await Task.detached {
                 try engine.refresh()
-                return (try engine.machineLs(args: MachineLsArgs(all: true)), try page.rows(engine: engine))
+                let machines = try engine.machineLs(args: MachineLsArgs(all: true))
+                let names = machines.map(\.name)
+                let records = names.isEmpty ? [] : try engine.machineInspect(args: MachineInspectArgs(machines: names)).records
+                return (machines, records, try page.rows(engine: engine))
             }.value
             if page != self.page {
                 refreshAgain = true
                 return nil
             }
             self.machines = machines
+            self.inspected = Dictionary(uniqueKeysWithValues: inspected.map { ($0.summary.name, $0) })
             self.rows = rows
             failureReported = false
             notify()
@@ -220,5 +232,11 @@ final class EngineStore {
 
     func describe(_ error: Error) -> String {
         (error as? ClankerdError)?.message ?? error.localizedDescription
+    }
+}
+
+extension Optional where Wrapped == WorkloadRecord {
+    var isExited: Bool {
+        if case .exited = self { true } else { false }
     }
 }

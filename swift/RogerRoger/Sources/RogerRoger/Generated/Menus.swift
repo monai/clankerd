@@ -8,6 +8,7 @@ struct MenuCommand {
     let menu: String
     let id: String
     let label: String
+    var activeLabel: String?
     var accessibilityIdentifier: String { "menu.\(menu).\(id)" }
     var toolbarIdentifier: String { "toolbar.\(menu).\(id)" }
 }
@@ -41,7 +42,7 @@ enum MenuCommands {
     }
     enum View {
         static let showSidebar = MenuCommand(menu: "view", id: "show_sidebar", label: "Show Sidebar")
-        static let showInspector = MenuCommand(menu: "view", id: "show_inspector", label: "Show Inspector")
+        static let showInspector = MenuCommand(menu: "view", id: "show_inspector", label: "Show Inspector", activeLabel: "Hide Inspector")
         static let customizeToolbar = MenuCommand(menu: "view", id: "customize_toolbar", label: "Customize Toolbar…")
         static let reload = MenuCommand(menu: "view", id: "reload", label: "Reload")
         static let showAll = MenuCommand(menu: "view", id: "show_all", label: "Show All Machines/Running Only")
@@ -69,7 +70,7 @@ enum MenuCommands {
 }
 
 extension MenuCommand {
-    func eligible(from machines: [MachineSummaryRecord], pending: [String: String]) -> [MachineSummaryRecord] {
+    func eligible(from machines: [MachineSummaryRecord], pending: [String: String], workloadExited: Set<String>) -> [MachineSummaryRecord] {
         switch (menu, id) {
         case ("machine", "start"):
             let matching = machines.filter { pending[$0.name] == nil && ["created", "exited", "dead"].contains($0.state.status) }
@@ -84,7 +85,13 @@ extension MenuCommand {
             let matching = machines.filter { ["running"].contains($0.state.status) }
             return matching
         case ("machine", "shell"):
-            let matching = machines.filter { pending[$0.name] == nil && ["running"].contains($0.state.status) }
+            let matching = machines.filter { pending[$0.name] == nil && !workloadExited.contains($0.name) && ["running"].contains($0.state.status) }
+            return machines.count == 1 ? matching : []
+        case ("machine", "run_command"):
+            let matching = machines.filter { pending[$0.name] == nil && !workloadExited.contains($0.name) && ["running"].contains($0.state.status) }
+            return machines.count == 1 ? matching : []
+        case ("machine", "show_logs"):
+            let matching = machines.filter { ["created", "running", "exited", "dead"].contains($0.state.status) }
             return machines.count == 1 ? matching : []
         default: return machines
         }
@@ -167,7 +174,7 @@ enum GeneratedMenus {
     private static func viewItems(prefix: String, appName: String) -> [NSMenuItem] {
         [
             item("Show Sidebar", id: "\(prefix).show_sidebar", selector: Selector(("toggleSidebar:"))),
-            item("Show Inspector", id: "\(prefix).show_inspector", selector: Selector(("toggleInspector:"))),
+            item("Show Inspector", id: "\(prefix).show_inspector", selector: Selector(("toggleInspector:")), key: "i", modifiers: [.option, .command]),
             item("Customize Toolbar…", id: "\(prefix).customize_toolbar", selector: Selector(("runToolbarCustomizationPalette:"))),
             NSMenuItem.separator(),
             item("Reload", id: "\(prefix).reload", selector: Selector(("reload:")), key: "r", modifiers: [.command]),
@@ -184,7 +191,7 @@ enum GeneratedMenus {
             NSMenuItem.separator(),
             item("Open Shell", id: "\(prefix).shell", key: "t", modifiers: [.control, .command]),
             item("Run Command in Machine…", id: "\(prefix).run_command", key: "e", modifiers: [.command]),
-            item("Show Logs", id: "\(prefix).show_logs", key: "l", modifiers: [.command]),
+            item("Show Logs", id: "\(prefix).show_logs", selector: Selector(("showLogs:")), key: "l", modifiers: [.command]),
             NSMenuItem.separator(),
             item("Edit…", id: "\(prefix).edit", key: "i", modifiers: [.command]),
             item("Reimage…", id: "\(prefix).reimage"),

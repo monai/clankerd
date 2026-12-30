@@ -158,7 +158,7 @@ id = "view"
 title = "View"
 items = [
     { id = "show_sidebar", label = "Show Sidebar", selector = "toggleSidebar:" },
-    { id = "show_inspector", label = "Show Inspector", selector = "toggleInspector:" },
+    { id = "show_inspector", label = "Show Inspector", key = "opt+cmd+i", active_label = "Hide Inspector", selector = "toggleInspector:" },
     { id = "customize_toolbar", label = "Customize Toolbar…", selector = "runToolbarCustomizationPalette:" },
     { separator = true },
     { id = "reload", label = "Reload", key = "cmd+r", selector = "reload:" },
@@ -174,9 +174,9 @@ items = [
     { id = "stop-with-timeout", label = "Stop with Timeout…", key = "opt+cmd+.", selector = "stopMachineWithTimeout:", alternate = true, selection = { statuses = ["running"] } },
     { id = "kill", label = "Kill", selector = "killMachine:", actions = ["machine.kill"], selection = { statuses = ["running"], allow_pending = true } },
     { separator = true },
-    { id = "shell", label = "Open Shell", key = "ctrl+cmd+t", actions = ["machine.exec"], selection = { statuses = ["running"], exactly_one = true } },
-    { id = "run_command", label = "Run Command in Machine…", key = "cmd+e", actions = ["machine.exec"] },
-    { id = "show_logs", label = "Show Logs", key = "cmd+l", actions = ["machine.logs"] },
+    { id = "shell", label = "Open Shell", key = "ctrl+cmd+t", actions = ["machine.exec"], selection = { statuses = ["running"], exactly_one = true, workload_runs = true } },
+    { id = "run_command", label = "Run Command in Machine…", key = "cmd+e", actions = ["machine.exec"], selection = { statuses = ["running"], exactly_one = true, workload_runs = true } },
+    { id = "show_logs", label = "Show Logs", key = "cmd+l", selector = "showLogs:", actions = ["machine.logs"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true, allow_pending = true } },
     { separator = true },
     { id = "edit", label = "Edit…", key = "cmd+i", actions = ["machine.update"] },
     { id = "reimage", label = "Reimage…", actions = ["machine.reimage"] },
@@ -308,24 +308,83 @@ fields = [
     "machine.create.socket",
 ]
 
-[inspector]
-"result.machine.id" = "General"
-"result.machine.name" = "General"
-"result.machine.created" = "General"
-"result.machine.image_id" = "General"
-"result.machine.config" = "Configuration"
-"result.machine.host_config" = "Host"
-"result.machine.state" = "State"
-"result.machine.workload" = "State"
-"result.machine.network_status" = "Network"
-"result.image" = "Image"
-"result.network" = "Network"
-"result.volume" = "Volume"
+[[inspector]]
+section = "State"
+fields = [
+    "result.machine.state.status",
+    { field = "result.machine.workload", format = "workload" },
+    "result.machine.state.exit_code",
+    "result.machine.state.error",
+    "result.machine.state.pid",
+    { field = "result.machine.state.started_at", format = "time" },
+    { field = "result.machine.state.finished_at", format = "time" },
+]
+
+[[inspector]]
+section = "General"
+fields = [
+    "result.machine.id",
+    "result.machine.name",
+    { field = "result.machine.created", format = "time" },
+    "result.machine.image_id",
+]
+
+[[inspector]]
+section = "Configuration"
+fields = [
+    "result.machine.config.image",
+    { field = "result.machine.config.entrypoint", format = "command" },
+    { field = "result.machine.config.cmd", format = "command" },
+    { field = "result.machine.config.env", label = "Environment" },
+    "result.machine.config.user",
+    "result.machine.config.working_dir",
+    "result.machine.config.tty",
+    "result.machine.config.open_stdin",
+    "result.machine.config.stop_signal",
+]
+
+[[inspector]]
+section = "Host"
+fields = [
+    "result.machine.host_config.cpus",
+    { field = "result.machine.host_config.memory", format = "bytes" },
+    "result.machine.host_config.pull_policy",
+    { field = "result.machine.host_config.virtual_network", label = "Network ID" },
+    { field = "result.machine.host_config.mounts", label = "Mount", format = "mount" },
+    { field = "result.machine.host_config.socket_bindings", label = "Socket", format = "socket" },
+]
+
+[[inspector]]
+section = "Network"
+fields = [
+    { field = "result.machine.network_status.addresses", label = "Address", copy = true, empty = "No address" },
+    { field = "result.machine.network_status.routes", label = "Route", format = "route" },
+    { field = "result.machine.network_status.nameservers", label = "DNS" },
+    { field = "result.machine.network_status.search", label = "Search domain" },
+    "result.machine.network_status.ipv4.local_available",
+    "result.machine.network_status.ipv4.default_route",
+    "result.machine.network_status.ipv6.local_available",
+    "result.machine.network_status.ipv6.default_route",
+    "result.machine.network_status.diagnostic",
+]
+
+[[inspector]]
+section = "Image"
+fields = ["result.image"]
+
+[[inspector]]
+section = "Network"
+fields = ["result.network"]
+
+[[inspector]]
+section = "Volume"
+fields = ["result.volume"]
 
 [exclusions]
 "machine.create.volume" = "Volumes are entered in the mounts list, which sends them as volume mounts."
 helper = "The network helper is installed and checked by the app shell, with no page or menu item of its own."
 "*.output" = "Output format is a command-line choice; the app reads typed results."
+"result.machine.network_status.address_details" = "The addresses list carries the same addresses."
 "result.machine_summary" = "List rows show only the page columns; the inspector reads result.machine."
 "result.operation" = "Outcomes reach the user as alerts built from the diagnostic kind."
 "result.helper_status" = "Outcomes reach the user as alerts built from the diagnostic kind."

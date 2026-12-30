@@ -5,13 +5,15 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     private static let addIdentifier = "toolbar.add"
     private let store: EngineStore
     private let content: ContentViewController
-    private let splitViewController = NSSplitViewController()
+    private let splitViewController = MainSplitViewController()
     private var toolbarFactory: ToolbarFactory?
     private var commandsBySelector: [Selector: MenuCommand] = [:]
     private var commandsByToolbarIdentifier: [String: MenuCommand] = [:]
     private let sidebar = SidebarViewController()
     private var pendingErrors: [String] = []
+    private let inspector = InspectorViewController()
     private var machineSheet: MachineCreateSheet?
+    private var logsSheet: LogsSheet?
 
     init(store: EngineStore) {
         self.store = store
@@ -30,18 +32,26 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         sidebarItem.minimumThickness = 180
         splitViewController.addSplitViewItem(sidebarItem)
         splitViewController.addSplitViewItem(NSSplitViewItem(contentListWithViewController: content))
+        let inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
+        inspectorItem.minimumThickness = 260
+        inspectorItem.isCollapsed = true
+        splitViewController.addSplitViewItem(inspectorItem)
         window.contentViewController = splitViewController
         window.setContentSize(NSSize(width: 960, height: 600))
         window.center()
 
         installToolbar(on: window)
-        content.onSelectionChange = { window.toolbar?.validateVisibleItems() }
+        content.onSelectionChange = { [unowned self] in
+            window.toolbar?.validateVisibleItems()
+            renderInspector()
+        }
         window.delegate = self
         store.addObserver(self)
     }
 
     func storeDidChange(_ store: EngineStore) {
         content.render()
+        renderInspector()
         switch store.page {
         case .machines, .running: window?.subtitle = "\(store.runningCount) running"
         default: window?.subtitle = ""
@@ -77,6 +87,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         commandsBySelector = [
             #selector(startMachine): machine.start, #selector(stopMachine): machine.stop,
             #selector(stopMachineWithTimeout): machine.stopWithTimeout, #selector(killMachine): machine.kill,
+            #selector(showLogs): machine.showLogs,
         ]
         commandsByToolbarIdentifier = Dictionary(
             uniqueKeysWithValues: [machine.start, machine.stop, machine.shell, machine.kill].map { ($0.toolbarIdentifier, $0) })
@@ -91,7 +102,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     }
 
     private func eligibleNames(_ command: MenuCommand) -> [String] {
-        command.eligible(from: content.selectedMachines, pending: store.pending).map(\.name)
+        command.eligible(from: content.selectedMachines, pending: store.pending, workloadExited: store.workloadExited).map(\.name)
     }
 
     /// The action of the toolbar's "+" on `page`; pages without an add action leave it disabled.
@@ -157,6 +168,14 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         perform(nil, on: names) { try $0.machineKill(args: MachineKillArgs(machines: names)) }
     }
 
+    @objc func showLogs(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil, let name = eligibleNames(MenuCommands.Machine.showLogs).first else { return }
+        let sheet = LogsSheet(store: store, machine: name)
+        sheet.onClose = { [weak self] in self?.logsSheet = nil }
+        logsSheet = sheet
+        sheet.begin(on: window)
+    }
+
     @objc func reload(_ sender: Any?) {
         Task {
             if let failure = await store.refresh() { showError(failure) }
@@ -175,6 +194,10 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         }
     }
 
+    private func renderInspector() {
+        inspector.display(content.selectedMachines.compactMap { store.inspected[$0.name] })
+    }
+
     private func showError(_ message: String) {
         pendingErrors.append(message)
         presentNextError()
@@ -183,5 +206,17 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     private func presentNextError() {
         guard let window, window.attachedSheet == nil, !pendingErrors.isEmpty else { return }
         AlertBuilder.error(message: pendingErrors.removeFirst()).beginSheetModal(for: window)
+    }
+}
+
+/// AppKit leaves the toggle's menu title alone, so it says what the toggle will do.
+private final class MainSplitViewController: NSSplitViewController {
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(toggleInspector(_:)), let menuItem = item as? NSMenuItem {
+            let command = MenuCommands.View.showInspector
+            let isShown = splitViewItems.contains { $0.behavior == .inspector && !$0.isCollapsed }
+            menuItem.title = isShown ? command.activeLabel! : command.label
+        }
+        return super.validateUserInterfaceItem(item)
     }
 }

@@ -11,7 +11,7 @@ pub struct Overlay {
     pub context_menus: Vec<ContextMenu>,
     pub arguments: BTreeMap<String, ArgumentPlacement>,
     pub forms: BTreeMap<String, Form>,
-    pub inspector: BTreeMap<String, String>,
+    pub inspector: Vec<InspectorSection>,
     pub exclusions: BTreeMap<String, String>,
 }
 
@@ -77,6 +77,53 @@ pub enum Format {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct InspectorSection {
+    pub section: String,
+    pub fields: Vec<InspectorField>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum InspectorField {
+    Path(String),
+    Detail(InspectorDetail),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InspectorDetail {
+    pub field: String,
+    pub label: Option<String>,
+    pub format: Option<InspectorFormat>,
+    #[serde(default)]
+    pub copy: bool,
+    /// The text of the single row shown when the field has no value.
+    pub empty: Option<String>,
+}
+
+impl InspectorField {
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Path(path) => path,
+            Self::Detail(detail) => &detail.field,
+        }
+    }
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum InspectorFormat {
+    Bytes,
+    Time,
+    Workload,
+    Mount,
+    Socket,
+    Route,
+    Command,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Menu {
     pub id: String,
     pub title: String,
@@ -106,6 +153,8 @@ pub struct Item {
     pub submenu: bool,
     #[serde(default)]
     pub alternate: bool,
+    /// The label while the item's toggle is on.
+    pub active_label: Option<String>,
     pub selection: Option<Selection>,
 }
 
@@ -117,6 +166,9 @@ pub struct Selection {
     pub exactly_one: bool,
     #[serde(default)]
     pub allow_pending: bool,
+    /// Excludes machines whose workload has exited.
+    #[serde(default)]
+    pub workload_runs: bool,
 }
 
 #[derive(Deserialize)]
