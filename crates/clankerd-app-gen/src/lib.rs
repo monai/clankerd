@@ -129,6 +129,17 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
             errors.push(unknown(list, "action"));
             continue;
         };
+        match &page.key {
+            Some(key) => {
+                let path = format!("{}.{key}", action.schema.clone().unwrap_or_default());
+                if contract.results.contains_key(&path) {
+                    placed_results.push(path);
+                } else {
+                    errors.push(unknown(&format!("result.{path}"), "result field"));
+                }
+            }
+            None => errors.push(format!("page `{}` needs a `key` field", page.id)),
+        }
         placed_actions.push(list);
         placed_resources.extend(list.split('.').next());
         for name in page.args.keys() {

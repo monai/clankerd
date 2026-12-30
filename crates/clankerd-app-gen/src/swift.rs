@@ -56,7 +56,7 @@ pub fn arguments(overlay: &Overlay) -> String {
 
 pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
-    out.push_str("\nimport ClankerdFFI\nimport Foundation\n\nstruct PageColumn {\n    let id: String\n    let title: String\n    let isStatus: Bool\n}\n\n");
+    out.push_str("\nimport ClankerdFFI\nimport Foundation\n\nstruct PageColumn {\n    let id: String\n    let title: String\n    let isStatus: Bool\n}\n\nstruct PageRow {\n    let key: String\n    let cells: [String: String]\n}\n\n");
     out.push_str("enum SidebarPage: String, CaseIterable {\n    case ");
     out.push_str(
         &overlay
@@ -104,7 +104,9 @@ pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
             .collect();
         format!("[{}]", columns.join(", "))
     });
-    out.push_str("    func rows(engine: ClankerdEngine) throws -> [[String: String]] {\n        switch self {\n");
+    out.push_str(
+        "    func rows(engine: ClankerdEngine) throws -> [PageRow] {\n        switch self {\n",
+    );
     for page in &overlay.pages {
         let _ = writeln!(out, "        case .{}:", page.id);
         out.push_str(&rows(contract, page));
@@ -156,6 +158,13 @@ fn rows(contract: &Contract, page: &Page) -> String {
     let mut out = String::new();
     let all = std::collections::BTreeMap::from([("all".to_owned(), true)]);
     let derived = |kind| page.columns.iter().any(|c| c.derived == Some(kind));
+    if derived(Derived::NetworkName) {
+        let _ = writeln!(
+            out,
+            "            let networks = {}",
+            list_call("network.ls", &Default::default())
+        );
+    }
     if derived(Derived::Members) || derived(Derived::Users) {
         let _ = writeln!(
             out,
@@ -168,7 +177,19 @@ fn rows(contract: &Contract, page: &Page) -> String {
         "            let records = {}",
         list_call(list, &page.args)
     );
-    out.push_str("            return records.map { row in [\n");
+    let key = Column {
+        id: String::new(),
+        label: String::new(),
+        field: page.key.clone(),
+        argument: None,
+        derived: None,
+        format: Format::Text,
+    };
+    let _ = writeln!(
+        out,
+        "            return records.map {{ row in PageRow(key: {}, cells: [",
+        value(contract, &schema, &key)
+    );
     for column in &page.columns {
         let _ = writeln!(
             out,
@@ -177,7 +198,7 @@ fn rows(contract: &Contract, page: &Page) -> String {
             value(contract, &schema, column)
         );
     }
-    out.push_str("            ] }\n");
+    out.push_str("            ]) }\n");
     out
 }
 
@@ -187,6 +208,9 @@ fn value(contract: &Contract, schema: &str, column: &Column) -> String {
         Some(Derived::Members) => {
             return "String(machines.filter { $0.hostConfig.virtualNetwork == row.id }.count)"
                 .to_owned();
+        }
+        Some(Derived::NetworkName) => {
+            return "row.hostConfig.virtualNetwork.map { id in networks.first { $0.id == id }?.name ?? id } ?? \"\"".to_owned();
         }
         Some(Derived::Users) => {
             return "String(machines.filter { machine in machine.hostConfig.mounts.contains { mount in if case .volume(let name, _) = mount { return name == row.name }; return false } }.count)".to_owned();
@@ -321,10 +345,9 @@ fn menu_commands(overlay: &Overlay) -> String {
     out
 }
 
-/// The selected machines a command applies to.
 fn eligibility(overlay: &Overlay) -> String {
     let mut out = String::from(
-        "extension MenuCommand {\n    func eligible(from machines: [MachineSummaryRecord]) -> [MachineSummaryRecord] {\n        switch (menu, id) {\n",
+        "extension MenuCommand {\n    func eligible(from machines: [MachineSummaryRecord], pending: [String: String]) -> [MachineSummaryRecord] {\n        switch (menu, id) {\n",
     );
     for menu in &overlay.menus {
         for item in &menu.items {
@@ -334,9 +357,14 @@ fn eligibility(overlay: &Overlay) -> String {
             let statuses: Vec<String> = selection.statuses.iter().map(|s| literal(s)).collect();
             let _ = writeln!(
                 out,
-                "        case ({}, {}):\n            let matching = machines.filter {{ [{}].contains($0.state.status) }}",
+                "        case ({}, {}):\n            let matching = machines.filter {{ {}[{}].contains($0.state.status) }}",
                 literal(&menu.id),
                 literal(id),
+                if selection.allow_pending {
+                    ""
+                } else {
+                    "pending[$0.name] == nil && "
+                },
                 statuses.join(", ")
             );
             let _ = writeln!(

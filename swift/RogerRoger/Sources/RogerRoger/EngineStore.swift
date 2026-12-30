@@ -11,87 +11,144 @@ extension ClankerdError {
     }
 }
 
-/// The app's view of clankerd: one engine, the current page's rows, and the machines whose call is in flight.
+struct MachineStatus {
+    let word: String
+    let tone: StatusTone
+}
+
+/// An observer's owner removes it when its screen ends.
+@MainActor
+protocol EngineStoreObserver: AnyObject {
+    func storeDidChange(_ store: EngineStore)
+    /// An automatic refresh failed. Reported once, until a refresh succeeds again.
+    func store(_ store: EngineStore, didFailInBackground message: String)
+}
+
+extension EngineStoreObserver {
+    func storeDidChange(_ store: EngineStore) {}
+    func store(_ store: EngineStore, didFailInBackground message: String) {}
+}
+
 @MainActor
 final class EngineStore {
     private(set) var page = SidebarPage.machines
-    private(set) var rows: [[String: String]] = []
+    private(set) var rows: [PageRow] = []
     private(set) var machines: [MachineSummaryRecord] = []
     private(set) var pending: [String: String] = [:]
-    var onChange: () -> Void = {}
-    var onError: (String) -> Void = { _ in }
 
+    private var observers: [EngineStoreObserver] = []
     private var engine: ClankerdEngine?
-    private var refreshTask: Task<Void, Never>?
+    private var refreshTask: Task<String?, Never>?
     private var refreshAgain = false
+    private var failureReported = false
+
+    var runningCount: Int {
+        machines.filter { $0.state.status == "running" }.count
+    }
+
+    func addObserver(_ observer: EngineStoreObserver) {
+        observers.append(observer)
+    }
+
+    func removeObserver(_ observer: EngineStoreObserver) {
+        observers.removeAll { $0 === observer }
+    }
 
     func start() {
         Task {
-            await refresh()
-            guard let engine else { return }
-            Task {
-                while true {
-                    try? await Task.sleep(for: .seconds(Constants.refreshInterval))
-                    await refresh()
-                }
-            }
-            do {
-                let events = try await Task.detached { try engine.events().stream() }.value
-                for try await _ in events { await refresh() }
-            } catch {
-                onError(describe(error))
+            while true {
+                try? await Task.sleep(for: .seconds(Constants.refreshInterval))
+                await refreshInBackground()
             }
         }
+        Task { await refreshInBackground() }
     }
 
     func show(_ page: SidebarPage) {
         self.page = page
         rows = []
-        onChange()
-        Task { await refresh() }
+        notify()
+        Task { await refreshInBackground() }
     }
 
     func machines(named names: [String]) -> [MachineSummaryRecord] {
         machines.filter { names.contains($0.name) }
     }
 
-    func refresh() async {
+    func status(ofMachineNamed name: String) -> MachineStatus? {
+        guard let machine = machines.first(where: { $0.name == name }) else { return nil }
+        if let word = pending[name] { return MachineStatus(word: word, tone: .pending) }
+        let tone: StatusTone =
+            switch machine.state.status {
+            case "running": .running
+            case "dead": .failed
+            default: .stopped
+            }
+        return MachineStatus(word: StatusWord.word(for: machine.state), tone: tone)
+    }
+
+    /// Reloads now and returns the failure, for the user action that asked.
+    func refresh() async -> String? {
+        let failure = await load()
+        if failure != nil { failureReported = true }
+        return failure
+    }
+
+    func refreshInBackground() async {
+        guard let failure = await load() else { return }
+        reportInBackground(failure)
+    }
+
+    func run(_ word: String?, on names: [String], _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) async -> [String] {
+        let owned = word == nil ? [] : names
+        if let word { owned.forEach { pending[$0] = word } }
+        notify()
+        var failures: [String]
+        do {
+            let engine = try await openEngine()
+            let operations = try await Task.detached { try call(engine) }.value
+            failures = operations.compactMap { operation in
+                guard let error = operation.error else { return nil }
+                return operation.target.map { "\($0): \(error.message)" } ?? error.message
+            }
+        } catch {
+            failures = [describe(error)]
+        }
+        owned.forEach { pending[$0] = nil }
+        await refreshInBackground()
+        notify()
+        return failures
+    }
+
+    private func notify() {
+        observers.forEach { $0.storeDidChange(self) }
+    }
+
+    private func reportInBackground(_ message: String) {
+        guard !failureReported else { return }
+        failureReported = true
+        observers.forEach { $0.store(self, didFailInBackground: message) }
+    }
+
+    private func load() async -> String? {
         if let refreshTask {
             refreshAgain = true
             return await refreshTask.value
         }
         let task = Task {
+            var failure: String?
             repeat {
                 refreshAgain = false
-                await load()
+                failure = await loadOnce()
             } while refreshAgain
+            refreshTask = nil
+            return failure
         }
         refreshTask = task
-        await task.value
-        refreshTask = nil
+        return await task.value
     }
 
-    /// Runs `call` off the main thread, showing `word` in the machines' rows meanwhile, then reloads.
-    func run(_ word: String?, on names: [String], _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) {
-        if let word { names.forEach { pending[$0] = word } }
-        onChange()
-        Task {
-            var failure: String?
-            do {
-                let engine = try await openEngine()
-                let operations = try await Task.detached { try call(engine) }.value
-                let messages = operations.compactMap { $0.error?.message }
-                failure = messages.isEmpty ? nil : messages.joined(separator: "\n")
-            } catch {
-                failure = describe(error)
-            }
-            names.forEach { pending[$0] = nil }
-            await refresh()
-            if let failure { onError(failure) }
-        }
-    }
-
-    private func load() async {
+    private func loadOnce() async -> String? {
         let page = page
         do {
             let engine = try await openEngine()
@@ -101,13 +158,15 @@ final class EngineStore {
             }.value
             if page != self.page {
                 refreshAgain = true
-                return
+                return nil
             }
             self.machines = machines
             self.rows = rows
-            onChange()
+            failureReported = false
+            notify()
+            return nil
         } catch {
-            onError(describe(error))
+            return describe(error)
         }
     }
 
@@ -116,8 +175,19 @@ final class EngineStore {
         let opened = try await Task.detached {
             try engineOpen(options: ClankerdEngineOptions(stateDir: nil, cacheDir: nil, runtimeDir: nil, insecureRegistries: nil))
         }.value
+        if let engine { return engine }
         engine = opened
+        Task { await follow(opened) }
         return opened
+    }
+
+    private func follow(_ engine: ClankerdEngine) async {
+        do {
+            let events = try await Task.detached { try engine.events().stream() }.value
+            for try await _ in events { await refreshInBackground() }
+        } catch {
+            reportInBackground(describe(error))
+        }
     }
 
     private func describe(_ error: Error) -> String {

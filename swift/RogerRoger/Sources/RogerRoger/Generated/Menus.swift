@@ -51,7 +51,7 @@ enum MenuCommands {
         static let stop = MenuCommand(menu: "machine", id: "stop", label: "Stop")
         static let stopWithTimeout = MenuCommand(menu: "machine", id: "stop-with-timeout", label: "Stop with Timeout…")
         static let kill = MenuCommand(menu: "machine", id: "kill", label: "Kill")
-        static let openShell = MenuCommand(menu: "machine", id: "open_shell", label: "Open Shell")
+        static let shell = MenuCommand(menu: "machine", id: "shell", label: "Open Shell")
         static let runCommand = MenuCommand(menu: "machine", id: "run_command", label: "Run Command in Machine…")
         static let showLogs = MenuCommand(menu: "machine", id: "show_logs", label: "Show Logs")
         static let edit = MenuCommand(menu: "machine", id: "edit", label: "Edit…")
@@ -69,22 +69,22 @@ enum MenuCommands {
 }
 
 extension MenuCommand {
-    func eligible(from machines: [MachineSummaryRecord]) -> [MachineSummaryRecord] {
+    func eligible(from machines: [MachineSummaryRecord], pending: [String: String]) -> [MachineSummaryRecord] {
         switch (menu, id) {
         case ("machine", "start"):
-            let matching = machines.filter { ["created", "exited", "dead"].contains($0.state.status) }
+            let matching = machines.filter { pending[$0.name] == nil && ["created", "exited", "dead"].contains($0.state.status) }
             return matching
         case ("machine", "stop"):
-            let matching = machines.filter { ["running"].contains($0.state.status) }
+            let matching = machines.filter { pending[$0.name] == nil && ["running"].contains($0.state.status) }
             return matching
         case ("machine", "stop-with-timeout"):
-            let matching = machines.filter { ["running"].contains($0.state.status) }
+            let matching = machines.filter { pending[$0.name] == nil && ["running"].contains($0.state.status) }
             return matching
         case ("machine", "kill"):
             let matching = machines.filter { ["running"].contains($0.state.status) }
             return matching
-        case ("machine", "open_shell"):
-            let matching = machines.filter { ["running"].contains($0.state.status) }
+        case ("machine", "shell"):
+            let matching = machines.filter { pending[$0.name] == nil && ["running"].contains($0.state.status) }
             return machines.count == 1 ? matching : []
         default: return machines
         }
@@ -182,7 +182,7 @@ enum GeneratedMenus {
             item("Stop with Timeout…", id: "\(prefix).stop-with-timeout", selector: Selector(("stopMachineWithTimeout:")), key: ".", modifiers: [.option, .command], alternate: true),
             item("Kill", id: "\(prefix).kill", selector: Selector(("killMachine:"))),
             NSMenuItem.separator(),
-            item("Open Shell", id: "\(prefix).open_shell", key: "t", modifiers: [.control, .command]),
+            item("Open Shell", id: "\(prefix).shell", key: "t", modifiers: [.control, .command]),
             item("Run Command in Machine…", id: "\(prefix).run_command", key: "e", modifiers: [.command]),
             item("Show Logs", id: "\(prefix).show_logs", key: "l", modifiers: [.command]),
             NSMenuItem.separator(),

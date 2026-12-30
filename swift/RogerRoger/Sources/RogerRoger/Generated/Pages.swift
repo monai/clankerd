@@ -10,6 +10,11 @@ struct PageColumn {
     let isStatus: Bool
 }
 
+struct PageRow {
+    let key: String
+    let cells: [String: String]
+}
+
 enum SidebarPage: String, CaseIterable {
     case machines, running, templates, volumes, networks, images
 
@@ -53,53 +58,55 @@ enum SidebarPage: String, CaseIterable {
         }
     }
 
-    func rows(engine: ClankerdEngine) throws -> [[String: String]] {
+    func rows(engine: ClankerdEngine) throws -> [PageRow] {
         switch self {
         case .machines:
+            let networks = try engine.networkLs(args: NetworkLsArgs())
             let records = try engine.machineLs(args: MachineLsArgs(all: true))
-            return records.map { row in [
+            return records.map { row in PageRow(key: row.name, cells: [
                 "name": row.name,
                 "image": row.config.image,
                 "status": StatusWord.word(for: row.state),
                 "cpus": row.hostConfig.cpus.map { "\($0)" } ?? "",
                 "memory": row.hostConfig.memory.map(Format.bytes) ?? "",
-                "network": row.hostConfig.virtualNetwork ?? "",
-            ] }
+                "network": row.hostConfig.virtualNetwork.map { id in networks.first { $0.id == id }?.name ?? id } ?? "",
+            ]) }
         case .running:
+            let networks = try engine.networkLs(args: NetworkLsArgs())
             let records = try engine.machineLs(args: MachineLsArgs(all: false))
-            return records.map { row in [
+            return records.map { row in PageRow(key: row.name, cells: [
                 "name": row.name,
                 "image": row.config.image,
                 "status": StatusWord.word(for: row.state),
                 "cpus": row.hostConfig.cpus.map { "\($0)" } ?? "",
                 "memory": row.hostConfig.memory.map(Format.bytes) ?? "",
-                "network": row.hostConfig.virtualNetwork ?? "",
-            ] }
+                "network": row.hostConfig.virtualNetwork.map { id in networks.first { $0.id == id }?.name ?? id } ?? "",
+            ]) }
         case .templates:
             return []
         case .volumes:
             let machines = try engine.machineLs(args: MachineLsArgs(all: true))
             let records = try engine.volumeLs(args: VolumeLsArgs())
-            return records.map { row in [
+            return records.map { row in PageRow(key: row.name, cells: [
                 "name": row.name,
                 "size": Format.bytes(row.diskSize),
                 "users": String(machines.filter { machine in machine.hostConfig.mounts.contains { mount in if case .volume(let name, _) = mount { return name == row.name }; return false } }.count),
-            ] }
+            ]) }
         case .networks:
             let machines = try engine.machineLs(args: MachineLsArgs(all: true))
             let records = try engine.networkLs(args: NetworkLsArgs())
-            return records.map { row in [
+            return records.map { row in PageRow(key: row.name, cells: [
                 "name": row.name,
                 "mode": row.mode,
                 "members": String(machines.filter { $0.hostConfig.virtualNetwork == row.id }.count),
-            ] }
+            ]) }
         case .images:
             let records = try engine.imageLs(args: ImageLsArgs(noTrunc: false))
-            return records.map { row in [
+            return records.map { row in PageRow(key: row.id, cells: [
                 "reference": row.references.joined(separator: ", "),
                 "id": Format.shortID(row.id),
                 "size": Format.bytes(row.size),
-            ] }
+            ]) }
         }
     }
 }

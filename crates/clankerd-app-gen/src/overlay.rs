@@ -37,6 +37,7 @@ pub struct Page {
     pub section: String,
     pub symbol: String,
     pub list: Option<String>,
+    pub key: Option<String>,
     #[serde(default)]
     pub args: BTreeMap<String, bool>,
     pub columns: Vec<Column>,
@@ -60,6 +61,7 @@ pub enum Derived {
     StatusWord,
     Members,
     Users,
+    NetworkName,
 }
 
 #[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +114,8 @@ pub struct Selection {
     pub statuses: Vec<String>,
     #[serde(default)]
     pub exactly_one: bool,
+    #[serde(default)]
+    pub allow_pending: bool,
 }
 
 #[derive(Deserialize)]

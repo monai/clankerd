@@ -15,7 +15,7 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     var onSelectionChange: () -> Void = {}
     private let store: EngineStore
     private let table = RowTable()
-    private var rows: [[String: String]] = []
+    private var rows: [PageRow] = []
 
     init(page: SidebarPage, store: EngineStore) {
         self.page = page
@@ -45,18 +45,15 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         view = scroll
     }
 
-    /// The first column identifies a row.
     var selectedKeys: [String] {
-        table.selectedRowIndexes.map { rows[$0][key]! }
+        table.selectedRowIndexes.map { rows[$0].key }
     }
-
-    private var key: String { page.columns[0].id }
 
     func render() {
         let selected = Set(selectedKeys)
         rows = store.rows
         table.reloadData()
-        table.selectRowIndexes(IndexSet(rows.indices.filter { selected.contains(rows[$0][key]!) }), byExtendingSelection: false)
+        table.selectRowIndexes(IndexSet(rows.indices.filter { selected.contains(rows[$0].key) }), byExtendingSelection: false)
         onSelectionChange()
     }
 
@@ -69,13 +66,10 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         let column = page.columns.first { $0.id == id }!
         let content: NSView
         if column.isStatus {
-            let name = rows[row][key]!
-            let pending = store.pending[name]
-            let status = store.machines.first { $0.name == name }?.state.status
-            let tone: StatusTone = pending != nil ? .pending : status == "running" ? .running : status == "dead" ? .failed : .stopped
-            content = StatusCell(word: pending ?? rows[row][id]!, tone: tone)
+            let status = store.status(ofMachineNamed: rows[row].key)
+            content = StatusCell(word: status?.word ?? rows[row].cells[id]!, tone: status?.tone ?? .stopped)
         } else {
-            content = NSTextField(labelWithString: rows[row][id]!)
+            content = NSTextField(labelWithString: rows[row].cells[id]!)
         }
         let cell = NSTableCellView()
         cell.addSubview(content)

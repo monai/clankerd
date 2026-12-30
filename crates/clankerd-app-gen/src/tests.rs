@@ -58,3 +58,13 @@ fn a_selection_status_the_contract_lacks_fails_naming_it() {
     let error = generate_with(&overlay).unwrap_err();
     assert!(error.contains("selection status paused"), "{error}");
 }
+
+#[test]
+fn a_list_page_without_a_key_fails_naming_the_page() {
+    let overlay = OVERLAY.replacen("key = \"id\"\n", "", 1);
+    let error = generate_with(&overlay).unwrap_err();
+    assert!(
+        error.contains("page `images` needs a `key` field"),
+        "{error}"
+    );
+}

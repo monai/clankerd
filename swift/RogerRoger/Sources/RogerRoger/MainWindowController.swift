@@ -1,13 +1,14 @@
 import AppKit
 import ClankerdFFI
 
-final class MainWindowController: NSWindowController, NSToolbarItemValidation, NSMenuItemValidation {
+final class MainWindowController: NSWindowController, NSToolbarItemValidation, NSMenuItemValidation, NSWindowDelegate, EngineStoreObserver {
     private let store: EngineStore
     private let content: ContentViewController
     private let splitViewController = NSSplitViewController()
     private var toolbarFactory: ToolbarFactory?
     private var commandsBySelector: [Selector: MenuCommand] = [:]
     private var commandsByToolbarIdentifier: [String: MenuCommand] = [:]
+    private var pendingErrors: [String] = []
 
     init(store: EngineStore) {
         self.store = store
@@ -33,14 +34,28 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
 
         installToolbar(on: window)
         content.onSelectionChange = { window.toolbar?.validateVisibleItems() }
-        store.onChange = { [unowned self] in
-            content.render()
-            switch store.page {
-            case .machines, .running: window.subtitle = "\(store.machines.filter { $0.state.status == "running" }.count) running"
-            default: window.subtitle = ""
-            }
+        window.delegate = self
+        store.addObserver(self)
+    }
+
+    func storeDidChange(_ store: EngineStore) {
+        content.render()
+        switch store.page {
+        case .machines, .running: window?.subtitle = "\(store.runningCount) running"
+        default: window?.subtitle = ""
         }
-        store.onError = { [unowned self] message in showError(message) }
+    }
+
+    func store(_ store: EngineStore, didFailInBackground message: String) {
+        showError(message)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        store.removeObserver(self)
+    }
+
+    func windowDidEndSheet(_ notification: Notification) {
+        presentNextError()
     }
 
     @available(*, unavailable)
@@ -55,14 +70,14 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         }
         let start = button(machine.start, "play.fill", #selector(startMachine))
         let stop = button(machine.stop, "stop.fill", #selector(stopMachine))
-        let shell = button(machine.openShell, "terminal", nil)
+        let shell = button(machine.shell, "terminal", nil)
         let kill = button(machine.kill, "xmark.octagon", #selector(killMachine))
         commandsBySelector = [
             #selector(startMachine): machine.start, #selector(stopMachine): machine.stop,
             #selector(stopMachineWithTimeout): machine.stopWithTimeout, #selector(killMachine): machine.kill,
         ]
         commandsByToolbarIdentifier = Dictionary(
-            uniqueKeysWithValues: [machine.start, machine.stop, machine.openShell, machine.kill].map { ($0.toolbarIdentifier, $0) })
+            uniqueKeysWithValues: [machine.start, machine.stop, machine.shell, machine.kill].map { ($0.toolbarIdentifier, $0) })
         let factory = ToolbarFactory(
             groupLabel: "Machine", center: [start, stop, shell], extras: [kill],
             add: ToolbarAdd(id: "toolbar.add", label: MenuCommands.File.newMachine.label, primary: {}, menu: nil),
@@ -72,7 +87,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     }
 
     private func eligibleNames(_ command: MenuCommand) -> [String] {
-        command.eligible(from: content.selectedMachines).map(\.name)
+        command.eligible(from: content.selectedMachines, pending: store.pending).map(\.name)
     }
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
@@ -85,7 +100,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
 
     @objc func startMachine(_ sender: Any?) {
         let names = eligibleNames(MenuCommands.Machine.start)
-        store.run(StatusWord.starting, on: names) { try $0.machineStart(args: MachineStartArgs(machines: names)) }
+        perform(StatusWord.starting, on: names) { try $0.machineStart(args: MachineStartArgs(machines: names)) }
     }
 
     @objc func stopMachine(_ sender: Any?) {
@@ -93,46 +108,52 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     }
 
     @objc func stopMachineWithTimeout(_ sender: Any?) {
-        let field = NSTextField(string: "10")
-        field.formatter = {
-            let formatter = NumberFormatter()
-            formatter.allowsFloats = false
-            formatter.minimum = 0
-            return formatter
-        }()
-        field.frame.size = NSSize(width: 120, height: 22)
-        field.setAccessibilityIdentifier(Arguments.machineStopTime.id)
-        field.setAccessibilityLabel(Arguments.machineStopTime.label)
-        let alert = NSAlert()
-        alert.messageText = Arguments.machineStopTime.label
-        alert.accessoryView = field
-        alert.window.setAccessibilityIdentifier("alert.stop-timeout")
-        alert.addButton(withTitle: MenuCommands.Machine.stop.label).setAccessibilityIdentifier("alert.stop-timeout.confirm")
-        alert.addButton(withTitle: "Cancel").setAccessibilityIdentifier("alert.stop-timeout.cancel")
-        alert.window.initialFirstResponder = field
+        let input = IntegerField(text: "10")
+        input.field.setAccessibilityIdentifier(Arguments.machineStopTime.id)
+        input.field.setAccessibilityLabel(Arguments.machineStopTime.label)
+        input.frame.size = NSSize(width: 260, height: 44)
+        let alert = AlertBuilder.prompt(id: "stop-timeout", message: Arguments.machineStopTime.label, field: input, confirmTitle: MenuCommands.Machine.stop.label)
+        let confirm = alert.buttons[0]
+        input.onChange = { confirm.isEnabled = $0.value != nil }
+        confirm.isEnabled = true
+        alert.window.initialFirstResponder = input.field
         alert.beginSheetModal(for: window!) { [unowned self] response in
-            if response == .alertFirstButtonReturn {
-                stop(MenuCommands.Machine.stopWithTimeout, timeout: UInt64(field.integerValue))
+            if response == .alertFirstButtonReturn, let seconds = input.state.value {
+                stop(MenuCommands.Machine.stopWithTimeout, timeout: seconds)
             }
         }
     }
 
     @objc func killMachine(_ sender: Any?) {
         let names = eligibleNames(MenuCommands.Machine.kill)
-        store.run(nil, on: names) { try $0.machineKill(args: MachineKillArgs(machines: names)) }
+        perform(nil, on: names) { try $0.machineKill(args: MachineKillArgs(machines: names)) }
     }
 
     @objc func reload(_ sender: Any?) {
-        Task { await store.refresh() }
+        Task {
+            if let failure = await store.refresh() { showError(failure) }
+        }
     }
 
     private func stop(_ command: MenuCommand, timeout: UInt64?) {
         let names = eligibleNames(command)
-        store.run(StatusWord.stopping, on: names) { try $0.machineStop(args: MachineStopArgs(time: timeout, machines: names)) }
+        perform(StatusWord.stopping, on: names) { try $0.machineStop(args: MachineStopArgs(time: timeout, machines: names)) }
+    }
+
+    private func perform(_ word: String?, on names: [String], _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) {
+        Task {
+            let failures = await store.run(word, on: names, call)
+            if !failures.isEmpty { showError(failures.joined(separator: "\n")) }
+        }
     }
 
     private func showError(_ message: String) {
-        guard let window, window.attachedSheet == nil else { return }
-        AlertBuilder.error(message: message).beginSheetModal(for: window)
+        pendingErrors.append(message)
+        presentNextError()
+    }
+
+    private func presentNextError() {
+        guard let window, window.attachedSheet == nil, !pendingErrors.isEmpty else { return }
+        AlertBuilder.error(message: pendingErrors.removeFirst()).beginSheetModal(for: window)
     }
 }

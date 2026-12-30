@@ -154,7 +154,7 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
             center: [
                 ToolbarButton(id: "toolbar.machine.start", label: machine.start.label, symbol: "play.fill", action: {}),
                 ToolbarButton(id: "toolbar.machine.stop", label: machine.stop.label, symbol: "stop.fill", action: {}),
-                ToolbarButton(id: "toolbar.machine.shell", label: machine.openShell.label, symbol: "terminal", action: {}),
+                ToolbarButton(id: "toolbar.machine.shell", label: machine.shell.label, symbol: "terminal", action: {}),
             ],
             extras: [ToolbarButton(id: "toolbar.machine.remove", label: machine.remove.label, symbol: "trash", action: {})],
             add: ToolbarAdd(id: "toolbar.add", label: "Add", primary: { [weak self] in self?.lastAction.stringValue = "primary" }, menu: addMenu),
