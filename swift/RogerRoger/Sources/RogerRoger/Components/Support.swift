@@ -18,12 +18,58 @@ extension NSView {
     }
 }
 
-extension NSButton {
-    static func symbol(_ name: String, label: String, target: AnyObject?, action: Selector) -> NSButton {
-        let button = NSButton(image: NSImage(systemSymbolName: name, accessibilityDescription: label)!, target: target, action: action)
-        button.setAccessibilityLabel(label)
-        button.bezelStyle = .smallSquare
-        return button
+/// The joined +/− bar under a table; a disabled filler segment stretches it to the table's width.
+final class AddRemoveBar: NSSegmentedControl {
+    var onAdd: (() -> Void)?
+    var onRemove: (() -> Void)?
+    /// Shown under the + segment instead of calling `onAdd`.
+    var addMenu: NSMenu?
+
+    init(width: CGFloat) {
+        super.init(frame: .zero)
+        segmentCount = 3
+        trackingMode = .momentary
+        segmentStyle = .smallSquare
+        for (index, (symbol, label)) in [("plus", "Add Row"), ("minus", "Remove Row")].enumerated() {
+            setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: label), forSegment: index)
+            setToolTip(label, forSegment: index)
+            setWidth(28, forSegment: index)
+        }
+        setWidth(width - 64, forSegment: 2)
+        setEnabled(false, forSegment: 2)
+        target = self
+        action = #selector(clicked)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    var canRemove: Bool {
+        get { isEnabled(forSegment: 1) }
+        set { setEnabled(newValue, forSegment: 1) }
+    }
+
+    @objc private func clicked() {
+        if selectedSegment == 1 { onRemove?(); return }
+        if let addMenu {
+            addMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height), in: self)
+        } else {
+            onAdd?()
+        }
+    }
+}
+
+/// A text field that leaves Finder file drags to the enclosing drop target.
+final class DropPassthroughField: NSTextField {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        unregisterDraggedTypes()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        currentEditor()?.unregisterDraggedTypes()
+        return accepted
     }
 }
 

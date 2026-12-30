@@ -6,9 +6,10 @@ final class ImageOverrideField: NSTextField {
         set { placeholderString = newValue }
     }
 
-    init(imageValue: String) {
+    init(imageValue: String, text: String = "") {
         super.init(frame: .zero)
         self.imageValue = imageValue
+        stringValue = text
         widthAnchor.constraint(equalToConstant: 240).isActive = true
     }
 

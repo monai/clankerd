@@ -8,35 +8,55 @@ struct Mount: Equatable {
     var readOnly = false
 }
 
-final class MountList: NSStackView, NSTextFieldDelegate {
+final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     private(set) var mounts: [Mount]
-    private let rowsStack = verticalStack([], spacing: 4)
-    private let emptyLabel = NSTextField.message("Drop a folder to mount it")
+    private let table = NSTableView()
+    private let list = DropScrollView()
+    private let bar = AddRemoveBar(width: 520)
 
     init(mounts: [Mount] = []) {
         self.mounts = mounts
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
-        spacing = 6
-        let addFolder = NSButton(title: "Add Folder…", target: self, action: #selector(addFolder))
-        let addVolume = NSButton(title: "Add Volume", target: self, action: #selector(addVolume))
-        let bar = NSStackView(views: [addFolder, addVolume])
-        for view in [emptyLabel, rowsStack, bar] { addArrangedSubview(view) }
-        registerForDraggedTypes([.fileURL])
-        rebuild()
+        spacing = 0
+
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("mount-row"))
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.rowHeight = 28
+        table.dataSource = self
+        table.delegate = self
+        list.documentView = table
+        list.hasVerticalScroller = true
+        list.borderType = .bezelBorder
+        list.onDrop = { [unowned self] urls in addBinds(urls) }
+        list.widthAnchor.constraint(equalToConstant: 520).isActive = true
+        list.heightAnchor.constraint(equalToConstant: 160).isActive = true
+
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Add Folder…", action: #selector(addFolder), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Add Volume", action: #selector(addVolume), keyEquivalent: "").target = self
+        bar.addMenu = menu
+        bar.onRemove = { [unowned self] in removeSelected() }
+        bar.canRemove = false
+        for view in [list, bar] { addArrangedSubview(view) }
+        refresh()
     }
 
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
 
-    private func rebuild() {
-        for view in rowsStack.arrangedSubviews { view.removeFromSuperview() }
-        for (index, mount) in mounts.enumerated() { rowsStack.addArrangedSubview(row(mount, index)) }
-        emptyLabel.isHidden = !mounts.isEmpty
+    private func refresh() {
+        table.reloadData()
+        list.hint.isHidden = !mounts.isEmpty
+        bar.canRemove = table.selectedRow >= 0
     }
 
-    private func row(_ mount: Mount, _ index: Int) -> NSView {
+    func numberOfRows(in tableView: NSTableView) -> Int { mounts.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let mount = mounts[row]
         let isBind = mount.kind == .bind
         let icon = NSImageView(image: NSImage(systemSymbolName: isBind ? "folder" : "externaldrive", accessibilityDescription: isBind ? "Bind mount" : "Volume")!)
         let source: NSTextField
@@ -44,43 +64,51 @@ final class MountList: NSStackView, NSTextFieldDelegate {
             source = NSTextField(labelWithString: mount.source)
             source.lineBreakMode = .byTruncatingMiddle
         } else {
-            source = NSTextField(string: mount.source)
+            source = DropPassthroughField(string: mount.source)
             source.placeholderString = "Volume name"
             source.delegate = self
-            source.tag = index * 2
         }
+        source.identifier = NSUserInterfaceItemIdentifier("source")
         source.widthAnchor.constraint(equalToConstant: 160).isActive = true
         let arrow = NSImageView(image: NSImage(systemSymbolName: "arrow.right", accessibilityDescription: "Mounted at")!)
-        let target = NSTextField(string: mount.target)
+        let target = DropPassthroughField(string: mount.target)
+        target.identifier = NSUserInterfaceItemIdentifier("target")
         target.placeholderString = "Path in machine"
         target.delegate = self
-        target.tag = index * 2 + 1
         target.widthAnchor.constraint(equalToConstant: 160).isActive = true
         let readOnly = NSButton(checkboxWithTitle: "Read-only", target: self, action: #selector(readOnlyToggled))
         readOnly.state = mount.readOnly ? .on : .off
-        readOnly.tag = index
-        let remove = NSButton.symbol("minus", label: "Remove Row", target: self, action: #selector(removeRow))
-        remove.tag = index
-        return NSStackView(views: [icon, source, arrow, target, readOnly, remove])
+        let stack = NSStackView(views: [icon, source, arrow, target, readOnly])
+        stack.alignment = .centerY
+        return stack
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        bar.canRemove = table.selectedRow >= 0
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        let field = notification.object as! NSTextField
-        if field.tag % 2 == 0 { mounts[field.tag / 2].source = field.stringValue } else { mounts[field.tag / 2].target = field.stringValue }
+        guard let field = notification.object as? NSTextField else { return }
+        let row = table.row(for: field)
+        guard mounts.indices.contains(row) else { return }
+        if field.identifier?.rawValue == "source" { mounts[row].source = field.stringValue } else { mounts[row].target = field.stringValue }
     }
 
     @objc private func readOnlyToggled(_ sender: NSButton) {
-        mounts[sender.tag].readOnly = sender.state == .on
+        let row = table.row(for: sender)
+        guard mounts.indices.contains(row) else { return }
+        mounts[row].readOnly = sender.state == .on
     }
 
-    @objc private func removeRow(_ sender: NSButton) {
-        mounts.remove(at: sender.tag)
-        rebuild()
+    private func removeSelected() {
+        guard mounts.indices.contains(table.selectedRow) else { return }
+        mounts.remove(at: table.selectedRow)
+        refresh()
     }
 
     @objc private func addVolume() {
         mounts.append(Mount(kind: .volume, source: ""))
-        rebuild()
+        refresh()
     }
 
     @objc private func addFolder() {
@@ -96,20 +124,55 @@ final class MountList: NSStackView, NSTextFieldDelegate {
 
     private func addBinds(_ urls: [URL]) {
         mounts += urls.map { Mount(kind: .bind, source: $0.path) }
-        rebuild()
+        refresh()
+    }
+}
+
+/// A bordered list that accepts dropped folders anywhere on it and highlights while a drag is over it.
+private final class DropScrollView: NSScrollView {
+    var onDrop: (([URL]) -> Void)?
+    let hint = NSTextField(labelWithString: "Drop a folder to mount it")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        hint.font = .preferredFont(forTextStyle: .callout)
+        hint.textColor = .secondaryLabelColor
+        addSubview(hint)
+        wantsLayer = true
+        registerForDraggedTypes([.fileURL])
     }
 
-    private func droppedFolders(_ info: NSDraggingInfo) -> [URL] {
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func tile() {
+        super.tile()
+        hint.sizeToFit()
+        hint.setFrameOrigin(NSPoint(x: (bounds.width - hint.frame.width) / 2, y: (bounds.height - hint.frame.height) / 2))
+    }
+
+    private func folders(_ info: NSDraggingInfo) -> [URL] {
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         return urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
     }
 
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        droppedFolders(sender).isEmpty ? [] : .copy
+    private func highlight(_ on: Bool) {
+        layer?.borderWidth = on ? 3 : 0
+        layer?.borderColor = NSColor.controlAccentColor.cgColor
     }
 
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard !folders(sender).isEmpty else { return [] }
+        highlight(true)
+        return .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { highlight(false) }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) { highlight(false) }
+
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        addBinds(droppedFolders(sender))
+        onDrop?(folders(sender))
         return true
     }
 }

@@ -2,9 +2,10 @@ import AppKit
 import Darwin
 
 enum Subnet {
-    enum Family: Int32 {
-        case v4 = 2, v6 = 30
+    enum Family {
+        case v4, v6
 
+        var addressFamily: Int32 { self == .v4 ? AF_INET : AF_INET6 }
         var prefixLimit: Int { self == .v4 ? 32 : 128 }
         var name: String { self == .v4 ? "IPv4" : "IPv6" }
     }
@@ -14,7 +15,7 @@ enum Subnet {
         let parts = text.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2 else { return "Use CIDR notation, such as \(family == .v4 ? "192.168.1.0/24" : "fd42:1::/64")." }
         var storage = in6_addr()
-        if inet_pton(family.rawValue, String(parts[0]), &storage) != 1 { return "Not a valid \(family.name) address." }
+        if inet_pton(family.addressFamily, String(parts[0]), &storage) != 1 { return "Not a valid \(family.name) address." }
         guard let prefix = Int(parts[1]), (0...family.prefixLimit).contains(prefix) else {
             return "The prefix length must be 0 to \(family.prefixLimit)."
         }
@@ -25,6 +26,7 @@ enum Subnet {
 final class SubnetFields: NSStackView, NSTextFieldDelegate {
     let ipv4 = NSTextField()
     let ipv6 = NSTextField()
+    private var grid = NSGridView()
     private let ipv4Error = NSTextField.message(color: .systemRed)
     private let ipv6Error = NSTextField.message(color: .systemRed)
 
@@ -46,6 +48,9 @@ final class SubnetFields: NSStackView, NSTextFieldDelegate {
             [NSGridCell.emptyContentView, ipv6Error],
         ])
         grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
+        grid.rowSpacing = 4
+        self.grid = grid
         addArrangedSubview(grid)
         update()
     }
@@ -58,10 +63,10 @@ final class SubnetFields: NSStackView, NSTextFieldDelegate {
     }
 
     private func update() {
-        for (field, label, family) in [(ipv4, ipv4Error, Subnet.Family.v4), (ipv6, ipv6Error, .v6)] {
+        for (field, label, family, row) in [(ipv4, ipv4Error, Subnet.Family.v4, 1), (ipv6, ipv6Error, .v6, 3)] {
             let text = Subnet.error(field.stringValue, family: family)
             label.stringValue = text ?? ""
-            label.isHidden = text == nil
+            grid.row(at: row).isHidden = text == nil
         }
     }
 }

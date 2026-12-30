@@ -10,35 +10,72 @@ final class GalleryWindowController: NSWindowController {
         super.init(window: window)
 
         let sections = verticalStack([], spacing: 24)
-        let byteSize = ByteSizeField()
         let create = NSButton(title: "Create", target: nil, action: nil)
         create.bezelStyle = .push
         create.keyEquivalent = "\r"
-        byteSize.onChange = { state in
+        create.isEnabled = true
+        let typed = ByteSizeField()
+        typed.onChange = { state in
             if case .invalid = state { create.isEnabled = false } else { create.isEnabled = true }
         }
         let image = "/bin/sh"
-        let content: [(String, [NSView])] = [
-            ("gallery.byte-size-field", [byteSize, create]),
-            ("gallery.entrypoint", [
-                EntrypointField(imageValue: "/docker-entrypoint.sh"),
-                EntrypointField(imageValue: "/docker-entrypoint.sh", choice: .custom("/init"), isReadOnly: true),
-            ]),
-            ("gallery.image-override", [ImageOverrideField(imageValue: image)]),
-            ("gallery.key-value-table", [KeyValueTable(rows: [("PATH", "/usr/bin"), ("PATH", "/bin")])]),
-            ("gallery.mount-list", [MountList(mounts: [
-                Mount(kind: .volume, source: "data", target: "/data"),
-                Mount(kind: .bind, source: "/Users/me/work", target: "/work", readOnly: true),
-            ])]),
-            ("gallery.socket-binding-list", [SocketBindingList(rows: [("/var/run/docker.sock", "/var/run/docker.sock")])]),
-            ("gallery.subnet-fields", [SubnetFields(ipv4: "192.168.1.0/33")]),
-            ("gallery.info-line", [InfoLine("\"team\" doesn't exist. It will be created as Shared, automatic subnet.")]),
+        let entry = "/docker-entrypoint.sh"
+        let mounts = [
+            Mount(kind: .volume, source: "data", target: "/data"),
+            Mount(kind: .bind, source: "/Users/me/work", target: "/work", readOnly: true),
         ]
-        for (name, views) in content {
-            let heading = NSTextField(labelWithString: name.replacing("gallery.", with: ""))
+        let sockets = [("/var/run/docker.sock", "/var/run/docker.sock")]
+        let content: [(id: String, title: String, states: [(String, NSView)])] = [
+            ("byte-size-field", "Byte-size field", [
+                ("Empty (type to try; Create follows validity)", verticalStack([typed, create], spacing: 8)),
+                ("Valid", ByteSizeField(text: "8G")),
+                ("Invalid", ByteSizeField(text: "8x")),
+            ]),
+            ("entrypoint-field", "Entrypoint", [
+                ("Editable, Image default", EntrypointField(imageValue: entry)),
+                ("Editable, Custom", EntrypointField(imageValue: entry, choice: .custom("/init"))),
+                ("Editable, None", EntrypointField(imageValue: entry, choice: .none)),
+                ("Read-only, Image default", EntrypointField(imageValue: entry, isReadOnly: true)),
+                ("Read-only, Custom", EntrypointField(imageValue: entry, choice: .custom("/init"), isReadOnly: true)),
+                ("Read-only, None", EntrypointField(imageValue: entry, choice: .none, isReadOnly: true)),
+            ]),
+            ("image-override", "Image override", [
+                ("Empty", ImageOverrideField(imageValue: image)),
+                ("Filled", ImageOverrideField(imageValue: image, text: "/bin/bash")),
+            ]),
+            ("key-value-table", "Key–value table", [
+                ("Empty", KeyValueTable()),
+                ("Filled", KeyValueTable(rows: [("PATH", "/usr/bin"), ("LANG", "C.UTF-8")])),
+                ("Duplicate key", KeyValueTable(rows: [("PATH", "/usr/bin"), ("PATH", "/bin")])),
+            ]),
+            ("mount-list", "Mount list", [
+                ("Empty", MountList()),
+                ("Filled", MountList(mounts: mounts)),
+            ]),
+            ("socket-binding-list", "Socket bindings", [
+                ("Empty", SocketBindingList()),
+                ("Filled", SocketBindingList(rows: sockets)),
+            ]),
+            ("subnet-fields", "Subnets", [
+                ("Automatic", SubnetFields()),
+                ("Valid IPv4 and IPv6", SubnetFields(ipv4: "192.168.1.0/24", ipv6: "fd42:1::/64")),
+                ("Invalid IPv4 and IPv6", SubnetFields(ipv4: "192.168.1.0/33", ipv6: "fd42:1::/129")),
+            ]),
+            ("info-line", "Info line", [
+                ("Info", InfoLine("\"team\" doesn't exist. It will be created as Shared, automatic subnet.")),
+            ]),
+        ]
+        for (id, title, states) in content {
+            let heading = NSTextField(labelWithString: title)
             heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
-            let section = verticalStack([heading] + views, spacing: 8)
-            section.exposeAsGroup(name)
+            let section = verticalStack([heading], spacing: 8)
+            for (caption, view) in states {
+                let label = NSTextField(labelWithString: caption)
+                label.font = .preferredFont(forTextStyle: .caption1)
+                label.textColor = .tertiaryLabelColor
+                section.addArrangedSubview(verticalStack([label, view], spacing: 2))
+            }
+            section.exposeAsGroup("gallery.\(id)")
             sections.addArrangedSubview(section)
         }
         sections.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)

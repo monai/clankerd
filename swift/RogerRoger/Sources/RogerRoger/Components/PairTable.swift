@@ -3,11 +3,10 @@ import AppKit
 class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     private let table = NSTableView()
     private let errorLabel = NSTextField.message(color: .systemRed)
-    private let removeButton: NSButton
+    private let bar = AddRemoveBar(width: 420)
     private(set) var rows: [(String, String)] = []
 
     init(columns: [(title: String, placeholder: String)], rows: [(String, String)] = []) {
-        removeButton = NSButton.symbol("minus", label: "Remove Row", target: nil, action: #selector(remove))
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
@@ -26,12 +25,11 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
         scroll.borderType = .bezelBorder
         scroll.widthAnchor.constraint(equalToConstant: 420).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 110).isActive = true
-        let add = NSButton.symbol("plus", label: "Add", target: self, action: #selector(add))
-        removeButton.target = self
-        removeButton.isEnabled = false
-        let bar = NSStackView(views: [add, removeButton])
-        bar.spacing = 0
+        bar.onAdd = { [unowned self] in add() }
+        bar.onRemove = { [unowned self] in remove() }
+        bar.canRemove = false
         for view in [scroll, bar, errorLabel] { addArrangedSubview(view) }
+        setCustomSpacing(0, after: scroll)
         self.rows = rows
         placeholders = columns.map(\.placeholder)
         table.reloadData()
@@ -58,17 +56,19 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        removeButton.isEnabled = table.selectedRow >= 0
+        bar.canRemove = table.selectedRow >= 0
     }
 
     func controlTextDidChange(_ notification: Notification) {
         let field = notification.object as! NSTextField
         let row = table.row(for: field)
-        if table.column(for: field) == 0 { rows[row].0 = field.stringValue } else { rows[row].1 = field.stringValue }
+        let column = table.column(for: field)
+        guard rows.indices.contains(row), column >= 0 else { return }
+        if column == 0 { rows[row].0 = field.stringValue } else { rows[row].1 = field.stringValue }
         refresh()
     }
 
-    @objc private func add() {
+    private func add() {
         rows.append(("", ""))
         table.reloadData()
         table.selectRowIndexes([rows.count - 1], byExtendingSelection: false)
@@ -76,9 +76,11 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
         refresh()
     }
 
-    @objc private func remove() {
+    private func remove() {
+        guard rows.indices.contains(table.selectedRow) else { return }
         rows.remove(at: table.selectedRow)
         table.reloadData()
+        bar.canRemove = false
         refresh()
     }
 

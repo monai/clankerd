@@ -19,6 +19,8 @@ final class ByteSizeField: NSStackView, NSTextFieldDelegate {
         spacing = 4
         field.placeholderString = "8G"
         field.delegate = self
+        field.wantsLayer = true
+        field.layer?.cornerRadius = 5
         field.widthAnchor.constraint(equalToConstant: 160).isActive = true
         field.stringValue = text
         addArrangedSubview(field)
@@ -38,18 +40,27 @@ final class ByteSizeField: NSStackView, NSTextFieldDelegate {
             state = .empty
             label.stringValue = ""
             label.textColor = .secondaryLabelColor
+            setError(false)
         } else {
             do {
                 let bytes = try ByteSize.parse(field.stringValue)
                 state = .valid(bytes)
                 label.stringValue = ByteSize.describe(bytes)
                 label.textColor = .secondaryLabelColor
+                setError(false)
             } catch {
                 state = .invalid("\(error)")
                 label.stringValue = "\(error)"
                 label.textColor = .systemRed
+                setError(true)
             }
         }
+        label.isHidden = label.stringValue.isEmpty
         onChange?(state)
+    }
+
+    private func setError(_ isError: Bool) {
+        field.layer?.borderWidth = isError ? 1 : 0
+        field.layer?.borderColor = NSColor.systemRed.cgColor
     }
 }

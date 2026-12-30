@@ -6,21 +6,22 @@ enum ByteSize {
     }
 
     private static let pattern = try! NSRegularExpression(
-        pattern: #"^(\d+(?:\.\d+)?)\s*(?:([kmgt])(?:i?b)?|b)?$"#, options: .caseInsensitive)
+        pattern: #"^([0-9]+(?:\.[0-9]+)?)\s*(?:([kmgt])(?:i?b)?|b)?$"#, options: .caseInsensitive)
 
     static func parse(_ text: String) throws -> UInt64 {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { throw Failure(description: "Enter a size.") }
         if trimmed.hasPrefix("-") { throw Failure(description: "A size can't be negative.") }
         let whole = NSRange(trimmed.startIndex..., in: trimmed)
-        guard let match = pattern.firstMatch(in: trimmed, range: whole) else {
-            throw Failure(description: "\"\(trimmed)\" isn't a size. Use a number with k, m, g or t, such as 8G.")
-        }
-        let number = Decimal(string: String(trimmed[Range(match.range(at: 1), in: trimmed)!]))!
+        let notASize = Failure(description: "\"\(trimmed)\" isn't a size. Use a number with k, m, g or t, such as 8G.")
+        guard let match = pattern.firstMatch(in: trimmed, range: whole),
+            let numberRange = Range(match.range(at: 1), in: trimmed),
+            let number = Decimal(string: String(trimmed[numberRange]), locale: Locale(identifier: "en_US_POSIX"))
+        else { throw notASize }
         var multiplier = Decimal(1)
-        if let unit = Range(match.range(at: 2), in: trimmed) {
-            let power = ["k", "m", "g", "t"].firstIndex(of: trimmed[unit].lowercased())! + 1
-            for _ in 0..<power { multiplier *= 1024 }
+        if let unitRange = Range(match.range(at: 2), in: trimmed) {
+            guard let power = ["k", "m", "g", "t"].firstIndex(of: trimmed[unitRange].lowercased()) else { throw notASize }
+            for _ in 0...power { multiplier *= 1024 }
         }
         let bytes = number * multiplier
         if bytes != bytes.rounded(0) { throw Failure(description: "\"\(trimmed)\" isn't a whole number of bytes.") }

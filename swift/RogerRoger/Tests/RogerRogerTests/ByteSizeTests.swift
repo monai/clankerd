@@ -12,10 +12,20 @@ import Testing
         #expect(actual == expected, "input \"\(input)\": expected \(expected), got \(actual)")
     }
 
-    @Test(arguments: ["", "abc", "-1G", "1.5", "1x", "1GG"])
-    func rejects(input: String) {
-        #expect(throws: ByteSize.Failure.self, "input \"\(input)\": expected an error") {
+    @Test(arguments: [
+        ("", "Enter a size."),
+        ("-1G", "A size can't be negative."),
+        ("abc", "\"abc\" isn't a size. Use a number with k, m, g or t, such as 8G."),
+        ("1x", "\"1x\" isn't a size. Use a number with k, m, g or t, such as 8G."),
+        ("1GG", "\"1GG\" isn't a size. Use a number with k, m, g or t, such as 8G."),
+        ("\u{661}G", "\"\u{661}G\" isn't a size. Use a number with k, m, g or t, such as 8G."),
+        ("1.5", "\"1.5\" isn't a whole number of bytes."),
+        ("99999999999t", "\"99999999999t\" is too large."),
+    ])
+    func rejects(input: String, reason: String) {
+        let failure = #expect(throws: ByteSize.Failure.self, "input \"\(input)\": expected an error") {
             try ByteSize.parse(input)
         }
+        #expect(failure?.description == reason, "input \"\(input)\": expected \"\(reason)\", got \"\(failure?.description ?? "no error")\"")
     }
 }
