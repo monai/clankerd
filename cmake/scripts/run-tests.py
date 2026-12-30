@@ -19,7 +19,7 @@ RESULT = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed")
 NO_TESTS = {"clankerd_network_ipc"}
 if sys.platform == "darwin":
     NO_TESTS |= {"clankerd_ffi", "clankerd_guestd", "clankerd_mcp", "libclankerd"}
-elif os.environ.get("CKBUILD_CHANNEL") == "stable":
+elif json.loads(Path(os.environ["CKBUILD_CHANNELS_FILE"]).read_text())["selected"] == "stable":
     NO_TESTS.add("clankerd_ffi")
 
 

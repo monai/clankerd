@@ -67,7 +67,7 @@ mod tests {
 
     #[test]
     fn archive_layout_finds_siblings_under_channel_directories() {
-        let layout = locate_layout(Path::new("/tmp/pfx/bin/vmctl"));
+        let layout = locate_layout(Path::new(&format!("/tmp/pfx/bin/{CLI_PROGRAM}")));
         assert_eq!(
             layout.vmspawn,
             Path::new(&format!(
@@ -96,7 +96,9 @@ mod tests {
 
     #[test]
     fn build_tree_layout_keeps_sibling_vmspawn_and_linux_arm64_guest() {
-        let layout = locate_layout(Path::new("/work/build/artifact/darwin-arm64/vmctl"));
+        let layout = locate_layout(Path::new(&format!(
+            "/work/build/artifact/darwin-arm64/{CLI_PROGRAM}"
+        )));
         assert_eq!(
             layout.vmspawn,
             Path::new("/work/build/artifact/darwin-arm64/clankerd-vmspawn")

@@ -20,7 +20,7 @@ libclankerd.workspace = true
 clankerd-proto.workspace = true
 libkrun-sys.workspace = true
 libc = "0.2.190"
-serde_json = "1.0.151"
+serde_json.workspace = true
 
 [build-dependencies]
-serde_json = "1.0.151"
+serde_json.workspace = true

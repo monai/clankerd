@@ -1,7 +1,3 @@
-//! Channel names, set at build time from CMake's `channels.json` (see
-//! `build-support/channels.rs`). Every crate takes program, helper, directory
-//! and signing names from here, never from literals.
-
 pub const CHANNEL: &str = env!("CKBUILD_CHANNEL");
 pub const IS_STABLE: bool = cfg!(clankerd_stable);
 pub const CLI_PROGRAM: &str = env!("CKBUILD_CLI_PROGRAM");

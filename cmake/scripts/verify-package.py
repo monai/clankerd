@@ -23,7 +23,6 @@ import sys
 import tarfile
 import tempfile
 
-# Filled by main() from the CMake-written channels file.
 CHANNELS = {}
 
 
@@ -96,10 +95,7 @@ def workspace_version(source: Path) -> str:
 
 
 def asset_base(channel: str, source: Path) -> str:
-    version = workspace_version(source)
-    if channel == "stable":
-        return f"clankerd-{version}-aarch64-apple-darwin"
-    return f"clankerd-dev-{version}-aarch64-apple-darwin"
+    return f"{CHANNELS[channel]['directory_name']}-{workspace_version(source)}-aarch64-apple-darwin"
 
 
 def expected_asset_names(base: str) -> set[str]:

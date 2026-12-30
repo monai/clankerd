@@ -57,7 +57,7 @@ def smoke(server, state, image, host_only_subnet=None):
             "capabilities": {},
             "clientInfo": {"name": "clankerd-smoke", "version": "1"},
         })
-        require(info["serverInfo"]["name"] == "clankerd-mcp", info)
+        require(info["serverInfo"]["name"] == server.name, info)
         send({"method": "notifications/initialized"})
         tools = {tool["name"] for tool in request("tools/list", {})["tools"]}
         required_tools = {

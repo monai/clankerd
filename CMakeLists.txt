@@ -10,8 +10,6 @@ set(CKBUILD_CHANNEL "dev" CACHE STRING "Build-time channel: stable or dev")
 if(NOT CKBUILD_CHANNEL STREQUAL "stable" AND NOT CKBUILD_CHANNEL STREQUAL "dev")
     message(FATAL_ERROR "CKBUILD_CHANNEL must be stable or dev, got ${CKBUILD_CHANNEL}")
 endif()
-# The only definition of channel names. Rust and verify-package.py read them
-# from channels.json in the build folder.
 foreach(channel stable dev)
     set(p "CKBUILD_${channel}_")
     if(channel STREQUAL "stable")

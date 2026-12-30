@@ -36,10 +36,12 @@ build/artifact-dev/darwin-arm64/vmctl-dev helper status --output json
 
 ### Channels
 
-`CKBUILD_CHANNEL=stable|dev` (dev by default) decides program names,
+The CMake variable `CKBUILD_CHANNEL` (`stable` or `dev`; the presets set it)
+selects the channel. `CMakeLists.txt` defines each channel's program names,
 helper label/Mach service/log, state/cache/runtime directory names, the
-automatic IPv4 pool, signing prefix and Roger Roger bundle ID — all from the
-compile-time channel module (`crates/clankerd-network-ipc/src/channel.rs`).
+automatic IPv4 pool, signing prefix and Roger Roger bundle ID, and writes them
+to `channels.json` in the build folder. Cargo build scripts read that file
+(`crates/clankerd-network-ipc/src/channel.rs` exposes the names to Rust).
 The `dev` and `stable` presets build both channels side by side:
 
 ```sh

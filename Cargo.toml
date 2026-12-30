@@ -16,6 +16,7 @@ libclankerd = { path = "crates/libclankerd" }
 clankerd-commands = { path = "crates/clankerd-commands" }
 clankerd-proto = { path = "crates/clankerd-proto" }
 libkrun-sys = { path = "crates/libkrun-sys" }
+serde_json = "1.0.151"
 
 [profile.dev]
 debug = false
