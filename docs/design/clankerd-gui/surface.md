@@ -253,7 +253,7 @@ Constraints:
 
 ## 6. Real usage patterns
 
-`v=build/artifact/darwin-arm64/vmctl`. Source: N=`/notes.txt`, R=README, D=`images/dind/README.md`, T=tests/scripts, M=`memory/mac-check/`. "Inferred" = composed from documented commands.
+`v=build/artifact/darwin-arm64/vmctl`. Source: N=`/notes.txt`, R=README, D=`images/dind/README.md`, T=tests/scripts. "Inferred" = composed from documented commands.
 
 | # | Scenario (source) | Commands |
 |---|---|---|
@@ -267,7 +267,7 @@ Constraints:
 | 8 | Docker-in-clankerd from a local registry (D) | `$v --insecure-registry localhost:5001 machine run -d --name dind --memory 2G -v dind-data:/storage localhost:5001/clankerd-dind` |
 | 9 | Run/shell inside DinD (D) | `$v machine exec dind docker run --rm hello-world; $v machine exec -it dind sh` |
 | 10 | Host Docker context needs the guest IPv4 (D) | `$v machine inspect dind \| jq -r '.[0].network_status.addresses[] \| select(contains(":") \| not)'` |
-| 11 | Wait for an address after start (M `verify.sh:124`) | `until $v machine exec M ip -4 -o addr show dev eth0 \| grep 'inet '; do …` |
+| 11 | Wait for an address after start | `until $v machine exec M ip -4 -o addr show dev eth0 \| grep 'inet '; do …` |
 | 12 | Connect machines on a team network (R) | `$v network create --mode shared team; $v machine run -d --name worker --network team debian:trixie; $v network inspect team` |
 | 13 | Chosen subnets (R) | `$v network create --subnet 192.168.120.0/24 --subnet fd42:1::/64 lab` |
 | 14 | Join the LAN (R) | `$v network create --mode bridged --bridge-interface en0 lan` |
