@@ -25,10 +25,50 @@ struct MachineCreateCatalog: Sendable {
         images.flatMap(\.references).sorted()
     }
 
+    /// The cached image the engine resolves `text` to: by ID or ID prefix, else by canonical reference.
     func image(named text: String) -> OciImageRecord? {
-        let last = text.split(separator: "/", omittingEmptySubsequences: false).last ?? ""
-        let reference = last.contains(":") || last.contains("@") ? text : "\(text):latest"
-        return images.first { $0.references.contains { $0 == reference || $0.hasSuffix("/\(reference)") } }
+        if let image = images.first(where: { $0.id == text }) { return image }
+        let hex = Self.hex(text)
+        if hex.count >= 6, hex.allSatisfy(\.isHexDigit), let image = images.first(where: { Self.hex($0.id).hasPrefix(hex) }) {
+            return image
+        }
+        guard let name = Self.canonicalReference(text) else { return nil }
+        return images.first { $0.references.contains(name) }
+    }
+
+    /// Whether creating from `image` pulls it first.
+    func willPull(image text: String, policy: PullPolicy) -> Bool {
+        switch policy {
+        case .always: true
+        case .never: false
+        case .missing: image(named: text) == nil
+        }
+    }
+
+    private static func hex(_ text: String) -> String {
+        String(text.split(separator: ":").last ?? "")
+    }
+
+    /// `registry/repository:tag` with Docker Hub, `library/` and `latest` filled in, as the engine names references.
+    private static func canonicalReference(_ text: String) -> String? {
+        var rest = Substring(text)
+        var digest = ""
+        if let at = rest.firstIndex(of: "@") {
+            digest = String(rest[at...])
+            rest = rest[..<at]
+        }
+        var parts = rest.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !parts.contains(""), !parts.isEmpty else { return nil }
+        var registry = "docker.io"
+        if parts.count > 1, let first = parts.first, first.contains(".") || first.contains(":") || first == "localhost" {
+            registry = first == "index.docker.io" ? "docker.io" : first
+            parts.removeFirst()
+        }
+        if registry == "docker.io", parts.count == 1 { parts.insert("library", at: 0) }
+        var path = parts.joined(separator: "/")
+        let last = parts.last ?? ""
+        if !last.contains(":"), digest.isEmpty { path += ":latest" }
+        return "\(registry)/\(path)\(digest)"
     }
 
     func defaults(ofImageNamed text: String) -> ImageDefaults? {
@@ -51,13 +91,41 @@ struct MachineCreateCatalog: Sendable {
 }
 
 enum ShellWords {
-    static func split(_ text: String) -> [String] {
+    enum Problem: Error {
+        case unterminatedQuote
+        case trailingBackslash
+
+        var message: String {
+            switch self {
+            case .unterminatedQuote: "The command has a quote that is never closed."
+            case .trailingBackslash: "The command ends with a backslash that escapes nothing."
+            }
+        }
+    }
+
+    /// Splits on whitespace. Single quotes keep everything; double quotes keep everything but `\"` and `\\`; a backslash
+    /// outside single quotes escapes the next character.
+    static func split(_ text: String) throws -> [String] {
+        let characters = Array(text)
         var words: [String] = []
         var word = ""
         var inWord = false
         var quote: Character?
-        for character in text {
-            if let open = quote {
+        var index = 0
+        while index < characters.count {
+            let character = characters[index]
+            index += 1
+            if character == "\\", quote != "'" {
+                guard index < characters.count else { throw Problem.trailingBackslash }
+                let next = characters[index]
+                if quote == "\"", next != "\"", next != "\\" {
+                    word.append(character)
+                } else {
+                    word.append(next)
+                    index += 1
+                }
+                inWord = true
+            } else if let open = quote {
                 if character == open { quote = nil } else { word.append(character) }
             } else if character == "'" || character == "\"" {
                 quote = character
@@ -71,6 +139,7 @@ enum ShellWords {
                 inWord = true
             }
         }
+        if quote != nil { throw Problem.unterminatedQuote }
         if inWord { words.append(word) }
         return words
     }

@@ -17,7 +17,7 @@ pub fn generate(contract: &Value, overlay: &str) -> Result<Vec<(String, String)>
     }
     Ok(vec![
         ("Arguments.swift".to_owned(), swift::arguments(&overlay)),
-        ("Forms.swift".to_owned(), swift::forms(&overlay)),
+        ("Forms.swift".to_owned(), swift::forms(&contract, &overlay)),
         ("Pages.swift".to_owned(), swift::pages(&contract, &overlay)),
         ("Menus.swift".to_owned(), swift::menus(&overlay)),
     ])

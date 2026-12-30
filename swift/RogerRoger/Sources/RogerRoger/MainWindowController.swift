@@ -2,6 +2,7 @@ import AppKit
 import ClankerdFFI
 
 final class MainWindowController: NSWindowController, NSToolbarItemValidation, NSMenuItemValidation, NSWindowDelegate, EngineStoreObserver {
+    private static let addIdentifier = "toolbar.add"
     private let store: EngineStore
     private let content: ContentViewController
     private let splitViewController = NSSplitViewController()
@@ -81,7 +82,9 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             uniqueKeysWithValues: [machine.start, machine.stop, machine.shell, machine.kill].map { ($0.toolbarIdentifier, $0) })
         let factory = ToolbarFactory(
             groupLabel: "Machine", center: [start, stop, shell], extras: [kill],
-            add: ToolbarAdd(id: "toolbar.add", label: MenuCommands.File.newMachine.label, primary: { [unowned self] in newMachine(nil) }, menu: nil),
+            add: ToolbarAdd(
+                id: Self.addIdentifier, label: MenuCommands.File.newMachine.label,
+                primary: { [unowned self] in if let action = addAction(for: store.page) { _ = perform(action, with: nil) } }, menu: nil),
             validator: self)
         factory.install(on: window, identifier: "main", title: SidebarPage.machines.title, subtitle: "")
         toolbarFactory = factory
@@ -91,23 +94,34 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         command.eligible(from: content.selectedMachines, pending: store.pending).map(\.name)
     }
 
+    /// The action of the toolbar's "+" on `page`; pages without an add action leave it disabled.
+    private func addAction(for page: SidebarPage) -> Selector? {
+        switch page {
+        case .machines, .running: #selector(newMachine)
+        default: nil
+        }
+    }
+
+    /// No command runs under a sheet.
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        commandsByToolbarIdentifier[item.itemIdentifier.rawValue].map { !eligibleNames($0).isEmpty } ?? true
+        guard window?.attachedSheet == nil else { return false }
+        if item.itemIdentifier.rawValue == Self.addIdentifier { return addAction(for: store.page) != nil }
+        return commandsByToolbarIdentifier[item.itemIdentifier.rawValue].map { !eligibleNames($0).isEmpty } ?? true
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(newMachine) { return window?.attachedSheet == nil }
+        guard window?.attachedSheet == nil else { return false }
         return item.action.flatMap { commandsBySelector[$0] }.map { !eligibleNames($0).isEmpty } ?? true
     }
 
     @objc func newMachine(_ sender: Any?) {
         guard let window, window.attachedSheet == nil else { return }
         let sheet = MachineCreateSheet(store: store)
-        sheet.onCreated = { [unowned self] name in
-            sidebar.select(.machines)
-            content.reveal(key: name, on: .machines)
+        sheet.onCreated = { [weak self] name in
+            self?.sidebar.select(.machines)
+            self?.content.reveal(key: name, on: .machines)
         }
-        sheet.onClose = { [unowned self] in machineSheet = nil }
+        sheet.onClose = { [weak self] in self?.machineSheet = nil }
         machineSheet = sheet
         sheet.begin(on: window)
     }

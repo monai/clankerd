@@ -7,7 +7,7 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
     private let addHasMenu = NSButton(checkboxWithTitle: "Add menu", target: nil, action: nil)
     private let addMenu = NSMenu()
     private var toolbarFactory: ToolbarFactory?
-    private var hideProgress: (() -> Void)?
+    private var hideProgress: ((@escaping () -> Void) -> Void)?
 
     init() {
         let window = NSWindow(
@@ -196,7 +196,7 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
         guard hideProgress == nil else { return }
         hideProgress = ProgressSheet.present(on: window!, id: "progress", title: "Pulling image", note: "The pull cannot be cancelled.")
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
-            self?.hideProgress?()
+            self?.hideProgress?({})
             self?.hideProgress = nil
         }
     }

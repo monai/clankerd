@@ -54,7 +54,7 @@ pub fn arguments(overlay: &Overlay) -> String {
     out
 }
 
-pub fn forms(overlay: &Overlay) -> String {
+pub fn forms(contract: &Contract, overlay: &Overlay) -> String {
     let mut components: Vec<String> = overlay
         .forms
         .values()
@@ -66,7 +66,7 @@ pub fn forms(overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
     let _ = write!(
         out,
-        "\nenum FormComponent {{\n    case {}\n}}\n\nstruct FormField {{\n    let argument: Argument\n    let component: FormComponent\n    let tab: String\n}}\n\nstruct FormSpec {{\n    let id: String\n    let title: String\n    let confirm: String\n    let tabs: [String]\n    let fields: [FormField]\n}}\n\nenum Forms {{\n",
+        "\nenum FormComponent {{\n    case {}\n}}\n\nstruct FormField {{\n    let argument: Argument\n    let component: FormComponent\n    let tab: String\n    /// From the contract: the command fails without it.\n    let isRequired: Bool\n    /// The contract's effective default, as text.\n    let defaultValue: String?\n    /// The contract's accepted values, in order.\n    let choices: [String]\n}}\n\nstruct FormSpec {{\n    let id: String\n    let title: String\n    let confirm: String\n    let tabs: [String]\n    let fields: [FormField]\n}}\n\nenum Forms {{\n",
         components.join(", ")
     );
     for (action, form) in &overlay.forms {
@@ -82,12 +82,22 @@ pub fn forms(overlay: &Overlay) -> String {
         );
         for name in &form.fields {
             let placement = &overlay.arguments[name];
+            let (_, argument) = name.rsplit_once('.').unwrap_or_default();
+            let detail = &contract.actions[action].details[argument];
             let _ = writeln!(
                 out,
-                "            FormField(argument: Arguments.{}, component: .{}, tab: {}),",
+                "            FormField(\n                argument: Arguments.{}, component: .{}, tab: {},\n                isRequired: {}, defaultValue: {}, choices: [{}]),",
                 camel(&name.replace('.', "_")),
                 camel(&placement.component),
-                literal(placement.tab.as_deref().unwrap_or_default())
+                literal(placement.tab.as_deref().unwrap_or_default()),
+                detail.required,
+                detail.default.as_deref().map_or("nil".to_owned(), literal),
+                detail
+                    .values
+                    .iter()
+                    .map(|value| literal(value))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
         }
         out.push_str("        ])\n");

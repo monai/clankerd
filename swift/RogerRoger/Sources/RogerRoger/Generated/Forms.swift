@@ -9,6 +9,12 @@ struct FormField {
     let argument: Argument
     let component: FormComponent
     let tab: String
+    /// From the contract: the command fails without it.
+    let isRequired: Bool
+    /// The contract's effective default, as text.
+    let defaultValue: String?
+    /// The contract's accepted values, in order.
+    let choices: [String]
 }
 
 struct FormSpec {
@@ -24,21 +30,53 @@ enum Forms {
         id: "machine.create", title: "New Machine", confirm: "Create",
         tabs: ["General", "Storage", "Network", "Advanced"],
         fields: [
-            FormField(argument: Arguments.machineCreateName, component: .text, tab: "General"),
-            FormField(argument: Arguments.machineCreateImage, component: .imageReference, tab: "General"),
-            FormField(argument: Arguments.machineCreateCmd, component: .imageOverride, tab: "General"),
-            FormField(argument: Arguments.machineCreateCpus, component: .integer, tab: "General"),
-            FormField(argument: Arguments.machineCreateMemory, component: .byteSize, tab: "General"),
-            FormField(argument: Arguments.machineCreateEnv, component: .keyValue, tab: "General"),
-            FormField(argument: Arguments.machineCreateUser, component: .imageOverride, tab: "General"),
-            FormField(argument: Arguments.machineCreateWorkdir, component: .imageOverride, tab: "General"),
-            FormField(argument: Arguments.machineCreateMount, component: .mountList, tab: "Storage"),
-            FormField(argument: Arguments.machineCreateNetwork, component: .networkPicker, tab: "Network"),
-            FormField(argument: Arguments.machineCreateEntrypoint, component: .entrypoint, tab: "Advanced"),
-            FormField(argument: Arguments.machineCreateStopSignal, component: .imageOverride, tab: "Advanced"),
-            FormField(argument: Arguments.machineCreateTty, component: .toggle, tab: "Advanced"),
-            FormField(argument: Arguments.machineCreateInteractive, component: .toggle, tab: "Advanced"),
-            FormField(argument: Arguments.machineCreatePull, component: .pullPolicy, tab: "Advanced"),
-            FormField(argument: Arguments.machineCreateSocket, component: .socketList, tab: "Advanced"),
+            FormField(
+                argument: Arguments.machineCreateName, component: .text, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreateImage, component: .imageReference, tab: "General",
+                isRequired: true, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreateCmd, component: .imageOverride, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreateCpus, component: .integer, tab: "General",
+                isRequired: false, defaultValue: "2", choices: []),
+            FormField(
+                argument: Arguments.machineCreateMemory, component: .byteSize, tab: "General",
+                isRequired: false, defaultValue: "1073741824", choices: []),
+            FormField(
+                argument: Arguments.machineCreateEnv, component: .keyValue, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreateUser, component: .imageOverride, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreateWorkdir, component: .imageOverride, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreateMount, component: .mountList, tab: "Storage",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreateNetwork, component: .networkPicker, tab: "Network",
+                isRequired: false, defaultValue: "default", choices: []),
+            FormField(
+                argument: Arguments.machineCreateEntrypoint, component: .entrypoint, tab: "Advanced",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreateStopSignal, component: .imageOverride, tab: "Advanced",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreateTty, component: .toggle, tab: "Advanced",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreateInteractive, component: .toggle, tab: "Advanced",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineCreatePull, component: .pullPolicy, tab: "Advanced",
+                isRequired: false, defaultValue: "missing", choices: ["missing", "always", "never"]),
+            FormField(
+                argument: Arguments.machineCreateSocket, component: .socketList, tab: "Advanced",
+                isRequired: false, defaultValue: nil, choices: []),
         ])
 }

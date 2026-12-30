@@ -5,6 +5,7 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private let errorLabel = NSTextField.message(color: .systemRed)
     private let bar = AddRemoveBar(width: 420)
     private(set) var rows: [(String, String)] = []
+    var onChange: (() -> Void)?
 
     init(columns: [(title: String, placeholder: String)], rows: [(String, String)] = []) {
         super.init(frame: .zero)
@@ -25,8 +26,8 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
         scroll.borderType = .bezelBorder
         scroll.widthAnchor.constraint(equalToConstant: 420).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 110).isActive = true
-        bar.onAdd = { [unowned self] in add() }
-        bar.onRemove = { [unowned self] in remove() }
+        bar.onAdd = { [weak self] in self?.add() }
+        bar.onRemove = { [weak self] in self?.remove() }
         bar.canRemove = false
         for view in [scroll, bar, errorLabel] { addArrangedSubview(view) }
         setCustomSpacing(0, after: scroll)
@@ -42,6 +43,8 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private var placeholders: [String] = []
 
     func errorText() -> String? { nil }
+
+    var isValid: Bool { errorText() == nil }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
@@ -88,6 +91,7 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
         let text = errorText()
         errorLabel.stringValue = text ?? ""
         errorLabel.isHidden = text == nil
+        onChange?()
     }
 }
 
@@ -99,7 +103,14 @@ final class KeyValueTable: PairTable {
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
 
+    /// The `KEY=value` strings, skipping blank rows.
+    var specs: [String] {
+        rows.filter { !$0.0.isEmpty || !$0.1.isEmpty }.map { "\($0.0)=\($0.1)" }
+    }
+
     override func errorText() -> String? {
+        if rows.contains(where: { $0.0.isEmpty && !$0.1.isEmpty }) { return "Each variable needs a name." }
+        if rows.contains(where: { $0.0.contains("=") }) { return "A name can't contain =." }
         var seen = Set<String>()
         let duplicate = rows.map(\.0).filter { !$0.isEmpty }.first { !seen.insert($0).inserted }
         return duplicate.map { "Duplicate key \"\($0)\"." }
@@ -113,4 +124,16 @@ final class SocketBindingList: PairTable {
 
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
+
+    /// The `machine create --socket` values.
+    var specs: [String] {
+        rows.map { "host=\($0.0),guest=\($0.1)" }
+    }
+
+    /// The value separates its fields with commas and has no quoting.
+    override func errorText() -> String? {
+        if rows.contains(where: { $0.0.isEmpty || $0.1.isEmpty }) { return "Each socket needs a host path and a path in the machine." }
+        if rows.contains(where: { $0.0.contains(",") || $0.1.contains(",") }) { return "A comma in a socket path isn't supported." }
+        return nil
+    }
 }

@@ -1,19 +1,46 @@
 import AppKit
 
+/// A form control that can be incomplete or wrong. The form disables its confirm button until every input is valid.
+protocol FormInput: NSView {
+    var isValid: Bool { get }
+}
+
+extension ByteSizeField: FormInput {
+    var isValid: Bool {
+        if case .invalid = state { false } else { true }
+    }
+}
+
+extension IntegerField: FormInput {
+    var isValid: Bool { state != .invalid }
+}
+
+extension MountList: FormInput {}
+extension PairTable: FormInput {}
+extension EntrypointField: FormInput {}
+
 enum FormControls {
-    static func make(_ component: FormComponent, label: String) -> NSView {
-        switch component {
-        case .text: textField(width: 240)
-        case .imageReference: NSComboBox().sized(width: 320)
-        case .imageOverride: ImageOverrideField(imageValue: "")
-        case .integer: IntegerField()
-        case .byteSize: ByteSizeField()
-        case .keyValue: KeyValueTable()
-        case .mountList: MountList()
-        case .socketList: SocketBindingList()
-        case .entrypoint: EntrypointField(imageValue: nil)
-        case .toggle: NSButton(checkboxWithTitle: label, target: nil, action: nil)
-        case .networkPicker, .pullPolicy: NSPopUpButton()
+    static func make(_ field: FormField) -> NSView {
+        let defaultValue = field.defaultValue
+        switch field.component {
+        case .text: return textField(width: 240)
+        case .imageReference: return NSComboBox().sized(width: 320)
+        case .imageOverride: return ImageOverrideField(imageValue: "")
+        case .integer:
+            let control = IntegerField()
+            control.field.placeholderString = defaultValue
+            return control
+        case .byteSize:
+            let control = ByteSizeField()
+            if let bytes = defaultValue.flatMap({ UInt64($0) }) { control.field.placeholderString = Format.bytes(bytes) }
+            return control
+        case .keyValue: return KeyValueTable()
+        case .mountList: return MountList()
+        case .socketList: return SocketBindingList()
+        case .entrypoint: return EntrypointField(imageValue: nil)
+        case .toggle: return NSButton(checkboxWithTitle: field.argument.label, target: nil, action: nil)
+        case .networkPicker: return NetworkPopUp(defaultName: defaultValue)
+        case .pullPolicy: return PullPolicyPopUp(choices: field.choices, defaultValue: defaultValue)
         }
     }
 

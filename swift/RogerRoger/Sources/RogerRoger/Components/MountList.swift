@@ -1,21 +1,37 @@
 import AppKit
 
 struct Mount: Equatable {
-    enum Kind { case bind, volume }
+    enum Kind: String { case bind, volume }
     var kind: Kind
     var source: String
     var target = ""
     var readOnly = false
+
+    /// The `machine create --mount` value. Only bind mounts can be read-only.
+    var spec: String {
+        "type=\(kind.rawValue),source=\(source),target=\(target)" + (kind == .bind && readOnly ? ",readonly" : "")
+    }
+
+    /// Why the mount can't be sent, or nil. The mount value separates its fields with commas and has no quoting.
+    var problem: String? {
+        if source.isEmpty || target.isEmpty { return "Each mount needs a source and a path in the machine." }
+        if source.contains(",") || target.contains(",") { return "A comma in a mount path isn't supported." }
+        return nil
+    }
 }
 
 final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     private(set) var mounts: [Mount] {
-        didSet { onChange?() }
+        didSet {
+            showProblem()
+            onChange?()
+        }
     }
     var onChange: (() -> Void)?
     private let table = NSTableView()
     private let list = DropScrollView()
     private let bar = AddRemoveBar(width: 520)
+    private let errorLabel = NSTextField.message(color: .systemRed)
 
     init(mounts: [Mount] = []) {
         self.mounts = mounts
@@ -33,7 +49,7 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         list.documentView = table
         list.hasVerticalScroller = true
         list.borderType = .bezelBorder
-        list.onDrop = { [unowned self] urls in addBinds(urls) }
+        list.onDrop = { [weak self] urls in self?.addBinds(urls) }
         list.widthAnchor.constraint(equalToConstant: 520).isActive = true
         list.heightAnchor.constraint(equalToConstant: 160).isActive = true
 
@@ -41,14 +57,27 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         menu.addItem(withTitle: "Add Folder…", action: #selector(addFolder), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Add Volume", action: #selector(addVolume), keyEquivalent: "").target = self
         bar.addMenu = menu
-        bar.onRemove = { [unowned self] in removeSelected() }
+        bar.onRemove = { [weak self] in self?.removeSelected() }
         bar.canRemove = false
-        for view in [list, bar] { addArrangedSubview(view) }
+        errorLabel.isHidden = true
+        for view in [list, bar, errorLabel] { addArrangedSubview(view) }
+        setCustomSpacing(4, after: bar)
         refresh()
+        showProblem()
     }
 
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
+
+    var isValid: Bool {
+        mounts.allSatisfy { $0.problem == nil }
+    }
+
+    private func showProblem() {
+        let problem = mounts.lazy.compactMap(\.problem).first
+        errorLabel.stringValue = problem ?? ""
+        errorLabel.isHidden = problem == nil
+    }
 
     private func refresh() {
         table.reloadData()
@@ -79,9 +108,12 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         target.placeholderString = "Path in machine"
         target.delegate = self
         target.widthAnchor.constraint(equalToConstant: 160).isActive = true
-        let readOnly = NSButton(checkboxWithTitle: "Read-only", target: self, action: #selector(readOnlyToggled))
-        readOnly.state = mount.readOnly ? .on : .off
-        let stack = NSStackView(views: [icon, source, arrow, target, readOnly])
+        let stack = NSStackView(views: [icon, source, arrow, target])
+        if isBind {
+            let readOnly = NSButton(checkboxWithTitle: "Read-only", target: self, action: #selector(readOnlyToggled))
+            readOnly.state = mount.readOnly ? .on : .off
+            stack.addArrangedSubview(readOnly)
+        }
         stack.alignment = .centerY
         return stack
     }

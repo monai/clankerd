@@ -3,7 +3,9 @@ import AppKit
 final class FormView: NSStackView {
     let confirmButton: NSButton
     let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    var isComplete: () -> Bool = { true }
+    /// A rule of the form beyond its inputs'.
+    var isValid: () -> Bool = { true }
+    var onEdit: () -> Void = {}
     var onConfirm: () -> Void = {}
     var onCancel: () -> Void = {}
     var isBusy = false {
@@ -12,14 +14,13 @@ final class FormView: NSStackView {
             revalidate()
         }
     }
-    private let tabView = NSTabView()
-    private let tabStrip = NSStackView()
-    private var tabButtons: [NSButton] = []
+    private let spec: FormSpec
     private let errorLabel = NSTextField.message(color: .systemRed)
     private var controls: [String: NSView] = [:]
     private var cells: [String: NSStackView] = [:]
 
     init(spec: FormSpec) {
+        self.spec = spec
         confirmButton = NSButton(title: spec.confirm, target: nil, action: nil)
         super.init(frame: .zero)
         orientation = .vertical
@@ -29,25 +30,12 @@ final class FormView: NSStackView {
 
         let title = NSTextField(labelWithString: spec.title)
         title.font = .boldSystemFont(ofSize: NSFont.systemFontSize + 2)
-        for tab in spec.tabs {
-            let item = NSTabViewItem(identifier: tab)
-            item.label = tab
-            item.view = tabContent(spec.fields.filter { $0.tab == tab })
-            tabView.addTabViewItem(item)
-        }
-        tabView.tabViewType = .noTabsNoBorder
-        tabStrip.spacing = 4
-        for (index, tab) in spec.tabs.enumerated() {
-            let button = NSButton(title: tab, target: self, action: #selector(tabSelected))
-            button.setButtonType(.pushOnPushOff)
-            button.bezelStyle = .texturedRounded
-            button.tag = index
-            button.widthAnchor.constraint(equalToConstant: 90).isActive = true
-            button.setAccessibilityIdentifier("sheet.\(spec.id).tab.\(tab.lowercased())")
-            tabButtons.append(button)
-            tabStrip.addArrangedSubview(button)
-        }
-        tabButtons[0].state = .on
+        let tabs = TabbedView(
+            tabs: spec.tabs.map { tab in
+                TabSpec(
+                    title: tab, identifier: "sheet.\(spec.id).tab.\(tab.lowercased())",
+                    content: tabContent(spec.fields.filter { $0.tab == tab }))
+            }, contentSize: NSSize(width: 680, height: 440))
         errorLabel.preferredMaxLayoutWidth = 640
         errorLabel.isHidden = true
         errorLabel.setAccessibilityIdentifier("sheet.\(spec.id).error")
@@ -64,14 +52,12 @@ final class FormView: NSStackView {
         spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         let buttons = NSStackView(views: [spacer, cancelButton, confirmButton])
 
-        for view in [title, tabStrip, tabView, errorLabel, buttons] { addArrangedSubview(view) }
+        for view in [title, tabs, errorLabel, buttons] { addArrangedSubview(view) }
         title.setContentHuggingPriority(.required, for: .horizontal)
         setCustomSpacing(8, after: title)
-        tabView.widthAnchor.constraint(equalToConstant: 680).isActive = true
-        trailingAnchor.constraint(equalTo: tabView.trailingAnchor, constant: edgeInsets.right).isActive = true
-        tabView.heightAnchor.constraint(equalToConstant: 440).isActive = true
-        buttons.widthAnchor.constraint(equalTo: tabView.widthAnchor).isActive = true
-        errorLabel.widthAnchor.constraint(equalTo: tabView.widthAnchor).isActive = true
+        trailingAnchor.constraint(equalTo: tabs.trailingAnchor, constant: edgeInsets.right).isActive = true
+        buttons.widthAnchor.constraint(equalTo: tabs.widthAnchor).isActive = true
+        errorLabel.widthAnchor.constraint(equalTo: tabs.widthAnchor).isActive = true
         revalidate()
     }
 
@@ -92,14 +78,17 @@ final class FormView: NSStackView {
     }
 
     func revalidate() {
-        let invalid = controls.values.contains { control in
-            switch control {
-            case let field as ByteSizeField: if case .invalid = field.state { true } else { false }
-            case let field as IntegerField: field.state == .invalid
-            default: false
-            }
+        let inputsValid = controls.values.allSatisfy { ($0 as? FormInput)?.isValid ?? true }
+        let required = spec.fields.filter(\.isRequired).allSatisfy { field in
+            guard let text = controls[field.argument.id] as? NSTextField else { return true }
+            return !text.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
         }
-        confirmButton.isEnabled = !isBusy && !invalid && isComplete()
+        confirmButton.isEnabled = !isBusy && inputsValid && required && isValid()
+    }
+
+    private func edited() {
+        revalidate()
+        onEdit()
     }
 
     private func tabContent(_ fields: [FormField]) -> NSView {
@@ -107,10 +96,9 @@ final class FormView: NSStackView {
         grid.rowSpacing = 10
         grid.columnSpacing = 8
         for field in fields {
-            let control = FormControls.make(field.component, label: field.argument.label)
+            let control = FormControls.make(field)
             FormControls.identify(control, as: field.argument.id, label: field.argument.label)
-            (control as? ByteSizeField)?.onChange = { [unowned self] _ in revalidate() }
-            (control as? IntegerField)?.onChange = { [unowned self] _ in revalidate() }
+            watch(control)
             controls[field.argument.id] = control
             let cell = verticalStack([control], spacing: 6)
             cells[field.argument.id] = cell
@@ -130,10 +118,17 @@ final class FormView: NSStackView {
         return content
     }
 
-    @objc private func tabSelected(_ sender: NSButton) {
-        tabButtons.forEach { $0.state = $0 === sender ? .on : .off }
-        tabView.selectTabViewItem(at: sender.tag)
+    private func watch(_ control: NSView) {
+        switch control {
+        case let field as ByteSizeField: field.onChange = { [weak self] _ in self?.edited() }
+        case let field as IntegerField: field.onChange = { [weak self] _ in self?.edited() }
+        case let list as MountList: list.onChange = { [weak self] in self?.edited() }
+        case let table as PairTable: table.onChange = { [weak self] in self?.edited() }
+        case let field as EntrypointField: field.onChange = { [weak self] in self?.edited() }
+        default: break
+        }
     }
+
     @objc private func confirmClicked() { onConfirm() }
     @objc private func cancelClicked() { onCancel() }
 }

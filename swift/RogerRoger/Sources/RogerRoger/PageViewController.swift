@@ -16,7 +16,9 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     private let store: EngineStore
     private let table = RowTable()
     private var rows: [PageRow] = []
+    /// The row to select once it appears; dropped after the next render or when the user selects.
     private var revealKey: String?
+    private var isRendering = false
 
     init(page: SidebarPage, store: EngineStore) {
         self.page = page
@@ -51,11 +53,14 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     func render() {
+        isRendering = true
+        defer { isRendering = false }
         let selected = Set(selectedKeys)
         rows = store.rows
         table.reloadData()
         table.selectRowIndexes(IndexSet(rows.indices.filter { selected.contains(rows[$0].key) }), byExtendingSelection: false)
         revealPending()
+        revealKey = nil
         onSelectionChange()
     }
 
@@ -97,6 +102,7 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
+        if !isRendering { revealKey = nil }
         onSelectionChange()
     }
 }

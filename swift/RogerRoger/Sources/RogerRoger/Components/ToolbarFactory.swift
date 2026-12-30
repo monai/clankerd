@@ -45,6 +45,15 @@ final class ToolbarItem: NSToolbarItem {
     @objc private func fire() { handler() }
 }
 
+/// The "+" item: the validator decides whether it is enabled.
+final class AddToolbarItem: NSMenuToolbarItem {
+    weak var validator: NSToolbarItemValidation?
+
+    override func validate() {
+        isEnabled = validator?.validateToolbarItem(self) ?? true
+    }
+}
+
 final class ToolbarGroupItem: NSToolbarItemGroup {
     init(identifier: NSToolbarItem.Identifier, label: String, items: [ToolbarItem]) {
         super.init(itemIdentifier: identifier)
@@ -146,7 +155,8 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         case Self.centerGroup:
             return ToolbarGroupItem(identifier: identifier, label: groupLabel, items: center.map { ToolbarItem($0, validator: validator) })
         case NSToolbarItem.Identifier(addSpec.id):
-            let item = NSMenuToolbarItem(itemIdentifier: identifier)
+            let item = AddToolbarItem(itemIdentifier: identifier)
+            item.validator = validator
             item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: addSpec.label)
             item.label = addSpec.label
             item.paletteLabel = addSpec.label

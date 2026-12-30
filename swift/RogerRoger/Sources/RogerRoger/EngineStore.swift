@@ -118,25 +118,34 @@ final class EngineStore {
             failures = [describe(error)]
         }
         owned.forEach { pending[$0] = nil }
+        await refreshInBackground()
         notify()
         return failures
     }
 
+    /// Runs `call` on the engine. It doesn't refresh: callers that change state do.
     func perform<T: Sendable>(_ call: @escaping @Sendable (ClankerdEngine) throws -> T) async throws -> T {
         let engine = try await openEngine()
-        let result = await Task.detached { Result { try call(engine) } }.value
-        await refreshInBackground()
-        return try result.get()
+        return try await Task.detached { try call(engine) }.value
     }
 
+    /// Creates the machine and returns its name. An unexpected reply is a failure, not a crash.
     func createMachine(_ args: MachineCreateArgs) async -> Result<String, Failure> {
+        let result: Result<String, Failure>
         do {
-            let operation = try await perform { try $0.machineCreate(args: args) }[0]
-            if let error = operation.error { return .failure(Failure(message: error.message)) }
-            return .success(operation.target!)
+            let operations = try await perform { try $0.machineCreate(args: args) }
+            if let error = operations.first?.error {
+                result = .failure(Failure(message: error.message))
+            } else if operations.count == 1, let name = operations[0].target {
+                result = .success(name)
+            } else {
+                result = .failure(Failure(message: "The engine's reply to create was not one machine: \(operations.count) results."))
+            }
         } catch {
-            return .failure(Failure(message: describe(error)))
+            result = .failure(Failure(message: describe(error)))
         }
+        await refreshInBackground()
+        return result
     }
 
     private func notify() {

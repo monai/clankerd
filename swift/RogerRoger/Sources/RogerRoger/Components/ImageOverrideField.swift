@@ -34,7 +34,17 @@ final class EntrypointField: NSStackView, NSTextFieldDelegate {
     let isReadOnly: Bool
 
     var choice: EntrypointChoice {
-        didSet { update() }
+        didSet {
+            update()
+            onChange?()
+        }
+    }
+    var onChange: (() -> Void)?
+
+    /// A custom entrypoint needs a command.
+    var isValid: Bool {
+        if case .custom(let command) = choice { return !command.trimmingCharacters(in: .whitespaces).isEmpty }
+        return true
     }
 
     init(imageValue: String?, choice: EntrypointChoice = .imageDefault, isReadOnly: Bool = false) {

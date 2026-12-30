@@ -16,8 +16,16 @@ pub struct Node {
     pub nullable: bool,
 }
 
+/// What the contract says about one argument, for the forms.
+pub struct Detail {
+    pub required: bool,
+    pub default: Option<String>,
+    pub values: Vec<String>,
+}
+
 pub struct Action {
     pub arguments: Vec<String>,
+    pub details: BTreeMap<String, Detail>,
     pub schema: Option<String>,
 }
 
@@ -44,16 +52,35 @@ impl Contract {
             for action in commands(resource)? {
                 let name = text(&action["name"], "action name")?;
                 let mut arguments = Vec::new();
+                let mut details = BTreeMap::new();
                 for argument in action["arguments"]
                     .as_array()
                     .ok_or("contract: no arguments")?
                 {
-                    arguments.push(text(&argument["name"], "argument name")?);
+                    let name = text(&argument["name"], "argument name")?;
+                    let scalar = |value: &Value| match value {
+                        Value::String(text) => Some(text.clone()),
+                        Value::Number(number) => Some(number.to_string()),
+                        _ => None,
+                    };
+                    details.insert(
+                        name.clone(),
+                        Detail {
+                            required: argument["required"] == true,
+                            default: scalar(&argument["effective_default"]["value"]),
+                            values: argument["values"]
+                                .as_array()
+                                .map(|values| values.iter().filter_map(scalar).collect())
+                                .unwrap_or_default(),
+                        },
+                    );
+                    arguments.push(name);
                 }
                 actions.insert(
                     format!("{resource_name}.{name}"),
                     Action {
                         arguments,
+                        details,
                         schema: action["result"]["schema"].as_str().map(str::to_owned),
                     },
                 );
