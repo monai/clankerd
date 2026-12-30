@@ -14,6 +14,10 @@ pub enum MachineStatus {
     Dead,
 }
 
+impl MachineStatus {
+    pub const ALL: [Self; 4] = [Self::Created, Self::Running, Self::Exited, Self::Dead];
+}
+
 impl std::fmt::Display for MachineStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {

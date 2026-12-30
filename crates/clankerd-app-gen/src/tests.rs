@@ -30,3 +30,24 @@ fn a_contract_item_missing_from_the_overlay_fails_naming_it() {
     assert!(error.contains("machine.create.memory"), "{error}");
     assert!(error.contains("neither placed nor excluded"), "{error}");
 }
+
+#[test]
+fn a_status_word_without_a_contract_status_fails_naming_it() {
+    let overlay = OVERLAY.replace("dead = \"Dead\"", "zombie = \"Zombie\"");
+    let error = generate_with(&overlay).unwrap_err();
+    assert!(error.contains("status_words.state.zombie"), "{error}");
+    assert!(
+        error.contains("machine status `dead` has no word"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_column_source_that_does_not_fit_its_page_fails_naming_the_column() {
+    let overlay = OVERLAY.replace(
+        "{ id = \"name\", label = \"Name\", field = \"name\" }",
+        "{ id = \"name\", label = \"Name\", argument = \"machine.create.name\" }",
+    );
+    let error = generate_with(&overlay).unwrap_err();
+    assert!(error.contains("column `machines.name`"), "{error}");
+}

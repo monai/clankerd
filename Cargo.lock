@@ -332,6 +332,7 @@ name = "clankerd-app-gen"
 version = "0.1.0"
 dependencies = [
  "clankerd-commands",
+ "libclankerd",
  "serde",
  "serde_json",
  "toml",

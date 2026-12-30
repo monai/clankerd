@@ -1,11 +1,3 @@
-//! Codemod generating the Roger Roger Swift layer from the contract plus
-//! the overlay (`swift/RogerRoger/overlay.toml`).
-//!
-//! It fails, naming each item, when the overlay names something the contract
-//! lacks, or when a contract resource, action, argument or result field is
-//! neither placed nor excluded. Output is deterministic: overlay order, no
-//! iteration over unordered collections.
-
 mod contract;
 mod overlay;
 mod swift;
@@ -16,7 +8,6 @@ use contract::Contract;
 use overlay::Overlay;
 use serde_json::Value;
 
-/// The generated Swift files as `(file name, source)`.
 pub fn generate(contract: &Value, overlay: &str) -> Result<Vec<(String, String)>, String> {
     let overlay: Overlay = toml::from_str(overlay).map_err(|error| format!("overlay: {error}"))?;
     let contract = Contract::read(contract)?;
@@ -30,8 +21,6 @@ pub fn generate(contract: &Value, overlay: &str) -> Result<Vec<(String, String)>
     ])
 }
 
-/// Fail when hand-written Swift holds a string literal equal to a contract
-/// action or argument name or to an overlay label.
 pub fn check_hand_written(
     contract: &Value,
     overlay: &str,
@@ -103,14 +92,36 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
     let mut placed_resources: Vec<&str> = Vec::new();
 
     for page in &overlay.pages {
-        let Some(list) = &page.list else {
-            for column in &page.columns {
-                if let Some(name) = &column.argument
-                    && !argument(name)
-                {
-                    errors.push(unknown(name, "argument"));
-                }
+        for column in &page.columns {
+            let sources = [
+                column.field.is_some(),
+                column.argument.is_some(),
+                column.derived.is_some(),
+            ];
+            let fits = if page.list.is_some() {
+                column.argument.is_none()
+            } else {
+                column.field.is_none() && column.derived.is_none()
+            };
+            if sources.iter().filter(|set| **set).count() != 1 || !fits {
+                errors.push(format!(
+                    "column `{}.{}` needs exactly one of {}",
+                    page.id,
+                    column.id,
+                    if page.list.is_some() {
+                        "field, derived (the page has a list)"
+                    } else {
+                        "argument (the page has no list)"
+                    }
+                ));
             }
+            if let Some(name) = &column.argument
+                && !argument(name)
+            {
+                errors.push(unknown(name, "argument"));
+            }
+        }
+        let Some(list) = &page.list else {
             continue;
         };
         let Some(action) = contract.actions.get(list) else {
@@ -131,17 +142,6 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
         }
         let schema = action.schema.clone().unwrap_or_default();
         for column in &page.columns {
-            let sources = [
-                column.field.is_some(),
-                column.argument.is_some(),
-                column.derived.is_some(),
-            ];
-            if sources.iter().filter(|set| **set).count() != 1 {
-                errors.push(format!(
-                    "column `{}.{}` needs exactly one of field, argument, derived",
-                    page.id, column.id
-                ));
-            }
             if let Some(field) = &column.field {
                 let path = format!("{schema}.{field}");
                 if contract.results.contains_key(&path) {
@@ -150,11 +150,24 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
                     errors.push(unknown(&format!("result.{path}"), "result field"));
                 }
             }
-            if let Some(name) = &column.argument
-                && !argument(name)
-            {
-                errors.push(unknown(name, "argument"));
-            }
+        }
+    }
+    for status in libclankerd::MachineStatus::ALL.map(|status| status.to_string()) {
+        if !overlay.status_words.state.contains_key(&status) {
+            errors.push(format!(
+                "machine status `{status}` has no word in `[status_words.state]`"
+            ));
+        }
+    }
+    for status in overlay.status_words.state.keys() {
+        if !libclankerd::MachineStatus::ALL
+            .iter()
+            .any(|known| known.to_string() == *status)
+        {
+            errors.push(unknown(
+                &format!("status_words.state.{status}"),
+                "machine status",
+            ));
         }
     }
     for menu in &overlay.menus {

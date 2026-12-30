@@ -19,6 +19,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let overlay = fs::read_to_string(&overlay)?;
     let files = clankerd_app_gen::generate(&contract, &overlay)?;
     fs::create_dir_all(&output_dir)?;
+    for entry in fs::read_dir(&output_dir)? {
+        let entry = entry?;
+        if !files
+            .iter()
+            .any(|(name, _)| entry.file_name() == name.as_str())
+        {
+            fs::remove_file(entry.path())?;
+        }
+    }
     for (name, source) in &files {
         fs::write(output_dir.join(name), source)?;
     }

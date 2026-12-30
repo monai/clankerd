@@ -62,6 +62,10 @@ add_custom_target(lint-app-generated
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_TARGET_DIR}/debug/clankerd-app-gen" --output-dir "${CMAKE_BINARY_DIR}/generated/roger-roger" --check-sources swift/RogerRoger/Sources/RogerRoger
     COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-generated.py "${CLANKERD_SOURCE_DIR}/swift/RogerRoger/Sources/RogerRoger/Generated" "${CMAKE_BINARY_DIR}/generated/roger-roger"
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+add_custom_target(generate-app
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" build --locked -p clankerd-app-gen
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_TARGET_DIR}/debug/clankerd-app-gen" --output-dir "${CLANKERD_SOURCE_DIR}/swift/RogerRoger/Sources/RogerRoger/Generated"
+    WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 add_custom_target(lint
     DEPENDS lint-c-format lint-generated lint-app-generated
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" fmt --all -- --check

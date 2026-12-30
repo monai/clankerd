@@ -5,6 +5,7 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     private let page: SidebarPage
     private let table = NSTableView()
     private var rows: [[String: String]] = []
+    private var reloadTask: Task<Void, Never>?
 
     init(page: SidebarPage) {
         self.page = page
@@ -33,14 +34,18 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
 
     func reload() {
         let page = page
-        Task {
+        reloadTask?.cancel()
+        reloadTask = Task {
             do {
-                rows = try await Task.detached {
+                let loaded = try await Task.detached {
                     let options = ClankerdEngineOptions(stateDir: nil, cacheDir: nil, runtimeDir: nil, insecureRegistries: nil)
                     return try page.rows(engine: engineOpen(options: options))
                 }.value
+                if Task.isCancelled { return }
+                rows = loaded
                 table.reloadData()
             } catch {
+                if Task.isCancelled { return }
                 showAlert(message: (error as? ClankerdError)?.message ?? error.localizedDescription)
             }
         }

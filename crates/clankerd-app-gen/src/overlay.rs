@@ -103,7 +103,6 @@ pub struct ContextMenu {
     pub menu: String,
 }
 
-/// Only checked for names until the form generator reads it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]

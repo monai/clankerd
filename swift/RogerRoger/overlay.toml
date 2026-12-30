@@ -1,29 +1,7 @@
-# Roger Roger overlay: everything the contract does not say. `clankerd-app-gen`
-# reads this file and the contract and writes Sources/RogerRoger/Generated/.
-# It fails when a name here is not in the contract, and when a contract
-# resource, action, argument or result field is neither placed nor excluded.
-#
-# Names: `machine` (resource), `machine.create` (action),
-# `machine.create.memory` (argument), `result.machine.state.status` (result
-# field; a schema or a node covers everything below it).
-#
-# [status_words]   GUI-only constants; `state` maps `state.status` to its word.
-# [[pages]]        Sidebar pages in order. `list` is the action that fills the
-#                  table, `args` sets each of its arguments. A column takes one
-#                  of `field` (a result field of the list schema), `argument` (a
-#                  create argument, for pages without a list) or `derived`
-#                  (status_word, members, users). `format`: text, bytes, list,
-#                  short_id.
-# [[menus]]        Main menu bar in order. An item has `label` (`{app}` is the
-#                  app name), `key` (modifiers cmd, shift, ctrl, opt, then a
-#                  character, return or backspace), `selector` (AppKit action
-#                  enabled from the start) and `actions` (contract actions it
-#                  runs). An item without `selector` is disabled until its
-#                  action is wired.
-# [[context_menus]] Pages whose rows get the items of a menu.
-# [arguments]      Placement of each argument: form component, tab, label.
-# [inspector]      Inspector section for a result field or node.
-# [exclusions]     Not in the GUI, with the reason.
+# Regenerate the Swift in Generated/ after editing: `cmake --build --preset default --target generate-app`
+# Placeholders: `{app}` in a menu label is the app name, `{exit_code}` in a
+# status word is the machine's exit code.
+# Every `[exclusions]` entry needs a reason, the table value.
 
 [status_words]
 workload_exited = "Running — workload exited"

@@ -12,7 +12,6 @@ fn literal(text: &str) -> String {
     format!("\"{}\"", escape(text))
 }
 
-/// A label with `{app}` standing for the app name.
 fn label(text: &str) -> String {
     literal(text).replace("{app}", "\\(appName)")
 }

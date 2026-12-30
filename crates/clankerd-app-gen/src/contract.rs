@@ -21,8 +21,6 @@ pub struct Action {
     pub schema: Option<String>,
 }
 
-/// The contract names an overlay can refer to: `resource`, `resource.action`,
-/// `resource.action.argument` and `result.schema.path.to.field`.
 pub struct Contract {
     pub resources: Vec<String>,
     pub actions: BTreeMap<String, Action>,
