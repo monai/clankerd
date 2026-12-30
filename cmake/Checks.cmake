@@ -83,23 +83,23 @@ add_custom_target(test-code
 add_custom_target(test-end-to-end
     COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} end-to-end
     DEPENDS ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    add_custom_target(test-code-superuser
+        COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} code --superuser
+        DEPENDS ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+    add_custom_target(test-end-to-end-superuser
+        COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} end-to-end --superuser
+        DEPENDS ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 else()
-foreach(target check test-code test-end-to-end)
+    foreach(target test-code-superuser test-end-to-end-superuser)
+        add_custom_target(${target} COMMAND "${CMAKE_COMMAND}" -E echo "Superuser tests require Linux" COMMAND "${CMAKE_COMMAND}" -E false)
+    endforeach()
+endif()
+else()
+foreach(target check test-code test-end-to-end test-code-superuser test-end-to-end-superuser)
     add_custom_target(${target} COMMAND "${CMAKE_COMMAND}" -E echo "Developer checks require Linux or macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 endforeach()
 add_custom_target(lint COMMAND "${CMAKE_COMMAND}" -E echo "Developer checks require Linux or macOS" COMMAND "${CMAKE_COMMAND}" -E false)
-endif()
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
-add_custom_target(test-code-superuser
-    COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} code --superuser
-    DEPENDS ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
-add_custom_target(test-end-to-end-superuser
-    COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} end-to-end --superuser
-    DEPENDS ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
-else()
-foreach(target test-code-superuser test-end-to-end-superuser)
-    add_custom_target(${target} COMMAND "${CMAKE_COMMAND}" -E echo "Superuser tests require Linux" COMMAND "${CMAKE_COMMAND}" -E false)
-endforeach()
 endif()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
 add_custom_target(coverage-setup COMMAND rustup toolchain install "${CLANKERD_COVERAGE_TOOLCHAIN}" --profile minimal --component llvm-tools-preview USES_TERMINAL VERBATIM)

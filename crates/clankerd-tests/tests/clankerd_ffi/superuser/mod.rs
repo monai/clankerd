@@ -33,7 +33,6 @@ fn open_engine() -> (
     std::sync::Arc<ClankerdEngine>,
     std::sync::MutexGuard<'static, ()>,
 ) {
-    test_support::require_superuser("test-end-to-end-superuser");
     let serial = POPULATION
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -59,7 +58,7 @@ fn engine_options(scratch: &Path) -> ClankerdEngineOptions {
                 .into_owned(),
         ),
         internal_hypervisor_guest_management_environment: Some(
-            crate::libclankerd::common::guest_management_environment()
+            crate::libclankerd::common::guest_management_environment(scratch)
                 .to_string_lossy()
                 .into_owned(),
         ),

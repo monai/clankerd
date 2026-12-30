@@ -1,4 +1,4 @@
-//! Builds synthetic tars for seam B. Expected values in tests are written as
+//! Builds synthetic tars. Expected values in tests are written as
 //! literals next to the entries, never recomputed by the code under test.
 #![allow(dead_code)]
 

@@ -405,14 +405,12 @@ mod tests {
     }
 
     /// A tools directory linking the host's mke2fs and resize2fs (stand-ins
-    /// for the static binaries the boot directory ships), or a skip notice.
-    fn tools(test: &str) -> Option<tempfile::TempDir> {
+    /// for the static binaries the boot directory ships).
+    fn tools() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         for name in ["mke2fs", "resize2fs"] {
-            let Some(src) = host_tool(name) else {
-                test_support::skip(test, &format!("{name} (e2fsprogs) is not installed"));
-                return None;
-            };
+            let src =
+                host_tool(name).unwrap_or_else(|| panic!("{name} (e2fsprogs) must be installed"));
             let relative = if name == "mke2fs" {
                 "sbin/mke2fs"
             } else {
@@ -422,7 +420,7 @@ mod tests {
             std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
             symlink(src, destination).unwrap();
         }
-        Some(dir)
+        dir
     }
 
     fn sparse(dir: &Path, size: u64) -> PathBuf {
@@ -473,9 +471,7 @@ mod tests {
 
     #[test]
     fn a_blank_volume_file_is_formatted_once() {
-        let Some(tools) = tools("a_blank_volume_file_is_formatted_once") else {
-            return;
-        };
+        let tools = tools();
         let dir = tempfile::tempdir().unwrap();
         let vol = sparse(dir.path(), 16 * MIB);
         assert_eq!(ext4_bytes(&vol).unwrap(), None);
@@ -487,9 +483,7 @@ mod tests {
 
     #[test]
     fn a_device_holding_foreign_data_is_never_formatted() {
-        let Some(tools) = tools("a_device_holding_foreign_data_is_never_formatted") else {
-            return;
-        };
+        let tools = tools();
         let dir = tempfile::tempdir().unwrap();
         let vol = sparse(dir.path(), 4 * MIB);
         fs::write(&vol, vec![7u8; 4096]).unwrap();
@@ -500,9 +494,7 @@ mod tests {
 
     #[test]
     fn a_larger_device_grows_the_filesystem() {
-        let Some(tools) = tools("a_larger_device_grows_the_filesystem") else {
-            return;
-        };
+        let tools = tools();
         let dir = tempfile::tempdir().unwrap();
         let vol = sparse(dir.path(), 16 * MIB);
         format_if_blank(tools.path(), &vol).unwrap();
@@ -642,15 +634,12 @@ mod tests {
 
         #[test]
         fn seeding_preserves_owners() {
-            test_support::require_superuser("test-code-superuser");
             seeding_preserves_metadata_and_links(true);
         }
 
         #[test]
         fn ext4_nested_mounts_seed_from_uncovered_root_and_keep_final_order() {
-            test_support::require_superuser("test-code-superuser");
-            let name = "ext4_nested_mounts_seed_from_uncovered_root_and_keep_final_order";
-            let Some(tools) = tools(name) else { return };
+            let tools = tools();
             let dir = tempfile::tempdir().unwrap();
             let vol = sparse(dir.path(), 16 * MIB);
             let root = dir.path().join("workload");

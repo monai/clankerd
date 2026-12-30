@@ -1,6 +1,7 @@
 use crate::clankerd_guestd::common::tarbuild::{Meta, Tb};
-use crate::clankerd_guestd::common::{Guestd, boot_dir_with_mke2fs};
-use crate::clankerd_guestd::seam_b::{debugfs, e2fsck_clean, lstat, unpack_ok, xattr_get};
+use crate::clankerd_guestd::common::{
+    Guestd, boot_dir_with_mke2fs, debugfs, e2fsck_clean, lstat, unpack_ok, xattr_get,
+};
 
 use std::fs;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
@@ -17,7 +18,6 @@ fn dev_minor(dev: u64) -> u64 {
 
 #[test]
 fn root_owners_devices_setuid_and_file_capabilities_are_reproduced() {
-    test_support::require_superuser("test-end-to-end-superuser");
     let cap: Vec<u8> = [
         &0x0200_0001u32.to_le_bytes()[..],
         &0x0000_2000u32.to_le_bytes(),
@@ -93,7 +93,6 @@ fn root_owners_devices_setuid_and_file_capabilities_are_reproduced() {
 
 #[test]
 fn populate_disk_formats_mounts_unpacks_and_leaves_a_clean_image() {
-    test_support::require_superuser("test-end-to-end-superuser");
     let tar = Tb::new()
         .dir("etc/", Meta::default().mode(0o755).owner(0, 0))
         .file(

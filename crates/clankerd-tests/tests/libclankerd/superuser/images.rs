@@ -10,11 +10,10 @@ use common::{
 };
 use libclankerd::{Engine, HostConfig, ROOT_DISK, VmspawnPopulator};
 
-/// Seam B end to end: the real population (guestd formats, mounts and unpacks)
+/// End to end: the real population (guestd formats, mounts and unpacks)
 /// behind `Engine::create`, then the clone every machine boots from.
 #[test]
 fn root_disk_of_a_machine_is_a_clean_ext4_holding_the_image() {
-    test_support::require_superuser("test-end-to-end-superuser");
     let env = Env::new();
     let registry = Registry::start();
     registry.push(
@@ -28,7 +27,7 @@ fn root_disk_of_a_machine_is_a_clean_ext4_holding_the_image() {
     let mut cfg = env.config(internal_hypervisor_guestd_vmm());
     cfg.cache_dir = Some(env.root().join("cache"));
     cfg.populator = Some(Arc::new(
-        VmspawnPopulator::new(vmspawn_path(), guest_management_environment())
+        VmspawnPopulator::new(vmspawn_path(), guest_management_environment(env.root()))
             .internal_hypervisor_guestd(guestd_path()),
     ));
     cfg.insecure_registries = vec![registry.addr.clone()];

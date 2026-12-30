@@ -17,8 +17,6 @@ SUPERUSER = "superuser::"
 RESULT = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed")
 # Folders with no test to run here: compiled out, or only ignored tests.
 NO_TESTS = {"clankerd_network_ipc"}
-# Folders whose tests are all in a superuser subgroup.
-ONLY_SUPERUSER = {"clankerd_ffi"}
 if sys.platform == "darwin":
     NO_TESTS |= {"clankerd_ffi", "clankerd_guestd", "clankerd_mcp", "libclankerd"}
 elif os.environ.get("CKBUILD_CHANNEL") == "stable":
@@ -81,21 +79,17 @@ def changed_crates(cargo):
         changed |= dependents
 
 
-def selection(filters, superuser):
-    """Ordinary tests leave the superuser subgroups out; superuser runs hold only those."""
-    if superuser:
-        return filters or [SUPERUSER]
-    return [*filters, "--skip", SUPERUSER]
+def arguments(default, filters, superuser):
+    names = [*(filters or default), *([] if superuser else ["--skip", SUPERUSER])]
+    return [*names, "--nocapture"] if filters else names
 
 
 def code(cargo, only_changed, superuser):
     selected = changed_crates(cargo) if only_changed else None
     tests, _, programs = build(cargo)
     filters = os.environ.get("CLANKERD_INTERNAL_TEST_FILTER", "").split()
-    arguments = selection(filters, superuser)
-    if filters:
-        arguments.append("--nocapture")
-    passed = [run(crate, executable, arguments, programs, superuser)[0]
+    passed = [run(crate, executable, arguments([SUPERUSER] if superuser else [], filters, superuser),
+                  programs, superuser)[0]
               for crate, executable in sorted(tests)
               if selected is None or crate.name in selected]
     if only_changed and selected is None:
@@ -107,22 +101,21 @@ def code(cargo, only_changed, superuser):
 
 def end_to_end(cargo, superuser):
     _, (crate, executable), programs = build(cargo)
-    filters = os.environ.get("CLANKERD_INTERNAL_TEST_FILTER", "").split()
+    all_filters = os.environ.get("CLANKERD_INTERNAL_TEST_FILTER", "").split()
     failed, times, total = [], [], 0
-    for folder in sorted(path.name for path in (crate / "tests").iterdir() if path.is_dir()):
-        if superuser and not (crate / "tests" / folder / "superuser").is_dir():
+    for path in sorted(path for path in (crate / "tests").iterdir() if path.is_dir()):
+        folder = path.name
+        if superuser and not (path / "superuser").is_dir():
             continue
-        names = [f"{folder}::{SUPERUSER}" if superuser else f"{folder}::"]
-        if filters:
-            names = [name for name in filters if name.startswith(f"{folder}::")]
-            if not names:
-                continue
-        arguments = selection(names, superuser)
-        if filters:
-            arguments.append("--nocapture")
+        filters = [name for name in all_filters if name.startswith(f"{folder}::")]
+        if all_filters and not filters:
+            continue
         start = time.monotonic()
-        passed, ran = run(crate, executable, arguments, programs, superuser)
-        if not passed or not ran and folder not in NO_TESTS | (set() if superuser else ONLY_SUPERUSER):
+        passed, ran = run(crate, executable,
+                          arguments([f"{folder}::{SUPERUSER if superuser else ''}"], filters, superuser),
+                          programs, superuser)
+        only_superuser = {child.name for child in path.iterdir()} <= {"mod.rs", "superuser"}
+        if not passed or not ran and folder not in NO_TESTS and (superuser or not only_superuser):
             failed.append(folder)
         total += ran
         times.append(f"{folder}: {time.monotonic() - start:.1f} s, {ran} tests")

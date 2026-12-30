@@ -1,4 +1,4 @@
-//! Seam B on real images: pull from the public registry, merge the layers with
+//! Real images: pull from the public registry, merge the layers with
 //! ocirender, unpack the merged tar through clankerd-guestd's varlink interface,
 //! and compare the result with the tar itself.
 //!
@@ -87,10 +87,9 @@ fn cache_dir(env: &Env, purpose: &str) -> PathBuf {
 }
 
 fn check_real_image(reference: &str) {
-    test_support::require_superuser("test-end-to-end-superuser");
     if std::env::var_os("CLANKERD_INTERNAL_TEST_NETWORK").is_none() {
         test_support::skip(
-            &format!("seam_b_images {reference}"),
+            &format!("real_images {reference}"),
             "set CLANKERD_INTERNAL_TEST_NETWORK=1 (needs registry access)",
         );
         return;
@@ -157,7 +156,6 @@ fn clankers_slim_unpacks_exactly() {
 /// and unpacked on a mounted ext4, passes `e2fsck -fn`.
 #[test]
 fn clankers_slim_populates_a_clean_ext4_disk() {
-    test_support::require_superuser("test-end-to-end-superuser");
     if std::env::var_os("CLANKERD_INTERNAL_TEST_NETWORK").is_none() {
         test_support::skip(
             "clankers_slim_populates_a_clean_ext4_disk",
@@ -169,7 +167,7 @@ fn clankers_slim_populates_a_clean_ext4_disk() {
     let mut cfg = env.config(internal_hypervisor_guestd_vmm());
     cfg.cache_dir = Some(cache_dir(&env, "real"));
     cfg.populator = Some(Arc::new(
-        VmspawnPopulator::new(vmspawn_path(), guest_management_environment())
+        VmspawnPopulator::new(vmspawn_path(), guest_management_environment(env.root()))
             .internal_hypervisor_guestd(guestd_path()),
     ));
     let engine = Engine::new(cfg).unwrap();

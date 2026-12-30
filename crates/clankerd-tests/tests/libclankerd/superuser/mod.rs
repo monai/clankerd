@@ -1,3 +1,3 @@
 mod images;
-mod seam_b_images;
+mod real_images;
 mod volumes;

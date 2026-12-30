@@ -195,15 +195,14 @@ pub fn finish_workload_and_stop(
     Ok(result)
 }
 
-/// What a population boot by a local guestd uses from the guest management environment.
-pub fn guest_management_environment() -> PathBuf {
-    static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
-    ROOT.get_or_init(|| {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir(root.path().join("sbin")).unwrap();
-        std::os::unix::fs::symlink(tool("mke2fs"), root.path().join("sbin/mke2fs")).unwrap();
-        root
-    })
-    .path()
-    .to_owned()
+/// What a population boot by a local guestd uses from the guest management environment,
+/// placed in `parent`.
+pub fn guest_management_environment(parent: &Path) -> PathBuf {
+    let root = parent.join("guest-management-environment");
+    let link = root.join("sbin/mke2fs");
+    if !link.exists() {
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(tool("mke2fs"), link).unwrap();
+    }
+    root
 }

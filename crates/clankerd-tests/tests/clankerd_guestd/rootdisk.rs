@@ -1,4 +1,4 @@
-//! Seam B: clankerd-guestd's varlink interface, real binary, nothing faked.
+//! clankerd-guestd's varlink interface, real binary, nothing faked.
 //!
 //! Tests that need privileges (chown to foreign owners, mknod, trusted
 //! xattrs, mounting) are in `superuser`.
@@ -7,36 +7,12 @@ use super::common;
 
 use std::fs;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
-use std::path::{Path, PathBuf};
 
-use clankerd_proto::rootdisk::{METHOD_UNPACK_TAR, UnpackSummary, UnpackTar};
+use clankerd_proto::rootdisk::{FormatExt4, METHOD_FORMAT_EXT4, UnpackSummary};
 use common::tarbuild::{Meta, Tb};
-use common::{Guestd, boot_dir_with_mke2fs};
-
-/// Unpacks `tar` into a fresh directory through guestd and returns the directory.
-fn unpack(tar: &[u8]) -> (tempfile::TempDir, clankerd_proto::varlink::Reply) {
-    let boot = boot_dir_with_mke2fs();
-    let guestd = Guestd::spawn(boot.path());
-    let target = tempfile::Builder::new().prefix("root").tempdir().unwrap();
-    let reply = guestd.call_with_stream(
-        METHOD_UNPACK_TAR,
-        &UnpackTar {
-            target: target.path().to_str().unwrap().into(),
-        },
-        &mut &tar[..],
-    );
-    (target, reply)
-}
-
-pub(super) fn unpack_ok(tar: &[u8]) -> tempfile::TempDir {
-    let (dir, reply) = unpack(tar);
-    assert_eq!(reply.error, None, "{:?}", reply.parameters);
-    dir
-}
-
-pub(super) fn lstat(root: &Path, rel: &str) -> fs::Metadata {
-    fs::symlink_metadata(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
-}
+use common::{
+    Guestd, boot_dir_with_mke2fs, debugfs, e2fsck_clean, lstat, unpack, unpack_ok, xattr_get,
+};
 
 #[test]
 fn unpacks_files_dirs_and_symlinks_with_modes_sizes_and_mtimes() {
@@ -140,58 +116,6 @@ fn entries_escaping_the_target_are_rejected() {
         .finish();
     let (_dir, reply) = unpack(&tar);
     assert!(reply.error.is_some());
-}
-
-pub(super) fn xattr_get(path: &Path, name: &str) -> Option<Vec<u8>> {
-    use std::os::unix::ffi::OsStrExt;
-    let p = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-    let n = std::ffi::CString::new(name).unwrap();
-    let mut buf = vec![0u8; 65536];
-    let r = unsafe { libc::lgetxattr(p.as_ptr(), n.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
-    if r < 0 {
-        return None;
-    }
-    buf.truncate(r as usize);
-    Some(buf)
-}
-
-use clankerd_proto::rootdisk::{FormatExt4, METHOD_FORMAT_EXT4};
-use std::process::Command;
-
-fn tool(name: &str) -> String {
-    std::env::var_os("CLANKERD_INTERNAL_TEST_TOOLS")
-        .map(|dir| PathBuf::from(dir).join(name).to_string_lossy().into_owned())
-        .into_iter()
-        .chain(
-            ["/usr/sbin", "/sbin", "/usr/bin"]
-                .into_iter()
-                .map(|dir| format!("{dir}/{name}")),
-        )
-        .find(|path| Path::new(path).exists())
-        .unwrap_or_else(|| panic!("{name} (e2fsprogs) must be installed to run seam B tests"))
-}
-
-pub(super) fn debugfs(image: &Path, request: &str) -> String {
-    let out = Command::new(tool("debugfs"))
-        .args(["-R", request])
-        .arg(image)
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
-pub(super) fn e2fsck_clean(image: &Path) {
-    let out = Command::new(tool("e2fsck"))
-        .arg("-fn")
-        .arg(image)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "e2fsck -fn failed:\n{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
 }
 
 #[test]

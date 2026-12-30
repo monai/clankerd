@@ -1,5 +1,5 @@
 //! How `VmspawnPopulator` reports a population boot that cannot succeed. The
-//! successful population is covered by `images.rs` and seam B.
+//! successful population is covered by `images.rs` and `superuser/images.rs`.
 
 use super::common;
 
