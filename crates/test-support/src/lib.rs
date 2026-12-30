@@ -19,6 +19,14 @@ pub fn prebuilt_binary(name: &str) -> PathBuf {
     path.clone()
 }
 
+/// Fails the test, naming the CMake target to run it with, unless it runs as the superuser.
+pub fn require_superuser(target: &str) {
+    assert!(
+        unsafe { libc::geteuid() } == 0,
+        "needs superuser access: run `mise exec -- cmake --build --preset default --target {target}`"
+    );
+}
+
 pub fn skip(test: &str, why: &str) {
     // On its own line, so that CI's `grep '^SKIPPED'` finds it after libtest's progress dots.
     let notice = format!("\nSKIPPED {test}: {why}\n");

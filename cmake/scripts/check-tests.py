@@ -8,6 +8,8 @@ END_TO_END = ROOT / "crates/clankerd-tests/tests"
 STARTS = re.compile(r"\b(Command::new|TcpListener|TcpStream|UdpSocket|libc::fork|posix_spawn)\b")
 ALLOWED = {("crates/clankerd-guestd/src/power.rs",
             "adopted_orphans_are_reaped_while_owned_children_keep_their_status")}
+SUPERUSER_CHECK = re.compile(r"\b(is_root|require_root)\b|\bget_?e?uid\(\)\s*[!=]=\s*0")
+SUPERUSER_MODULE = re.compile(r"^(\s*)(?:pub(?:\(\w+\))? )?mod superuser\s*\{")
 CFG_TEST = re.compile(r"^(\s*)#\[cfg\((test\b|all\(test\b)")
 
 
@@ -49,12 +51,29 @@ def failures():
     for folder in sorted(path for path in END_TO_END.glob("*") if path.is_dir()):
         if folder.name not in crates:
             yield f"{folder.relative_to(ROOT)}: no crate has this name; name the folder after one"
+    for source in sorted(END_TO_END.glob("**/*.rs")):
+        if "superuser" in source.relative_to(END_TO_END).parts:
+            continue
+        for number, line in enumerate(source.read_text().splitlines(), 1):
+            if SUPERUSER_CHECK.search(line.split("//")[0]):
+                yield (f"{source.relative_to(ROOT)}:{number}: a test outside a superuser folder "
+                       "checks for superuser access; move it into a superuser folder")
     for source in sorted(ROOT.glob("crates/*/src/**/*.rs")):
         if source.is_relative_to(ROOT / "crates/test-support"):
             continue
         function = None
+        superuser_end = None
         for file, number, line in test_code(source):
             name = str(file.relative_to(ROOT))
+            in_superuser_file = "superuser" in (*file.parts, file.stem)
+            if superuser_end is None and (opened := SUPERUSER_MODULE.match(line)):
+                superuser_end = opened[1] + "}"
+            elif superuser_end is not None and line.startswith(superuser_end):
+                superuser_end = None
+            elif (superuser_end is None and not in_superuser_file
+                  and SUPERUSER_CHECK.search(line.split("//")[0])):
+                yield (f"{name}:{number}: a code test outside `mod superuser` checks for "
+                       "superuser access; move it into `mod tests::superuser`")
             declared = re.match(r"\s*(?:async )?fn (\w+)", line)
             if declared:
                 function = declared[1]

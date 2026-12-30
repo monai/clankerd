@@ -24,9 +24,7 @@ fn mount_target(mount: &MountRecord) -> &str {
 
 #[test]
 fn drives_every_command_through_generated_methods() {
-    let Some((scratch, engine, _serial)) = super::open_engine(module_path!()) else {
-        return;
-    };
+    let (scratch, engine, _serial) = super::open_engine();
     // Method name -> the arguments it was given a non-default value for.
     let mut called: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     // Every generated method is called through this, so coverage follows the call.

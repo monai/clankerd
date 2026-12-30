@@ -551,24 +551,6 @@ fn failed_collection_creation_removes_all_new_volumes_and_preserves_existing_dat
 #[test]
 fn failed_update_persistence_rolls_back_all_new_volumes_and_preserves_saved_configuration() {
     use std::os::unix::fs::PermissionsExt;
-    use std::os::unix::process::CommandExt;
-    if common::is_root() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .arg("--exact")
-            .arg(format!(
-                "{}::failed_update_persistence_rolls_back_all_new_volumes_and_preserves_saved_configuration",
-                module_path!().split_once("::").unwrap().1
-            ))
-            .arg("--nocapture")
-            .gid(65534).uid(65534).output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return;
-    }
     let new_count = 2;
     let dir = tempfile::tempdir().unwrap();
     let engine = Engine::new(libclankerd::EngineConfig::new(

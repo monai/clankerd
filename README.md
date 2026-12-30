@@ -345,7 +345,8 @@ Within `libclankerd/src/`, start with `engine.rs` and `machine.rs` for lifecycle
 `images.rs` and `rootdisk.rs` for image preparation, `network/` for connectivity,
 and `guest.rs` for guest communication. Code tests sit next to the code in
 `src/`; end-to-end tests sit in `crates/clankerd-tests/tests/`, one folder per
-crate.
+crate. Tests that need superuser access sit in a `superuser` subgroup: `mod tests::superuser`
+and `crates/clankerd-tests/tests/<crate>/superuser/`.
 
 ## Develop and test
 

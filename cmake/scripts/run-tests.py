@@ -13,6 +13,7 @@ import run_cargo
 
 ROOT = Path(__file__).resolve().parents[2]
 END_TO_END = "clankerd-tests"
+SUPERUSER = "superuser::"
 RESULT = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed")
 # Folders with no test to run here: compiled out, or only ignored tests.
 NO_TESTS = {"clankerd_network_ipc"}
@@ -80,6 +81,7 @@ def code(cargo, only_changed):
     tests, _, programs = build(cargo)
     filters = os.environ.get("CLANKERD_INTERNAL_TEST_FILTER", "").split()
     arguments = [*filters, "--nocapture"] if filters else []
+    arguments += ["--skip", SUPERUSER]
     passed = [run(crate, executable, arguments, programs)[0] for crate, executable in sorted(tests)
               if selected is None or crate.name in selected]
     if only_changed and selected is None:
@@ -100,6 +102,7 @@ def end_to_end(cargo):
             if not arguments:
                 continue
             arguments.append("--nocapture")
+        arguments += ["--skip", SUPERUSER]
         start = time.monotonic()
         passed, ran = run(crate, executable, arguments, programs)
         if not passed or not ran and folder not in NO_TESTS:

@@ -149,10 +149,6 @@ pub fn wait_for_file(path: &Path) {
     wait_for(&path.display().to_string(), || path.exists());
 }
 
-pub fn is_root() -> bool {
-    unsafe { libc::geteuid() == 0 }
-}
-
 /// Runs `e2fsck -fn` on an image and fails the test if it is not clean.
 pub fn e2fsck_clean(image: &Path) {
     let out = Command::new(tool("e2fsck"))

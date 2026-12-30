@@ -517,6 +517,10 @@ mod tests {
 
     #[test]
     fn seeding_preserves_directory_and_file_metadata_and_links() {
+        seeding_preserves_metadata_and_links(false);
+    }
+
+    fn seeding_preserves_metadata_and_links(change_owner: bool) {
         let dir = tempfile::tempdir().unwrap();
         let disk = dir.path().join("disk");
         let source = dir.path().join("source");
@@ -542,7 +546,7 @@ mod tests {
         .unwrap();
         let time = UNIX_EPOCH + Duration::new(1_234_567, 987_654_321);
         for (path, mode) in [(&source, 0o750), (&file, 0o640)] {
-            if is_root() {
+            if change_owner {
                 std::os::unix::fs::chown(path, Some(1234), Some(2345)).unwrap();
             }
             fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
@@ -633,77 +637,77 @@ mod tests {
         assert!(prepare_contents(disk.path(), None).is_err());
     }
 
-    fn is_root() -> bool {
-        unsafe { libc::geteuid() == 0 }
-    }
+    mod superuser {
+        use super::*;
 
-    #[test]
-    fn ext4_nested_mounts_seed_from_uncovered_root_and_keep_final_order() {
-        let name = "ext4_nested_mounts_seed_from_uncovered_root_and_keep_final_order";
-        let Some(tools) = tools(name) else { return };
-        if !is_root() || !Path::new("/dev/loop-control").exists() {
-            test_support::skip(
-                name,
-                "needs root, loop devices and mount permissions (run check-full as root)",
-            );
-            return;
+        #[test]
+        fn seeding_preserves_owners() {
+            test_support::require_superuser("test-code-superuser");
+            seeding_preserves_metadata_and_links(true);
         }
-        let dir = tempfile::tempdir().unwrap();
-        let vol = sparse(dir.path(), 16 * MIB);
-        let root = dir.path().join("workload");
-        let target = root.join("parent");
-        let child_target = target.join("child");
-        fs::create_dir_all(&child_target).unwrap();
-        fs::write(child_target.join("data"), b"uncovered").unwrap();
-        symlink("/parent/child", root.join("alias")).unwrap();
-        let umount = |t: &Path| {
-            let c = CString::new(t.as_os_str().as_bytes()).unwrap();
-            assert_eq!(unsafe { libc::umount2(c.as_ptr(), 0) }, 0);
-        };
-        let volume = |device: &Path, target: &str, size, initialize| GuestMount::Volume {
-            device: device.to_str().unwrap().into(),
-            target: target.into(),
-            size,
-            initialize,
-        };
 
-        let loop1 = crate::rootdisk::LoopDevice::attach(&vol).unwrap();
-        let first = dir.path().join("first");
-        let mounts = [volume(&loop1.path, "/parent", 16 * MIB, true)];
-        let prepared = prepare_all(tools.path(), &root, &first, &mounts).unwrap();
-        assert!(first.join("0/lost+found").is_dir());
-        install_all(&root, prepared).unwrap();
-        assert!(!target.join("lost+found").exists());
-        assert_eq!(fs::read(child_target.join("data")).unwrap(), b"uncovered");
-        fs::write(child_target.join("data"), b"parent volume").unwrap();
-        umount(&target);
-        umount(&first.join("0"));
-        drop(loop1);
+        #[test]
+        fn ext4_nested_mounts_seed_from_uncovered_root_and_keep_final_order() {
+            test_support::require_superuser("test-code-superuser");
+            let name = "ext4_nested_mounts_seed_from_uncovered_root_and_keep_final_order";
+            let Some(tools) = tools(name) else { return };
+            let dir = tempfile::tempdir().unwrap();
+            let vol = sparse(dir.path(), 16 * MIB);
+            let root = dir.path().join("workload");
+            let target = root.join("parent");
+            let child_target = target.join("child");
+            fs::create_dir_all(&child_target).unwrap();
+            fs::write(child_target.join("data"), b"uncovered").unwrap();
+            symlink("/parent/child", root.join("alias")).unwrap();
+            let umount = |t: &Path| {
+                let c = CString::new(t.as_os_str().as_bytes()).unwrap();
+                assert_eq!(unsafe { libc::umount2(c.as_ptr(), 0) }, 0);
+            };
+            let volume = |device: &Path, target: &str, size, initialize| GuestMount::Volume {
+                device: device.to_str().unwrap().into(),
+                target: target.into(),
+                size,
+                initialize,
+            };
 
-        set_len(&vol, 48 * MIB);
-        let loop2 = crate::rootdisk::LoopDevice::attach(&vol).unwrap();
-        let child_disk = dir.path().join("child.ext4");
-        File::create(&child_disk)
-            .unwrap()
-            .set_len(16 * MIB)
-            .unwrap();
-        let child = crate::rootdisk::LoopDevice::attach(&child_disk).unwrap();
-        let second = dir.path().join("second");
-        let mounts = [
-            volume(&loop2.path, "/parent", 48 * MIB, false),
-            volume(&child.path, "/alias", 16 * MIB, true),
-        ];
-        let prepared = prepare_all(tools.path(), &root, &second, &mounts).unwrap();
-        install_all(&root, prepared).unwrap();
-        assert_eq!(fs::read(child_target.join("data")).unwrap(), b"uncovered");
-        assert_eq!(ext4_bytes(&loop2.path).unwrap(), Some(48 * MIB));
-        umount(&child_target);
-        assert_eq!(
-            fs::read(child_target.join("data")).unwrap(),
-            b"parent volume"
-        );
-        umount(&target);
-        umount(&second.join("1"));
-        umount(&second.join("0"));
+            let loop1 = crate::rootdisk::LoopDevice::attach(&vol).unwrap();
+            let first = dir.path().join("first");
+            let mounts = [volume(&loop1.path, "/parent", 16 * MIB, true)];
+            let prepared = prepare_all(tools.path(), &root, &first, &mounts).unwrap();
+            assert!(first.join("0/lost+found").is_dir());
+            install_all(&root, prepared).unwrap();
+            assert!(!target.join("lost+found").exists());
+            assert_eq!(fs::read(child_target.join("data")).unwrap(), b"uncovered");
+            fs::write(child_target.join("data"), b"parent volume").unwrap();
+            umount(&target);
+            umount(&first.join("0"));
+            drop(loop1);
+
+            set_len(&vol, 48 * MIB);
+            let loop2 = crate::rootdisk::LoopDevice::attach(&vol).unwrap();
+            let child_disk = dir.path().join("child.ext4");
+            File::create(&child_disk)
+                .unwrap()
+                .set_len(16 * MIB)
+                .unwrap();
+            let child = crate::rootdisk::LoopDevice::attach(&child_disk).unwrap();
+            let second = dir.path().join("second");
+            let mounts = [
+                volume(&loop2.path, "/parent", 48 * MIB, false),
+                volume(&child.path, "/alias", 16 * MIB, true),
+            ];
+            let prepared = prepare_all(tools.path(), &root, &second, &mounts).unwrap();
+            install_all(&root, prepared).unwrap();
+            assert_eq!(fs::read(child_target.join("data")).unwrap(), b"uncovered");
+            assert_eq!(ext4_bytes(&loop2.path).unwrap(), Some(48 * MIB));
+            umount(&child_target);
+            assert_eq!(
+                fs::read(child_target.join("data")).unwrap(),
+                b"parent volume"
+            );
+            umount(&target);
+            umount(&second.join("1"));
+            umount(&second.join("0"));
+        }
     }
 }

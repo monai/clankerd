@@ -2,12 +2,11 @@
 //! ocirender, unpack the merged tar through clankerd-guestd's varlink interface,
 //! and compare the result with the tar itself.
 //!
-//! Needs network, so it is opt-in: `CLANKERD_INTERNAL_TEST_NETWORK=1`. As root the
-//! comparison covers owners, device nodes and file capabilities too; without
-//! root guestd runs with `--lenient-ownership` and the report says what was
-//! not checked. `CLANKERD_INTERNAL_TEST_CACHE_DIR` keeps pulled blobs between runs.
+//! Needs network, so it is opt-in: `CLANKERD_INTERNAL_TEST_NETWORK=1`. The
+//! comparison covers owners, device nodes and file capabilities too.
+//! `CLANKERD_INTERNAL_TEST_CACHE_DIR` keeps pulled blobs between runs.
 
-use super::common;
+use crate::libclankerd::common;
 
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -26,12 +25,8 @@ use common::{
 };
 use libclankerd::{Engine, HostConfig, MachineConfig, ROOT_DISK, VmspawnPopulator};
 
-fn is_root() -> bool {
-    unsafe { libc::geteuid() == 0 }
-}
-
 /// Unpacks `tar` into `target` via a real guestd; returns its summary.
-fn guestd_unpack(tar: &Path, target: &Path, lenient: bool) -> UnpackSummary {
+fn guestd_unpack(tar: &Path, target: &Path) -> UnpackSummary {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("g.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -44,9 +39,6 @@ fn guestd_unpack(tar: &Path, target: &Path, lenient: bool) -> UnpackSummary {
     ])
     .env("LISTEN_FDS", "1")
     .stdin(Stdio::null());
-    if lenient {
-        cmd.arg("--lenient-ownership");
-    }
     unsafe {
         cmd.pre_exec(move || {
             if fd == 3 {
@@ -95,6 +87,7 @@ fn cache_dir(env: &Env, purpose: &str) -> PathBuf {
 }
 
 fn check_real_image(reference: &str) {
+    test_support::require_superuser("test-end-to-end-superuser");
     if std::env::var_os("CLANKERD_INTERNAL_TEST_NETWORK").is_none() {
         test_support::skip(
             &format!("seam_b_images {reference}"),
@@ -130,13 +123,12 @@ fn check_real_image(reference: &str) {
         .join(ROOT_DISK);
 
     let unpacked = tempfile::Builder::new().prefix("img").tempdir().unwrap();
-    let privileged = is_root();
-    let summary = guestd_unpack(&tar, unpacked.path(), !privileged);
-    let report = compare(&tar, unpacked.path(), privileged);
+    let summary = guestd_unpack(&tar, unpacked.path());
+    let report = compare(&tar, unpacked.path());
 
     eprintln!(
         "{reference} ({}): {} tar entries compared, {} files hashed, {} hardlinks, {} devices, \
-         {} xattrs ({} capabilities); guestd unpacked {} entries / {} bytes; not checked: {:?}",
+         {} xattrs ({} capabilities); guestd unpacked {} entries / {} bytes",
         info.image_id,
         report.entries,
         report.regular_files,
@@ -145,8 +137,7 @@ fn check_real_image(reference: &str) {
         report.xattrs,
         report.capabilities,
         summary.entries,
-        summary.bytes,
-        report.skipped
+        summary.bytes
     );
     assert!(report.entries > 100, "suspiciously small image");
     let shown: Vec<_> = report.mismatches.iter().take(20).collect();
@@ -162,14 +153,15 @@ fn clankers_slim_unpacks_exactly() {
     check_real_image("ghcr.io/monai/clankers:slim");
 }
 
-/// Root + network: the full population of a real image, formatted by mke2fs
+/// Network: the full population of a real image, formatted by mke2fs
 /// and unpacked on a mounted ext4, passes `e2fsck -fn`.
 #[test]
 fn clankers_slim_populates_a_clean_ext4_disk() {
-    if std::env::var_os("CLANKERD_INTERNAL_TEST_NETWORK").is_none() || !is_root() {
+    test_support::require_superuser("test-end-to-end-superuser");
+    if std::env::var_os("CLANKERD_INTERNAL_TEST_NETWORK").is_none() {
         test_support::skip(
             "clankers_slim_populates_a_clean_ext4_disk",
-            "needs root and CLANKERD_INTERNAL_TEST_NETWORK=1",
+            "set CLANKERD_INTERNAL_TEST_NETWORK=1 (needs registry access)",
         );
         return;
     }

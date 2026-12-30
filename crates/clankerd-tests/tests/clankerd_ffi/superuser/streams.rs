@@ -59,9 +59,7 @@ fn run_args(name: &str, cmd: &[&str]) -> MachineRunArgs {
 
 #[test]
 fn exec_next_delivers_chunks_as_produced_until_cancelled() {
-    let Some((_scratch, engine, _serial)) = super::open_engine(module_path!()) else {
-        return;
-    };
+    let (_scratch, engine, _serial) = super::open_engine();
     engine
         .machine_run(run_args("s1", &["sleep", "600"]))
         .expect("detached run");
@@ -98,9 +96,7 @@ fn exec_next_delivers_chunks_as_produced_until_cancelled() {
 
 #[test]
 fn engine_options_apply_to_commands() {
-    let Some((scratch, engine, _serial)) = super::open_engine(module_path!()) else {
-        return;
-    };
+    let (scratch, engine, _serial) = super::open_engine();
     let created = engine
         .volume_create(VolumeCreateArgs {
             size: Some(1 << 20),
@@ -132,9 +128,7 @@ fn remove(engine: &ClankerdEngine, machines: Vec<String>) {
 
 #[test]
 fn events_report_every_state_change_including_a_run_between_two_polls() {
-    let Some((scratch, engine, _serial)) = super::open_engine(module_path!()) else {
-        return;
-    };
+    let (scratch, engine, _serial) = super::open_engine();
     let events = engine.events().expect("events stream");
 
     // More unread events than the stream holds: its poller blocks, so it

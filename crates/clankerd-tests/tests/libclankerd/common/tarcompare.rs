@@ -23,18 +23,10 @@ pub struct Report {
     pub capabilities: usize,
     /// Human-readable list of every mismatch (empty when the tree is identical).
     pub mismatches: Vec<String>,
-    /// Checks that were not performed, and why.
-    pub skipped: Vec<String>,
 }
 
-/// `privileged`: the unpack ran as root, so owners, device nodes and
-/// privileged xattrs must match too.
-pub fn compare(tar_path: &Path, root: &Path, privileged: bool) -> Report {
+pub fn compare(tar_path: &Path, root: &Path) -> Report {
     let mut r = Report::default();
-    if !privileged {
-        r.skipped
-            .push("owners, device nodes and security.* xattrs (not root)".into());
-    }
     let mut expected: BTreeSet<PathBuf> = BTreeSet::new();
     let mut ar = tar::Archive::new(std::fs::File::open(tar_path).unwrap());
     let mut last: BTreeMap<PathBuf, usize> = BTreeMap::new();
@@ -57,9 +49,6 @@ pub fn compare(tar_path: &Path, root: &Path, privileged: bool) -> Report {
             continue;
         }
         r.entries += 1;
-        if !privileged && matches!(ty, EntryType::Char | EntryType::Block) {
-            continue;
-        }
         let abs = root.join(&path);
         let meta = match std::fs::symlink_metadata(&abs) {
             Ok(m) => m,
@@ -132,16 +121,14 @@ pub fn compare(tar_path: &Path, root: &Path, privileged: bool) -> Report {
                 bad(format!("mode {want:o} but found {got:o}"));
             }
         }
-        if privileged {
-            let uid = pax_uid.unwrap_or_else(|| h.uid().unwrap());
-            let gid = pax_gid.unwrap_or_else(|| h.gid().unwrap());
-            if (uid, gid) != (meta.uid() as u64, meta.gid() as u64) {
-                bad(format!(
-                    "owner {uid}:{gid} but found {}:{}",
-                    meta.uid(),
-                    meta.gid()
-                ));
-            }
+        let uid = pax_uid.unwrap_or_else(|| h.uid().unwrap());
+        let gid = pax_gid.unwrap_or_else(|| h.gid().unwrap());
+        if (uid, gid) != (meta.uid() as u64, meta.gid() as u64) {
+            bad(format!(
+                "owner {uid}:{gid} but found {}:{}",
+                meta.uid(),
+                meta.gid()
+            ));
         }
         let want_mtime = match &pax_mtime {
             Some(s) => pax_time(s),
@@ -169,7 +156,7 @@ pub fn compare(tar_path: &Path, root: &Path, privileged: bool) -> Report {
                     bad(format!("symlink to {:?} but found {:?}", want, got));
                 }
             }
-            EntryType::Char | EntryType::Block if privileged => {
+            EntryType::Char | EntryType::Block => {
                 r.devices += 1;
                 let want = (
                     h.device_major().unwrap().unwrap() as u64,
@@ -183,9 +170,6 @@ pub fn compare(tar_path: &Path, root: &Path, privileged: bool) -> Report {
             _ => {}
         }
         for (name, value) in &xattrs {
-            if !privileged && (name.starts_with("security.") || name.starts_with("trusted.")) {
-                continue;
-            }
             r.xattrs += 1;
             if name == "security.capability" {
                 r.capabilities += 1;

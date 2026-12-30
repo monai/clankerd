@@ -146,7 +146,10 @@ The `contents/` directory on a **volume disk**, mounted into the **workload envi
 ### Tests
 
 **End-to-end test**:
-A test that starts a built program (`vmctl`, `clankerd-vmspawn`, `clankerd-guestd`, …), uses an image, needs the network or needs root.
+A test that starts a built program (`vmctl`, `clankerd-vmspawn`, `clankerd-guestd`, …), uses an image or needs the network.
 
 **Code test**:
 Any other test. It calls functions in the test process only.
+
+**Superuser test**:
+A code or end-to-end test that needs superuser access. A code test sits in `mod tests::superuser`, an end-to-end test in `crates/clankerd-tests/tests/<crate>/superuser/`. Every other test is an **ordinary test**. A test is in exactly one group.
