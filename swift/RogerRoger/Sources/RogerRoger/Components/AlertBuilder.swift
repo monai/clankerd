@@ -16,4 +16,12 @@ enum AlertBuilder {
         confirm.setAccessibilityIdentifier("alert.\(id).confirm")
         return alert
     }
+
+    static func error(message: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.window.setAccessibilityIdentifier("alert.error")
+        alert.addButton(withTitle: "OK").setAccessibilityIdentifier("alert.error.confirm")
+        return alert
+    }
 }

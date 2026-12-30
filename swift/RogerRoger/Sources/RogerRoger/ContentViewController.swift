@@ -1,7 +1,22 @@
 import AppKit
+import ClankerdFFI
 
 final class ContentViewController: NSViewController {
-    private let pages = SidebarPage.allCases.map { PageViewController(page: $0) }
+    var onSelectionChange: () -> Void = {}
+    private let store: EngineStore
+    private let pages: [PageViewController]
+
+    init(store: EngineStore) {
+        self.store = store
+        pages = SidebarPage.allCases.map { PageViewController(page: $0, store: store) }
+        super.init(nibName: nil, bundle: nil)
+        for page in pages {
+            page.onSelectionChange = { [unowned self] in if page.page == store.page { onSelectionChange() } }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
         view = NSView()
@@ -14,10 +29,23 @@ final class ContentViewController: NSViewController {
         show(.machines)
     }
 
+    private var current: PageViewController { pages.first { $0.page == store.page }! }
+
     func show(_ page: SidebarPage) {
-        for (candidate, controller) in zip(SidebarPage.allCases, pages) {
-            controller.view.isHidden = candidate != page
+        for controller in pages {
+            controller.view.isHidden = controller.page != page
         }
-        pages[SidebarPage.allCases.firstIndex(of: page)!].reload()
+        store.show(page)
+    }
+
+    func render() {
+        current.render()
+    }
+
+    var selectedMachines: [MachineSummaryRecord] {
+        switch store.page {
+        case .machines, .running: store.machines(named: current.selectedKeys)
+        default: []
+        }
     }
 }

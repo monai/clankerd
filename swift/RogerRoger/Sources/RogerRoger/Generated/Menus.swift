@@ -2,12 +2,14 @@
 // Do not edit.
 
 import AppKit
+import ClankerdFFI
 
 struct MenuCommand {
     let menu: String
     let id: String
     let label: String
     var accessibilityIdentifier: String { "menu.\(menu).\(id)" }
+    var toolbarIdentifier: String { "toolbar.\(menu).\(id)" }
 }
 
 enum MenuCommands {
@@ -47,6 +49,7 @@ enum MenuCommands {
     enum Machine {
         static let start = MenuCommand(menu: "machine", id: "start", label: "Start")
         static let stop = MenuCommand(menu: "machine", id: "stop", label: "Stop")
+        static let stopWithTimeout = MenuCommand(menu: "machine", id: "stop-with-timeout", label: "Stop with Timeout…")
         static let kill = MenuCommand(menu: "machine", id: "kill", label: "Kill")
         static let openShell = MenuCommand(menu: "machine", id: "open_shell", label: "Open Shell")
         static let runCommand = MenuCommand(menu: "machine", id: "run_command", label: "Run Command in Machine…")
@@ -62,6 +65,29 @@ enum MenuCommands {
         static let bringAllToFront = MenuCommand(menu: "window", id: "bring_all_to_front", label: "Bring All to Front")
     }
     enum Help {
+    }
+}
+
+extension MenuCommand {
+    func eligible(from machines: [MachineSummaryRecord]) -> [MachineSummaryRecord] {
+        switch (menu, id) {
+        case ("machine", "start"):
+            let matching = machines.filter { ["created", "exited", "dead"].contains($0.state.status) }
+            return matching
+        case ("machine", "stop"):
+            let matching = machines.filter { ["running"].contains($0.state.status) }
+            return matching
+        case ("machine", "stop-with-timeout"):
+            let matching = machines.filter { ["running"].contains($0.state.status) }
+            return matching
+        case ("machine", "kill"):
+            let matching = machines.filter { ["running"].contains($0.state.status) }
+            return matching
+        case ("machine", "open_shell"):
+            let matching = machines.filter { ["running"].contains($0.state.status) }
+            return machines.count == 1 ? matching : []
+        default: return machines
+        }
     }
 }
 
@@ -144,16 +170,17 @@ enum GeneratedMenus {
             item("Show Inspector", id: "\(prefix).show_inspector", selector: Selector(("toggleInspector:"))),
             item("Customize Toolbar…", id: "\(prefix).customize_toolbar", selector: Selector(("runToolbarCustomizationPalette:"))),
             NSMenuItem.separator(),
-            item("Reload", id: "\(prefix).reload", key: "r", modifiers: [.command]),
+            item("Reload", id: "\(prefix).reload", selector: Selector(("reload:")), key: "r", modifiers: [.command]),
             item("Show All Machines/Running Only", id: "\(prefix).show_all"),
         ]
     }
 
     private static func machineItems(prefix: String, appName: String) -> [NSMenuItem] {
         [
-            item("Start", id: "\(prefix).start", key: "\r", modifiers: [.command]),
-            item("Stop", id: "\(prefix).stop", key: ".", modifiers: [.command]),
-            item("Kill", id: "\(prefix).kill"),
+            item("Start", id: "\(prefix).start", selector: Selector(("startMachine:")), key: "\r", modifiers: [.command]),
+            item("Stop", id: "\(prefix).stop", selector: Selector(("stopMachine:")), key: ".", modifiers: [.command]),
+            item("Stop with Timeout…", id: "\(prefix).stop-with-timeout", selector: Selector(("stopMachineWithTimeout:")), key: ".", modifiers: [.option, .command], alternate: true),
+            item("Kill", id: "\(prefix).kill", selector: Selector(("killMachine:"))),
             NSMenuItem.separator(),
             item("Open Shell", id: "\(prefix).open_shell", key: "t", modifiers: [.control, .command]),
             item("Run Command in Machine…", id: "\(prefix).run_command", key: "e", modifiers: [.command]),
@@ -194,12 +221,13 @@ enum GeneratedMenus {
 
     private static func item(
         _ title: String, id: String, selector: Selector? = nil, key: String = "",
-        modifiers: NSEvent.ModifierFlags = [], submenu: Bool = false
+        modifiers: NSEvent.ModifierFlags = [], submenu: Bool = false, alternate: Bool = false
     ) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
         item.keyEquivalentModifierMask = modifiers
         item.setAccessibilityIdentifier(id)
         if submenu { item.submenu = NSMenu(title: title) }
+        item.isAlternate = alternate
         return item
     }
 }

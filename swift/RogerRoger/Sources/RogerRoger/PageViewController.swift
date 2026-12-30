@@ -1,14 +1,25 @@
 import AppKit
 import ClankerdFFI
 
-final class PageViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
-    private let page: SidebarPage
-    private let table = NSTableView()
-    private var rows: [[String: String]] = []
-    private var reloadTask: Task<Void, Never>?
+/// A right-click selects the row under it, so the context menu acts on it.
+private final class RowTable: NSTableView {
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        if row >= 0, !isRowSelected(row) { selectRowIndexes([row], byExtendingSelection: false) }
+        return super.menu(for: event)
+    }
+}
 
-    init(page: SidebarPage) {
+final class PageViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+    let page: SidebarPage
+    var onSelectionChange: () -> Void = {}
+    private let store: EngineStore
+    private let table = RowTable()
+    private var rows: [[String: String]] = []
+
+    init(page: SidebarPage, store: EngineStore) {
         self.page = page
+        self.store = store
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -19,9 +30,11 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         for column in page.columns {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
             tableColumn.title = column.title
+            if column.isStatus { tableColumn.width = 190 }
             tableColumn.headerCell.setAccessibilityIdentifier("table.\(page.rawValue).column.\(column.id)")
             table.addTableColumn(tableColumn)
         }
+        table.allowsMultipleSelection = true
         table.dataSource = self
         table.delegate = self
         table.menu = GeneratedMenus.contextMenu(for: page, appName: AppDelegate.appName)
@@ -32,31 +45,19 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         view = scroll
     }
 
-    func reload() {
-        let page = page
-        reloadTask?.cancel()
-        reloadTask = Task {
-            do {
-                let loaded = try await Task.detached {
-                    let options = ClankerdEngineOptions(stateDir: nil, cacheDir: nil, runtimeDir: nil, insecureRegistries: nil)
-                    return try page.rows(engine: engineOpen(options: options))
-                }.value
-                if Task.isCancelled { return }
-                rows = loaded
-                table.reloadData()
-            } catch {
-                if Task.isCancelled { return }
-                showAlert(message: (error as? ClankerdError)?.message ?? error.localizedDescription)
-            }
-        }
+    /// The first column identifies a row.
+    var selectedKeys: [String] {
+        table.selectedRowIndexes.map { rows[$0][key]! }
     }
 
-    private func showAlert(message: String) {
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.window.setAccessibilityIdentifier("alert.error")
-        alert.addButton(withTitle: "OK").setAccessibilityIdentifier("alert.error.confirm")
-        alert.runModal()
+    private var key: String { page.columns[0].id }
+
+    func render() {
+        let selected = Set(selectedKeys)
+        rows = store.rows
+        table.reloadData()
+        table.selectRowIndexes(IndexSet(rows.indices.filter { selected.contains(rows[$0][key]!) }), byExtendingSelection: false)
+        onSelectionChange()
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -64,26 +65,30 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let label = NSTextField(labelWithString: rows[row][tableColumn!.identifier.rawValue]!)
+        let id = tableColumn!.identifier.rawValue
+        let column = page.columns.first { $0.id == id }!
+        let content: NSView
+        if column.isStatus {
+            let name = rows[row][key]!
+            let pending = store.pending[name]
+            let status = store.machines.first { $0.name == name }?.state.status
+            let tone: StatusTone = pending != nil ? .pending : status == "running" ? .running : status == "dead" ? .failed : .stopped
+            content = StatusCell(word: pending ?? rows[row][id]!, tone: tone)
+        } else {
+            content = NSTextField(labelWithString: rows[row][id]!)
+        }
         let cell = NSTableCellView()
-        cell.textField = label
-        cell.addSubview(label)
-        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(content)
+        content.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
-            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
-            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            content.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+            content.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -2),
+            content.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
     }
-}
 
-private extension ClankerdError {
-    var message: String {
-        switch self {
-        case .NotFound(let message), .Conflict(let message), .InvalidParameter(let message),
-            .Unavailable(let message), .System(let message):
-            message
-        }
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        onSelectionChange()
     }
 }

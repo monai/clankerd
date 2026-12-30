@@ -17,7 +17,7 @@ fn label(text: &str) -> String {
 }
 
 fn camel(snake: &str) -> String {
-    let mut words = snake.split('_');
+    let mut words = snake.split(['_', '-']);
     let mut out = words.next().unwrap_or_default().to_owned();
     for word in words {
         let mut chars = word.chars();
@@ -36,9 +36,27 @@ fn swift_path(path: &str) -> String {
     path.split('.').map(camel).collect::<Vec<_>>().join(".")
 }
 
+pub fn arguments(overlay: &Overlay) -> String {
+    let mut out = String::from(HEADER);
+    out.push_str(
+        "\nstruct Argument {\n    let id: String\n    let label: String\n}\n\nenum Arguments {\n",
+    );
+    for (name, placement) in &overlay.arguments {
+        let _ = writeln!(
+            out,
+            "    static let {} = Argument(id: {}, label: {})",
+            camel(&name.replace('.', "_")),
+            literal(name),
+            literal(&placement.label)
+        );
+    }
+    out.push_str("}\n");
+    out
+}
+
 pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
-    out.push_str("\nimport ClankerdFFI\n\nstruct PageColumn {\n    let id: String\n    let title: String\n}\n\n");
+    out.push_str("\nimport ClankerdFFI\nimport Foundation\n\nstruct PageColumn {\n    let id: String\n    let title: String\n    let isStatus: Bool\n}\n\n");
     out.push_str("enum SidebarPage: String, CaseIterable {\n    case ");
     out.push_str(
         &overlay
@@ -77,9 +95,10 @@ pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
             .iter()
             .map(|c| {
                 format!(
-                    "PageColumn(id: {}, title: {})",
+                    "PageColumn(id: {}, title: {}, isStatus: {})",
                     literal(&c.id),
-                    literal(&c.label)
+                    literal(&c.label),
+                    c.derived == Some(Derived::StatusWord)
                 )
             })
             .collect();
@@ -91,6 +110,11 @@ pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
         out.push_str(&rows(contract, page));
     }
     out.push_str("        }\n    }\n}\n\n");
+    let _ = write!(
+        out,
+        "enum Constants {{\n    static let refreshInterval: TimeInterval = {}\n}}\n\n",
+        overlay.constants.refresh_interval
+    );
     out.push_str(&status_words(overlay));
     out
 }
@@ -215,7 +239,7 @@ fn status_words(overlay: &Overlay) -> String {
 
 pub fn menus(overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
-    out.push_str("\nimport AppKit\n\n");
+    out.push_str("\nimport AppKit\nimport ClankerdFFI\n\n");
     out.push_str(&menu_commands(overlay));
     out.push_str("enum GeneratedMenus {\n");
     out.push_str("    static func install(appName: String) {\n        let mainMenu = NSMenu()\n");
@@ -270,7 +294,7 @@ pub fn menus(overlay: &Overlay) -> String {
 /// Label and id of every menu item with a fixed label, for hand-written code.
 fn menu_commands(overlay: &Overlay) -> String {
     let mut out = String::from(
-        "struct MenuCommand {\n    let menu: String\n    let id: String\n    let label: String\n    var accessibilityIdentifier: String { \"menu.\\(menu).\\(id)\" }\n}\n\nenum MenuCommands {\n",
+        "struct MenuCommand {\n    let menu: String\n    let id: String\n    let label: String\n    var accessibilityIdentifier: String { \"menu.\\(menu).\\(id)\" }\n    var toolbarIdentifier: String { \"toolbar.\\(menu).\\(id)\" }\n}\n\nenum MenuCommands {\n",
     );
     for menu in &overlay.menus {
         let _ = writeln!(out, "    enum {} {{", pascal(&menu.id));
@@ -293,6 +317,40 @@ fn menu_commands(overlay: &Overlay) -> String {
         out.push_str("    }\n");
     }
     out.push_str("}\n\n");
+    out.push_str(&eligibility(overlay));
+    out
+}
+
+/// The selected machines a command applies to.
+fn eligibility(overlay: &Overlay) -> String {
+    let mut out = String::from(
+        "extension MenuCommand {\n    func eligible(from machines: [MachineSummaryRecord]) -> [MachineSummaryRecord] {\n        switch (menu, id) {\n",
+    );
+    for menu in &overlay.menus {
+        for item in &menu.items {
+            let (Some(id), Some(selection)) = (&item.id, &item.selection) else {
+                continue;
+            };
+            let statuses: Vec<String> = selection.statuses.iter().map(|s| literal(s)).collect();
+            let _ = writeln!(
+                out,
+                "        case ({}, {}):\n            let matching = machines.filter {{ [{}].contains($0.state.status) }}",
+                literal(&menu.id),
+                literal(id),
+                statuses.join(", ")
+            );
+            let _ = writeln!(
+                out,
+                "            return {}",
+                if selection.exactly_one {
+                    "machines.count == 1 ? matching : []"
+                } else {
+                    "matching"
+                }
+            );
+        }
+    }
+    out.push_str("        default: return machines\n        }\n    }\n}\n\n");
     out
 }
 
@@ -324,6 +382,9 @@ fn item_call(menu: &Menu, item: &Item) -> String {
     }
     if item.submenu {
         call.push_str(", submenu: true");
+    }
+    if item.alternate {
+        call.push_str(", alternate: true");
     }
     call.push(')');
     call
@@ -359,12 +420,13 @@ const HELPERS: &str = r#"    private static func bar(_ title: String, id: String
 
     private static func item(
         _ title: String, id: String, selector: Selector? = nil, key: String = "",
-        modifiers: NSEvent.ModifierFlags = [], submenu: Bool = false
+        modifiers: NSEvent.ModifierFlags = [], submenu: Bool = false, alternate: Bool = false
     ) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
         item.keyEquivalentModifierMask = modifiers
         item.setAccessibilityIdentifier(id)
         if submenu { item.submenu = NSMenu(title: title) }
+        item.isAlternate = alternate
         return item
     }
 }

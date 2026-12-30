@@ -16,6 +16,7 @@ pub fn generate(contract: &Value, overlay: &str) -> Result<Vec<(String, String)>
         return Err(errors.join("\n"));
     }
     Ok(vec![
+        ("Arguments.swift".to_owned(), swift::arguments(&overlay)),
         ("Pages.swift".to_owned(), swift::pages(&contract, &overlay)),
         ("Menus.swift".to_owned(), swift::menus(&overlay)),
     ])
@@ -176,6 +177,19 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
                 placed_actions.push(name);
             } else {
                 errors.push(unknown(name, "action"));
+            }
+        }
+    }
+    for item in overlay.menus.iter().flat_map(|menu| &menu.items) {
+        for status in item.selection.iter().flat_map(|s| &s.statuses) {
+            if !libclankerd::MachineStatus::ALL
+                .iter()
+                .any(|known| known.to_string() == *status)
+            {
+                errors.push(unknown(
+                    &format!("selection status {status}"),
+                    "machine status",
+                ));
             }
         }
     }

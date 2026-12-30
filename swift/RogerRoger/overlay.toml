@@ -3,6 +3,9 @@
 # status word is the machine's exit code.
 # Every `[exclusions]` entry needs a reason, the table value.
 
+[constants]
+refresh_interval = 10
+
 [status_words]
 workload_exited = "Running — workload exited"
 starting = "Starting…"
@@ -153,7 +156,7 @@ items = [
     { id = "show_inspector", label = "Show Inspector", selector = "toggleInspector:" },
     { id = "customize_toolbar", label = "Customize Toolbar…", selector = "runToolbarCustomizationPalette:" },
     { separator = true },
-    { id = "reload", label = "Reload", key = "cmd+r" },
+    { id = "reload", label = "Reload", key = "cmd+r", selector = "reload:" },
     { id = "show_all", label = "Show All Machines/Running Only" },
 ]
 
@@ -161,11 +164,12 @@ items = [
 id = "machine"
 title = "Machine"
 items = [
-    { id = "start", label = "Start", key = "cmd+return", actions = ["machine.start"] },
-    { id = "stop", label = "Stop", key = "cmd+.", actions = ["machine.stop"] },
-    { id = "kill", label = "Kill", actions = ["machine.kill"] },
+    { id = "start", label = "Start", key = "cmd+return", selector = "startMachine:", actions = ["machine.start"], selection = { statuses = ["created", "exited", "dead"] } },
+    { id = "stop", label = "Stop", key = "cmd+.", selector = "stopMachine:", actions = ["machine.stop"], selection = { statuses = ["running"] } },
+    { id = "stop-with-timeout", label = "Stop with Timeout…", key = "opt+cmd+.", selector = "stopMachineWithTimeout:", alternate = true, selection = { statuses = ["running"] } },
+    { id = "kill", label = "Kill", selector = "killMachine:", actions = ["machine.kill"], selection = { statuses = ["running"] } },
     { separator = true },
-    { id = "open_shell", label = "Open Shell", key = "ctrl+cmd+t", actions = ["machine.exec"] },
+    { id = "open_shell", label = "Open Shell", key = "ctrl+cmd+t", actions = ["machine.exec"], selection = { statuses = ["running"], exactly_one = true } },
     { id = "run_command", label = "Run Command in Machine…", key = "cmd+e", actions = ["machine.exec"] },
     { id = "show_logs", label = "Show Logs", key = "cmd+l", actions = ["machine.logs"] },
     { separator = true },

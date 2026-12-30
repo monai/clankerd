@@ -2,10 +2,12 @@
 // Do not edit.
 
 import ClankerdFFI
+import Foundation
 
 struct PageColumn {
     let id: String
     let title: String
+    let isStatus: Bool
 }
 
 enum SidebarPage: String, CaseIterable {
@@ -42,12 +44,12 @@ enum SidebarPage: String, CaseIterable {
 
     var columns: [PageColumn] {
         switch self {
-        case .machines: [PageColumn(id: "name", title: "Name"), PageColumn(id: "image", title: "Image"), PageColumn(id: "status", title: "Status"), PageColumn(id: "cpus", title: "CPUs"), PageColumn(id: "memory", title: "Memory"), PageColumn(id: "network", title: "Network")]
-        case .running: [PageColumn(id: "name", title: "Name"), PageColumn(id: "image", title: "Image"), PageColumn(id: "status", title: "Status"), PageColumn(id: "cpus", title: "CPUs"), PageColumn(id: "memory", title: "Memory"), PageColumn(id: "network", title: "Network")]
-        case .templates: [PageColumn(id: "name", title: "Name"), PageColumn(id: "image", title: "Image"), PageColumn(id: "cpus", title: "CPUs"), PageColumn(id: "memory", title: "Memory"), PageColumn(id: "network", title: "Network")]
-        case .volumes: [PageColumn(id: "name", title: "Name"), PageColumn(id: "size", title: "Size"), PageColumn(id: "users", title: "Users")]
-        case .networks: [PageColumn(id: "name", title: "Name"), PageColumn(id: "mode", title: "Mode"), PageColumn(id: "members", title: "Members")]
-        case .images: [PageColumn(id: "reference", title: "Reference"), PageColumn(id: "id", title: "Image ID"), PageColumn(id: "size", title: "Size")]
+        case .machines: [PageColumn(id: "name", title: "Name", isStatus: false), PageColumn(id: "image", title: "Image", isStatus: false), PageColumn(id: "status", title: "Status", isStatus: true), PageColumn(id: "cpus", title: "CPUs", isStatus: false), PageColumn(id: "memory", title: "Memory", isStatus: false), PageColumn(id: "network", title: "Network", isStatus: false)]
+        case .running: [PageColumn(id: "name", title: "Name", isStatus: false), PageColumn(id: "image", title: "Image", isStatus: false), PageColumn(id: "status", title: "Status", isStatus: true), PageColumn(id: "cpus", title: "CPUs", isStatus: false), PageColumn(id: "memory", title: "Memory", isStatus: false), PageColumn(id: "network", title: "Network", isStatus: false)]
+        case .templates: [PageColumn(id: "name", title: "Name", isStatus: false), PageColumn(id: "image", title: "Image", isStatus: false), PageColumn(id: "cpus", title: "CPUs", isStatus: false), PageColumn(id: "memory", title: "Memory", isStatus: false), PageColumn(id: "network", title: "Network", isStatus: false)]
+        case .volumes: [PageColumn(id: "name", title: "Name", isStatus: false), PageColumn(id: "size", title: "Size", isStatus: false), PageColumn(id: "users", title: "Users", isStatus: false)]
+        case .networks: [PageColumn(id: "name", title: "Name", isStatus: false), PageColumn(id: "mode", title: "Mode", isStatus: false), PageColumn(id: "members", title: "Members", isStatus: false)]
+        case .images: [PageColumn(id: "reference", title: "Reference", isStatus: false), PageColumn(id: "id", title: "Image ID", isStatus: false), PageColumn(id: "size", title: "Size", isStatus: false)]
         }
     }
 
@@ -100,6 +102,10 @@ enum SidebarPage: String, CaseIterable {
             ] }
         }
     }
+}
+
+enum Constants {
+    static let refreshInterval: TimeInterval = 10
 }
 
 enum StatusWord {

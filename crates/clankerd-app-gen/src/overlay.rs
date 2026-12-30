@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Overlay {
+    pub constants: Constants,
     pub status_words: StatusWords,
     pub pages: Vec<Page>,
     pub menus: Vec<Menu>,
@@ -11,6 +12,12 @@ pub struct Overlay {
     pub arguments: BTreeMap<String, ArgumentPlacement>,
     pub inspector: BTreeMap<String, String>,
     pub exclusions: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Constants {
+    pub refresh_interval: u32,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +101,17 @@ pub struct Item {
     pub actions: Vec<String>,
     #[serde(default)]
     pub submenu: bool,
+    #[serde(default)]
+    pub alternate: bool,
+    pub selection: Option<Selection>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    pub statuses: Vec<String>,
+    #[serde(default)]
+    pub exactly_one: bool,
 }
 
 #[derive(Deserialize)]

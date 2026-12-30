@@ -51,3 +51,10 @@ fn a_column_source_that_does_not_fit_its_page_fails_naming_the_column() {
     let error = generate_with(&overlay).unwrap_err();
     assert!(error.contains("column `machines.name`"), "{error}");
 }
+
+#[test]
+fn a_selection_status_the_contract_lacks_fails_naming_it() {
+    let overlay = OVERLAY.replace("statuses = [\"created\", ", "statuses = [\"paused\", ");
+    let error = generate_with(&overlay).unwrap_err();
+    assert!(error.contains("selection status paused"), "{error}");
+}
