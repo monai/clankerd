@@ -79,4 +79,77 @@ enum Forms {
                 argument: Arguments.machineCreateSocket, component: .socketList, tab: "Advanced",
                 isRequired: false, defaultValue: nil, choices: []),
         ])
+    static let machineExec = FormSpec(
+        id: "machine.exec", title: "Run Command in Machine", confirm: "Run",
+        tabs: ["General"],
+        fields: [
+            FormField(
+                argument: Arguments.machineExecCmd, component: .text, tab: "General",
+                isRequired: true, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineExecUser, component: .text, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineExecWorkdir, component: .text, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineExecEnv, component: .keyValue, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+        ])
+    static let machineRun = FormSpec(
+        id: "machine.run", title: "Run Command", confirm: "Run",
+        tabs: ["General", "Storage", "Network", "Advanced"],
+        fields: [
+            FormField(
+                argument: Arguments.machineRunName, component: .text, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunImage, component: .imageReference, tab: "General",
+                isRequired: true, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunCmd, component: .imageOverride, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunCpus, component: .integer, tab: "General",
+                isRequired: false, defaultValue: "2", choices: []),
+            FormField(
+                argument: Arguments.machineRunMemory, component: .byteSize, tab: "General",
+                isRequired: false, defaultValue: "1073741824", choices: []),
+            FormField(
+                argument: Arguments.machineRunEnv, component: .keyValue, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunUser, component: .imageOverride, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunWorkdir, component: .imageOverride, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunDetach, component: .toggle, tab: "General",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunMount, component: .mountList, tab: "Storage",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunNetwork, component: .networkPicker, tab: "Network",
+                isRequired: false, defaultValue: "default", choices: []),
+            FormField(
+                argument: Arguments.machineRunEntrypoint, component: .entrypoint, tab: "Advanced",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunStopSignal, component: .imageOverride, tab: "Advanced",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunTty, component: .toggle, tab: "Advanced",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunInteractive, component: .toggle, tab: "Advanced",
+                isRequired: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.machineRunPull, component: .pullPolicy, tab: "Advanced",
+                isRequired: false, defaultValue: "missing", choices: ["missing", "always", "never"]),
+            FormField(
+                argument: Arguments.machineRunSocket, component: .socketList, tab: "Advanced",
+                isRequired: false, defaultValue: nil, choices: []),
+        ])
 }

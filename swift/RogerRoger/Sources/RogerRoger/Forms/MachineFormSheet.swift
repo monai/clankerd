@@ -2,18 +2,21 @@ import AppKit
 import ClankerdFFI
 
 @MainActor
-final class MachineCreateSheet: NSObject, NSComboBoxDelegate {
-    var onCreated: (String) -> Void = { _ in }
+final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
+    /// Called with the form's values once they are valid and the user confirms.
+    var onConfirm: (MachineSettings) -> Void = { _ in }
     var onClose: () -> Void = {}
     private let store: EngineStore
-    private let form = FormView(spec: Forms.machineCreate)
+    private let form: FormView
+    private let arguments: MachineFormArguments
+    private let id: String
     private let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
     private let volumeHint = InfoLine("")
     private let commandProblemLabel = NSTextField.message(color: .systemRed)
     private var catalog: MachineCreateCatalog?
     private var commandProblem: String?
     private var isOpen = false
-    private var isCreating = false
+    private var isSubmitting = false
 
     private func control<T: NSView>(_ argument: Argument, _ type: T.Type) -> T {
         form.control(argument, as: type)
@@ -21,33 +24,36 @@ final class MachineCreateSheet: NSObject, NSComboBoxDelegate {
 
     /// The image reference as typed or chosen.
     private var imageText: String {
-        control(Arguments.machineCreateImage, NSComboBox.self).stringValue.trimmingCharacters(in: .whitespaces)
+        control(arguments.image, NSComboBox.self).stringValue.trimmingCharacters(in: .whitespaces)
     }
 
     private var pullPolicy: PullPolicy {
-        control(Arguments.machineCreatePull, PullPolicyPopUp.self).policy
+        control(arguments.pull, PullPolicyPopUp.self).policy
     }
 
-    init(store: EngineStore) {
+    init(store: EngineStore, spec: FormSpec, arguments: MachineFormArguments) {
         self.store = store
+        self.arguments = arguments
+        id = spec.id
+        form = FormView(spec: spec)
         super.init()
         window.contentView = form
         window.setContentSize(form.fittingSize)
-        window.setAccessibilityIdentifier("sheet.\(Forms.machineCreate.id)")
-        window.initialFirstResponder = control(Arguments.machineCreateName, NSTextField.self)
+        window.setAccessibilityIdentifier("sheet.\(spec.id)")
+        window.initialFirstResponder = control(arguments.name, NSTextField.self)
 
-        control(Arguments.machineCreateImage, NSComboBox.self).delegate = self
-        control(Arguments.machineCreateCmd, ImageOverrideField.self).delegate = self
+        control(arguments.image, NSComboBox.self).delegate = self
+        control(arguments.cmd, ImageOverrideField.self).delegate = self
         showImageDefaults()
         volumeHint.isHidden = true
-        form.attach(volumeHint, below: Arguments.machineCreateMount)
+        form.attach(volumeHint, below: arguments.mount)
         commandProblemLabel.isHidden = true
-        form.attach(commandProblemLabel, below: Arguments.machineCreateCmd)
+        form.attach(commandProblemLabel, below: arguments.cmd)
 
         form.isValid = { [weak self] in self.map { $0.catalog != nil && $0.commandProblem == nil } ?? false }
         form.revalidate()
         form.onEdit = { [weak self] in self?.showVolumeHint() }
-        form.onConfirm = { [weak self] in self?.create() }
+        form.onConfirm = { [weak self] in self?.confirm() }
         form.onCancel = { [weak self] in self?.close() }
     }
 
@@ -62,12 +68,12 @@ final class MachineCreateSheet: NSObject, NSComboBoxDelegate {
 
     /// Sets the image, as a template does when it fills the form.
     func setImage(_ reference: String) {
-        control(Arguments.machineCreateImage, NSComboBox.self).stringValue = reference
+        control(arguments.image, NSComboBox.self).stringValue = reference
         imageChanged()
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        if notification.object as? NSView === control(Arguments.machineCreateCmd, ImageOverrideField.self) {
+        if notification.object as? NSView === control(arguments.cmd, ImageOverrideField.self) {
             commandChanged()
         } else {
             imageChanged()
@@ -75,7 +81,7 @@ final class MachineCreateSheet: NSObject, NSComboBoxDelegate {
     }
 
     func comboBoxSelectionDidChange(_ notification: Notification) {
-        let combo = control(Arguments.machineCreateImage, NSComboBox.self)
+        let combo = control(arguments.image, NSComboBox.self)
         setImage(combo.objectValueOfSelectedItem as? String ?? combo.stringValue)
     }
 
@@ -86,7 +92,7 @@ final class MachineCreateSheet: NSObject, NSComboBoxDelegate {
 
     private func commandChanged() {
         do {
-            _ = try ShellWords.split(control(Arguments.machineCreateCmd, ImageOverrideField.self).stringValue)
+            _ = try ShellWords.split(control(arguments.cmd, ImageOverrideField.self).stringValue)
             commandProblem = nil
         } catch {
             commandProblem = (error as? ShellWords.Problem)?.message ?? "\(error)"
@@ -101,8 +107,8 @@ final class MachineCreateSheet: NSObject, NSComboBoxDelegate {
             let loaded = try await store.perform { try MachineCreateCatalog.load($0) }
             guard isOpen else { return }
             catalog = loaded
-            control(Arguments.machineCreateImage, NSComboBox.self).addItems(withObjectValues: loaded.references)
-            control(Arguments.machineCreateNetwork, NetworkPopUp.self).show(networks: loaded.networks)
+            control(arguments.image, NSComboBox.self).addItems(withObjectValues: loaded.references)
+            control(arguments.network, NetworkPopUp.self).show(networks: loaded.networks)
             showImageDefaults()
             showVolumeHint()
             form.revalidate()
@@ -115,15 +121,15 @@ final class MachineCreateSheet: NSObject, NSComboBoxDelegate {
         let defaults = catalog?.defaults(ofImageNamed: imageText)
         let value = { (text: String?) in text.flatMap { $0.isEmpty ? nil : $0 } ?? "image default" }
         let entry = defaults.map { $0.entrypoint.isEmpty ? "none" : $0.entrypoint.joined(separator: " ") }
-        control(Arguments.machineCreateEntrypoint, EntrypointField.self).imageValue = entry
-        control(Arguments.machineCreateCmd, ImageOverrideField.self).imageValue = value(defaults?.cmd.joined(separator: " "))
-        control(Arguments.machineCreateUser, ImageOverrideField.self).imageValue = value(defaults?.user)
-        control(Arguments.machineCreateWorkdir, ImageOverrideField.self).imageValue = value(defaults?.workdir)
-        control(Arguments.machineCreateStopSignal, ImageOverrideField.self).imageValue = value(defaults?.stopSignal)
+        control(arguments.entrypoint, EntrypointField.self).imageValue = entry
+        control(arguments.cmd, ImageOverrideField.self).imageValue = value(defaults?.cmd.joined(separator: " "))
+        control(arguments.user, ImageOverrideField.self).imageValue = value(defaults?.user)
+        control(arguments.workdir, ImageOverrideField.self).imageValue = value(defaults?.workdir)
+        control(arguments.stopSignal, ImageOverrideField.self).imageValue = value(defaults?.stopSignal)
     }
 
     private func showVolumeHint() {
-        let missing = catalog?.missingVolumes(in: control(Arguments.machineCreateMount, MountList.self).mounts) ?? []
+        let missing = catalog?.missingVolumes(in: control(arguments.mount, MountList.self).mounts) ?? []
         volumeHint.isHidden = missing.isEmpty
         let size = Format.bytes(Constants.defaultVolumeSize)
         let names = missing.joined(separator: ", ")
@@ -131,65 +137,74 @@ final class MachineCreateSheet: NSObject, NSComboBoxDelegate {
         volumeHint.label.stringValue = "\(names) \(creation) For another size, create the volume first."
     }
 
-    private func create() {
-        guard !isCreating, let catalog, let args = makeArgs() else { return }
-        isCreating = true
+    private func confirm() {
+        guard !isSubmitting, catalog != nil, let settings = makeSettings() else { return }
+        onConfirm(settings)
+    }
+
+    /// Runs `work` with the form busy, behind the pull progress when the image is pulled first. A failure stays on the
+    /// form; a success closes it and calls `then`.
+    func submit<T>(_ settings: MachineSettings, pullsImage: Bool, work: @escaping () async -> Result<T, Failure>, then: @escaping (T) -> Void) {
+        guard !isSubmitting else { return }
+        isSubmitting = true
         form.isBusy = true
         form.showError(nil)
         let hideProgress: (@escaping () -> Void) -> Void =
-            catalog.willPull(image: args.image, policy: pullPolicy)
+            pullsImage && catalog?.willPull(image: settings.image, policy: settings.pull) == true
             ? ProgressSheet.present(
-                on: window, id: "\(Forms.machineCreate.id).pull", title: "Pulling image…",
-                note: "The image is pulled before the machine is created. The pull cannot be cancelled.")
+                on: window, id: "\(id).pull", title: "Pulling image…",
+                note: "The image is pulled first. The pull cannot be cancelled.")
             : { $0() }
-        let store = store
         Task { [weak self] in
-            let result = await store.createMachine(args)
+            let result = await work()
             hideProgress {
                 guard let sheet = self else { return }
-                sheet.isCreating = false
+                sheet.isSubmitting = false
                 sheet.form.isBusy = false
                 switch result {
                 case .failure(let failure): sheet.form.showError(failure.message)
-                case .success(let name):
+                case .success(let value):
                     sheet.close()
-                    sheet.onCreated(name)
+                    then(value)
                 }
             }
         }
     }
 
+    func isOn(_ argument: Argument) -> Bool {
+        control(argument, NSButton.self).state == .on
+    }
+
     /// Ends the sheet; `begin`'s completion handler releases it.
-    private func close() {
+    func close() {
         window.sheetParent?.endSheet(window)
     }
 
-    private func makeArgs() -> MachineCreateArgs? {
+    private func makeSettings() -> MachineSettings? {
         let text = { (argument: Argument) -> String? in
             let value = self.control(argument, NSTextField.self).stringValue.trimmingCharacters(in: .whitespaces)
             return value.isEmpty ? nil : value
         }
-        let toggle = { (argument: Argument) in self.control(argument, NSButton.self).state == .on }
         let entry: String? =
-            switch control(Arguments.machineCreateEntrypoint, EntrypointField.self).choice {
+            switch control(arguments.entrypoint, EntrypointField.self).choice {
             case .imageDefault: nil
             case .custom(let command): command
             case .none: ""
             }
         let memory: UInt64? =
-            if case .valid(let bytes) = control(Arguments.machineCreateMemory, ByteSizeField.self).state { bytes } else { nil }
-        guard let cmd = try? ShellWords.split(text(Arguments.machineCreateCmd) ?? "") else { return nil }
-        return MachineCreateArgs(
-            name: text(Arguments.machineCreateName),
-            env: control(Arguments.machineCreateEnv, KeyValueTable.self).specs,
-            user: text(Arguments.machineCreateUser), workdir: text(Arguments.machineCreateWorkdir), entrypoint: entry,
-            interactive: toggle(Arguments.machineCreateInteractive), tty: toggle(Arguments.machineCreateTty),
-            stopSignal: text(Arguments.machineCreateStopSignal),
-            network: control(Arguments.machineCreateNetwork, NetworkPopUp.self).selectedNetwork,
-            cpus: control(Arguments.machineCreateCpus, IntegerField.self).state.value.map { UInt32(clamping: $0) },
+            if case .valid(let bytes) = control(arguments.memory, ByteSizeField.self).state { bytes } else { nil }
+        guard let cmd = try? ShellWords.split(text(arguments.cmd) ?? "") else { return nil }
+        return MachineSettings(
+            name: text(arguments.name),
+            env: control(arguments.env, KeyValueTable.self).specs,
+            user: text(arguments.user), workdir: text(arguments.workdir), entrypoint: entry,
+            interactive: isOn(arguments.interactive), tty: isOn(arguments.tty),
+            stopSignal: text(arguments.stopSignal),
+            network: control(arguments.network, NetworkPopUp.self).selectedNetwork,
+            cpus: control(arguments.cpus, IntegerField.self).state.value.map { UInt32(clamping: $0) },
             memory: memory, pull: pullPolicy,
-            mount: control(Arguments.machineCreateMount, MountList.self).mounts.map(\.spec), volume: [],
-            socket: control(Arguments.machineCreateSocket, SocketBindingList.self).specs,
+            mount: control(arguments.mount, MountList.self).mounts.map(\.spec),
+            socket: control(arguments.socket, SocketBindingList.self).specs,
             image: imageText, cmd: cmd)
     }
 }

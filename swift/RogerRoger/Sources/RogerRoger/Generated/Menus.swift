@@ -88,8 +88,8 @@ extension MenuCommand {
             let matching = machines.filter { pending[$0.name] == nil && !workloadExited.contains($0.name) && ["running"].contains($0.state.status) }
             return machines.count == 1 ? matching : []
         case ("machine", "run_command"):
-            let matching = machines.filter { pending[$0.name] == nil && ["running"].contains($0.state.status) }
-            return matching
+            let matching = machines.filter { pending[$0.name] == nil && !workloadExited.contains($0.name) && ["running"].contains($0.state.status) }
+            return machines.count == 1 ? matching : []
         case ("machine", "show_logs"):
             let matching = machines.filter { ["created", "running", "exited", "dead"].contains($0.state.status) }
             return machines.count == 1 ? matching : []
@@ -141,7 +141,7 @@ enum GeneratedMenus {
         [
             item("New Machine…", id: "\(prefix).new_machine", selector: Selector(("newMachine:")), key: "n", modifiers: [.command]),
             item("New from Template", id: "\(prefix).new_from_template", submenu: true),
-            item("Run Command…", id: "\(prefix).run_command", key: "r", modifiers: [.command, .shift]),
+            item("Run Command…", id: "\(prefix).run_command", selector: Selector(("runCommand:")), key: "r", modifiers: [.command, .shift]),
             NSMenuItem.separator(),
             item("New Template…", id: "\(prefix).new_template"),
             item("New Volume…", id: "\(prefix).new_volume"),
@@ -189,8 +189,8 @@ enum GeneratedMenus {
             item("Stop with Timeout…", id: "\(prefix).stop-with-timeout", selector: Selector(("stopMachineWithTimeout:")), key: ".", modifiers: [.option, .command], alternate: true),
             item("Kill", id: "\(prefix).kill", selector: Selector(("killMachine:"))),
             NSMenuItem.separator(),
-            item("Open Shell", id: "\(prefix).shell", key: "t", modifiers: [.control, .command]),
-            item("Run Command in Machine…", id: "\(prefix).run_command", key: "e", modifiers: [.command]),
+            item("Open Shell", id: "\(prefix).shell", selector: Selector(("openShell:")), key: "t", modifiers: [.control, .command]),
+            item("Run Command in Machine…", id: "\(prefix).run_command", selector: Selector(("runCommandInMachine:")), key: "e", modifiers: [.command]),
             item("Show Logs", id: "\(prefix).show_logs", selector: Selector(("showLogs:")), key: "l", modifiers: [.command]),
             NSMenuItem.separator(),
             item("Edit…", id: "\(prefix).edit", key: "i", modifiers: [.command]),

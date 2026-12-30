@@ -123,7 +123,7 @@ title = "File"
 items = [
     { id = "new_machine", label = "New Machine…", key = "cmd+n", selector = "newMachine:", actions = ["machine.create"] },
     { id = "new_from_template", label = "New from Template", submenu = true },
-    { id = "run_command", label = "Run Command…", key = "cmd+shift+r", actions = ["machine.run"] },
+    { id = "run_command", label = "Run Command…", key = "cmd+shift+r", selector = "runCommand:", actions = ["machine.run"] },
     { separator = true },
     { id = "new_template", label = "New Template…" },
     { id = "new_volume", label = "New Volume…", actions = ["volume.create"] },
@@ -174,8 +174,8 @@ items = [
     { id = "stop-with-timeout", label = "Stop with Timeout…", key = "opt+cmd+.", selector = "stopMachineWithTimeout:", alternate = true, selection = { statuses = ["running"] } },
     { id = "kill", label = "Kill", selector = "killMachine:", actions = ["machine.kill"], selection = { statuses = ["running"], allow_pending = true } },
     { separator = true },
-    { id = "shell", label = "Open Shell", key = "ctrl+cmd+t", actions = ["machine.exec"], selection = { statuses = ["running"], exactly_one = true, workload_runs = true } },
-    { id = "run_command", label = "Run Command in Machine…", key = "cmd+e", actions = ["machine.exec"], selection = { statuses = ["running"] } },
+    { id = "shell", label = "Open Shell", key = "ctrl+cmd+t", selector = "openShell:", actions = ["machine.exec"], selection = { statuses = ["running"], exactly_one = true, workload_runs = true } },
+    { id = "run_command", label = "Run Command in Machine…", key = "cmd+e", selector = "runCommandInMachine:", actions = ["machine.exec"], selection = { statuses = ["running"], exactly_one = true, workload_runs = true } },
     { id = "show_logs", label = "Show Logs", key = "cmd+l", selector = "showLogs:", actions = ["machine.logs"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true, allow_pending = true } },
     { separator = true },
     { id = "edit", label = "Edit…", key = "cmd+i", actions = ["machine.update"] },
@@ -211,22 +211,21 @@ menu = "machine"
 [arguments]
 "machine.run.detach" = { component = "toggle", tab = "General", label = "Detach" }
 "machine.run.name" = { component = "text", tab = "General", label = "Name" }
-"machine.run.env" = { component = "key-value", tab = "Environment", label = "Environment" }
-"machine.run.user" = { component = "text", tab = "Advanced", label = "User" }
-"machine.run.workdir" = { component = "text", tab = "Advanced", label = "Working directory" }
-"machine.run.entrypoint" = { component = "entrypoint", tab = "Advanced", label = "Entrypoint" }
-"machine.run.interactive" = { component = "toggle", tab = "Advanced", label = "Interactive" }
-"machine.run.tty" = { component = "toggle", tab = "Advanced", label = "TTY" }
-"machine.run.stop_signal" = { component = "text", tab = "Advanced", label = "Stop signal" }
-"machine.run.network" = { component = "network-picker", tab = "Network", label = "Network" }
-"machine.run.cpus" = { component = "integer", tab = "Resources", label = "CPUs" }
-"machine.run.memory" = { component = "byte-size", tab = "Resources", label = "Memory" }
-"machine.run.pull" = { component = "pull-policy", tab = "General", label = "Pull policy" }
+"machine.run.image" = { component = "image-reference", tab = "General", label = "Image" }
+"machine.run.cmd" = { component = "image-override", tab = "General", label = "Command" }
+"machine.run.cpus" = { component = "integer", tab = "General", label = "CPUs" }
+"machine.run.memory" = { component = "byte-size", tab = "General", label = "Memory" }
+"machine.run.env" = { component = "key-value", tab = "General", label = "Environment" }
+"machine.run.user" = { component = "image-override", tab = "General", label = "User" }
+"machine.run.workdir" = { component = "image-override", tab = "General", label = "Working directory" }
 "machine.run.mount" = { component = "mount-list", tab = "Storage", label = "Mounts" }
-"machine.run.volume" = { component = "mount-list", tab = "Storage", label = "Volumes" }
-"machine.run.socket" = { component = "socket-list", tab = "Storage", label = "Sockets" }
-"machine.run.image" = { component = "image-override", tab = "General", label = "Image" }
-"machine.run.cmd" = { component = "text", tab = "Advanced", label = "Command" }
+"machine.run.network" = { component = "network-picker", tab = "Network", label = "Network" }
+"machine.run.entrypoint" = { component = "entrypoint", tab = "Advanced", label = "Entrypoint" }
+"machine.run.stop_signal" = { component = "image-override", tab = "Advanced", label = "Stop signal" }
+"machine.run.tty" = { component = "toggle", tab = "Advanced", label = "TTY" }
+"machine.run.interactive" = { component = "toggle", tab = "Advanced", label = "Interactive" }
+"machine.run.pull" = { component = "pull-policy", tab = "Advanced", label = "Pull policy" }
+"machine.run.socket" = { component = "socket-list", tab = "Advanced", label = "Sockets" }
 "machine.create.name" = { component = "text", tab = "General", label = "Name" }
 "machine.create.image" = { component = "image-reference", tab = "General", label = "Image" }
 "machine.create.cmd" = { component = "image-override", tab = "General", label = "Command" }
@@ -261,13 +260,12 @@ menu = "machine"
 "machine.ls.all" = { component = "page-argument", label = "Show all machines" }
 "machine.inspect.machines" = { component = "selection", label = "Selection" }
 "machine.logs.machine" = { component = "selection", label = "Selection" }
-"machine.exec.interactive" = { component = "toggle", tab = "Advanced", label = "Interactive" }
-"machine.exec.tty" = { component = "toggle", tab = "Advanced", label = "TTY" }
-"machine.exec.user" = { component = "text", tab = "Advanced", label = "User" }
-"machine.exec.workdir" = { component = "text", tab = "Advanced", label = "Working directory" }
-"machine.exec.env" = { component = "key-value", tab = "Environment", label = "Environment" }
-"machine.exec.machine" = { component = "selection", label = "Selection" }
-"machine.exec.cmd" = { component = "text", tab = "Advanced", label = "Command" }
+"machine.exec.interactive" = { component = "toggle", label = "Interactive" }
+"machine.exec.tty" = { component = "toggle", label = "TTY" }
+"machine.exec.user" = { component = "text", tab = "General", label = "User" }
+"machine.exec.workdir" = { component = "text", tab = "General", label = "Working directory" }
+"machine.exec.env" = { component = "key-value", tab = "General", label = "Environment" }
+"machine.exec.cmd" = { component = "text", tab = "General", label = "Command" }
 "machine.rm.force" = { component = "toggle", label = "Force" }
 "machine.rm.machines" = { component = "selection", label = "Selection" }
 "image.pull.image" = { component = "text", label = "Image" }
@@ -306,6 +304,41 @@ fields = [
     "machine.create.interactive",
     "machine.create.pull",
     "machine.create.socket",
+]
+
+[forms."machine.run"]
+title = "Run Command"
+confirm = "Run"
+tabs = ["General", "Storage", "Network", "Advanced"]
+fields = [
+    "machine.run.name",
+    "machine.run.image",
+    "machine.run.cmd",
+    "machine.run.cpus",
+    "machine.run.memory",
+    "machine.run.env",
+    "machine.run.user",
+    "machine.run.workdir",
+    "machine.run.detach",
+    "machine.run.mount",
+    "machine.run.network",
+    "machine.run.entrypoint",
+    "machine.run.stop_signal",
+    "machine.run.tty",
+    "machine.run.interactive",
+    "machine.run.pull",
+    "machine.run.socket",
+]
+
+[forms."machine.exec"]
+title = "Run Command in Machine"
+confirm = "Run"
+tabs = ["General"]
+fields = [
+    "machine.exec.cmd",
+    "machine.exec.user",
+    "machine.exec.workdir",
+    "machine.exec.env",
 ]
 
 [[inspector]]
@@ -383,6 +416,10 @@ fields = ["result.volume"]
 
 [exclusions]
 "machine.create.volume" = "Volumes are entered in the mounts list, which sends them as volume mounts."
+"machine.run.volume" = "Volumes are entered in the mounts list, which sends them as volume mounts."
+"machine.exec.interactive" = "The exec sheet has no input; Open Shell is the interactive way in."
+"machine.exec.tty" = "The exec sheet has no input; Open Shell is the interactive way in."
+"machine.exec.machine" = "The sheet runs in the selected machine."
 helper = "The network helper is installed and checked by the app shell, with no page or menu item of its own."
 "*.output" = "Output format is a command-line choice; the app reads typed results."
 "result.machine.network_status.address_details" = "The addresses list carries the same addresses."

@@ -1877,6 +1877,11 @@ public protocol MachineRunStreamProtocol: AnyObject, Sendable {
     
     func collect() throws  -> CollectedOutput
     
+    /**
+     * Sends SIGINT to the workload, as Ctrl-C does in the CLI.
+     */
+    func interrupt() throws 
+    
     func next() async throws  -> OutputChunk?
     
     func stdinWriter()  -> ExecStdinWriter?
@@ -1959,6 +1964,17 @@ open func collect()throws  -> CollectedOutput  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Sends SIGINT to the workload, as Ctrl-C does in the CLI.
+     */
+open func interrupt()throws   {try rustCallWithError(FfiConverterTypeClankerdError_lift) {
+        uniffiCallStatus in
+    uniffi_clankerd_ffi_fn_method_machinerunstream_interrupt(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
 }
     
 open func next()async throws  -> OutputChunk?  {
@@ -5065,6 +5081,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_method_machinerunstream_collect() != 43149) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_clankerd_ffi_checksum_method_machinerunstream_interrupt() != 41747) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_clankerd_ffi_checksum_method_machinerunstream_next() != 55405) {

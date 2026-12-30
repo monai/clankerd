@@ -36,18 +36,36 @@ fn swift_path(path: &str) -> String {
     path.split('.').map(camel).collect::<Vec<_>>().join(".")
 }
 
-pub fn arguments(overlay: &Overlay) -> String {
+pub fn arguments(contract: &Contract, overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
     out.push_str(
-        "\nstruct Argument {\n    let id: String\n    let label: String\n}\n\nenum Arguments {\n",
+        "\nstruct Argument {\n    let id: String\n    let label: String\n    /// The command line's long option; `nil` for an operand.\n    let flag: String?\n}\n\nenum Arguments {\n",
     );
     for (name, placement) in &overlay.arguments {
+        let (action, argument) = name.rsplit_once('.').unwrap_or_default();
+        let flag = contract.actions[action].details[argument]
+            .flag
+            .as_deref()
+            .map_or("nil".to_owned(), literal);
         let _ = writeln!(
             out,
-            "    static let {} = Argument(id: {}, label: {})",
+            "    static let {} = Argument(id: {}, label: {}, flag: {})",
             camel(&name.replace('.', "_")),
             literal(name),
-            literal(&placement.label)
+            literal(&placement.label),
+            flag
+        );
+    }
+    out.push_str(
+        "}\n\n/// The words that select each command on the command line.\nenum Commands {\n",
+    );
+    for name in contract.actions.keys() {
+        let words: Vec<String> = name.split('.').map(literal).collect();
+        let _ = writeln!(
+            out,
+            "    static let {} = [{}]",
+            camel(&name.replace('.', "_")),
+            words.join(", ")
         );
     }
     out.push_str("}\n");

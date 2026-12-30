@@ -6,7 +6,7 @@ struct TabSpec {
     let content: NSView
 }
 
-/// A native segmented tab strip over the selected tab's content. The strip's segments are exposed to accessibility as
+/// A native segmented tab strip, hidden for a single tab, over the selected tab's content. The strip's segments are exposed to accessibility as
 /// radio buttons carrying each tab's identifier.
 final class TabbedView: NSStackView {
     private let strip: TabStrip
@@ -26,6 +26,7 @@ final class TabbedView: NSStackView {
         }
         strip.target = self
         strip.action = #selector(tabSelected)
+        strip.isHidden = tabs.count == 1
         addArrangedSubview(strip)
         addArrangedSubview(pages)
         pages.widthAnchor.constraint(equalToConstant: contentSize.width).isActive = true

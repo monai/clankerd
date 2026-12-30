@@ -8,7 +8,7 @@ enum MachineDiagnosis {
         if state.status == "running" {
             guard record.workload.isExited else { return nil }
             rows = [
-                InspectorRow(id: "what-happened", label: "What happened", value: "The workload ended, but the machine is still running."),
+                InspectorRow(id: "what-happened", label: "What happened", value: "The workload ended, but the machine is still running. \(MenuCommands.Machine.runCommand.label) and \(MenuCommands.Machine.shell.label) need a running workload."),
                 InspectorRow(id: "next-action", label: "Next action", value: "\(MenuCommands.Machine.stop.label), then \(start)."),
             ]
         } else if !state.error.isEmpty {

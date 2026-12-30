@@ -3,6 +3,7 @@ import ClankerdFFI
 
 final class MainWindowController: NSWindowController, NSToolbarItemValidation, NSMenuItemValidation, NSWindowDelegate, EngineStoreObserver {
     private static let addIdentifier = "toolbar.add"
+    private static let shell = "sh"
     private let store: EngineStore
     private let content: ContentViewController
     private let splitViewController = MainSplitViewController()
@@ -14,8 +15,8 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     private let inspector: InspectorViewController
     private let inspectorItem: NSSplitViewItem
     private var inspectorObservation: NSKeyValueObservation?
-    private var machineSheet: MachineCreateSheet?
-    private var logsSheet: LogsSheet?
+    private var sheet: PresentedSheet?
+    private var afterSheet: (() -> Void)?
 
     init(store: EngineStore) {
         self.store = store
@@ -71,7 +72,12 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     }
 
     func windowDidEndSheet(_ notification: Notification) {
-        presentNextError()
+        if let next = afterSheet {
+            afterSheet = nil
+            next()
+        } else {
+            presentNextError()
+        }
     }
 
     @available(*, unavailable)
@@ -86,12 +92,13 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         }
         let start = button(machine.start, "play.fill", #selector(startMachine))
         let stop = button(machine.stop, "stop.fill", #selector(stopMachine))
-        let shell = button(machine.shell, "terminal", nil)
+        let shell = button(machine.shell, "terminal", #selector(openShell))
         let kill = button(machine.kill, "xmark.octagon", #selector(killMachine))
         commandsBySelector = [
             #selector(startMachine): machine.start, #selector(stopMachine): machine.stop,
             #selector(stopMachineWithTimeout): machine.stopWithTimeout, #selector(killMachine): machine.kill,
-            #selector(showLogs): machine.showLogs,
+            #selector(showLogs): machine.showLogs, #selector(openShell): machine.shell,
+            #selector(runCommandInMachine): machine.runCommand,
         ]
         commandsByToolbarIdentifier = Dictionary(
             uniqueKeysWithValues: [machine.start, machine.stop, machine.shell, machine.kill].map { ($0.toolbarIdentifier, $0) })
@@ -129,16 +136,98 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         return item.action.flatMap { commandsBySelector[$0] }.map { !eligibleNames($0).isEmpty } ?? true
     }
 
-    @objc func newMachine(_ sender: Any?) {
+    /// Shows `next` unless a sheet is attached, and keeps it until it closes.
+    private func present(_ next: PresentedSheet) {
         guard let window, window.attachedSheet == nil else { return }
-        let sheet = MachineCreateSheet(store: store)
-        sheet.onCreated = { [weak self] name in
-            self?.sidebar.select(.machines)
-            self?.content.reveal(key: name, on: .machines)
+        next.onClose = { [weak self, unowned next] in
+            if self?.sheet === next { self?.sheet = nil }
         }
-        sheet.onClose = { [weak self] in self?.machineSheet = nil }
-        machineSheet = sheet
-        sheet.begin(on: window)
+        sheet = next
+        next.begin(on: window)
+    }
+
+    private func reveal(machine name: String) {
+        sidebar.select(.machines)
+        content.reveal(key: name, on: .machines)
+    }
+
+    @objc func newMachine(_ sender: Any?) {
+        let form = MachineFormSheet(store: store, spec: Forms.machineCreate, arguments: .create)
+        form.onConfirm = { [unowned self, unowned form] settings in
+            form.submit(settings, pullsImage: true, work: { await self.store.createMachine(settings.createArgs) }) { [weak self] name in
+                self?.reveal(machine: name)
+            }
+        }
+        present(form)
+    }
+
+    @objc func runCommand(_ sender: Any?) {
+        let form = MachineFormSheet(store: store, spec: Forms.machineRun, arguments: .run)
+        form.onConfirm = { [unowned self, unowned form] settings in
+            if form.isOn(Arguments.machineRunDetach) {
+                form.submit(settings, pullsImage: true, work: { await self.store.runDetached(settings.runArgs(detach: true)) }) { [weak self] name in
+                    self?.reveal(machine: name)
+                }
+            } else if settings.interactive || settings.tty {
+                let words = Commands.machineRun + settings.commandLine(using: .run)
+                form.submit(settings, pullsImage: false, work: { await self.openInTerminal(words) }) { _ in }
+            } else {
+                runForeground(settings, after: form)
+            }
+        }
+        present(form)
+    }
+
+    private func runForeground(_ settings: MachineSettings, after form: MachineFormSheet) {
+        let heading = "\(Forms.machineRun.title): \(([settings.image] + settings.cmd).joined(separator: " "))"
+        let notes = CommandSheet.Notes(
+            whileRunning: "The machine is removed when the command ends; volumes are kept.",
+            afterwards: "The machine was removed after the run.")
+        let sheet = CommandSheet(id: Forms.machineRun.id, heading: heading, combined: true, notes: notes) { [store] in
+            try await store.runForeground(settings.runArgs(detach: false))
+        }
+        presentAfter(form, sheet)
+    }
+
+    @objc func runCommandInMachine(_ sender: Any?) {
+        guard let name = eligibleNames(MenuCommands.Machine.runCommand).first else { return }
+        let form = MachineExecSheet(machine: name)
+        form.onConfirm = { [unowned self, unowned form] args in
+            let sheet = CommandSheet(id: Forms.machineExec.id, heading: "\(Forms.machineExec.title) “\(name)”", combined: false, notes: nil) { [store] in
+                try await store.exec(args)
+            }
+            presentAfter(form, sheet)
+        }
+        present(form)
+    }
+
+    /// Closes `form`, then shows the command's sheet in its place.
+    private func presentAfter(_ form: PresentedSheet, _ command: CommandSheet) {
+        command.onFailure = { [weak self] error in
+            var failed = PendingError(error: error)
+            failed.headline = "The command could not run."
+            self?.showError(failed)
+        }
+        afterSheet = { [weak self] in self?.present(command) }
+        form.close()
+    }
+
+    @objc func openShell(_ sender: Any?) {
+        guard let name = eligibleNames(MenuCommands.Machine.shell).first else { return }
+        Task {
+            if case .failure(let failure) = await openInTerminal(Commands.machineExec + ["-it", name, Self.shell]) {
+                showError(PendingError(error: PlainError(kind: "", detail: failure.message)))
+            }
+        }
+    }
+
+    private func openInTerminal(_ words: [String]) async -> Result<Void, Failure> {
+        do {
+            try await Terminal.run(words)
+            return .success(())
+        } catch {
+            return .failure(Failure(message: store.describe(error)))
+        }
     }
 
     @objc func startMachine(_ sender: Any?) {
@@ -178,11 +267,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     }
 
     private func presentLogs(of name: String) {
-        guard let window, window.attachedSheet == nil else { return }
-        let sheet = LogsSheet(store: store, machine: name)
-        sheet.onClose = { [weak self] in self?.logsSheet = nil }
-        logsSheet = sheet
-        sheet.begin(on: window)
+        present(LogsSheet(store: store, machine: name))
     }
 
     @objc func reload(_ sender: Any?) {

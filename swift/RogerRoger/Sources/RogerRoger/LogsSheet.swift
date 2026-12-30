@@ -2,9 +2,9 @@ import AppKit
 import ClankerdFFI
 
 @MainActor
-final class LogsSheet {
+final class LogsSheet: PresentedSheet {
     var onClose: () -> Void = {}
-    private let window = LogsWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+    private let window = SheetWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
     private let console: ConsoleView
 
     init(store: EngineStore, machine: String) {
@@ -37,13 +37,7 @@ final class LogsSheet {
         parent.beginSheet(window) { [weak self] _ in self?.onClose() }
     }
 
-    @objc private func close() {
+    @objc func close() {
         window.sheetParent?.endSheet(window)
-    }
-}
-
-private final class LogsWindow: NSWindow {
-    override func cancelOperation(_ sender: Any?) {
-        sheetParent?.endSheet(self)
     }
 }

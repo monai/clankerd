@@ -21,6 +21,8 @@ pub struct Detail {
     pub required: bool,
     pub default: Option<String>,
     pub values: Vec<String>,
+    /// The command line's long option, absent for an operand.
+    pub flag: Option<String>,
 }
 
 pub struct Action {
@@ -68,6 +70,7 @@ impl Contract {
                         Detail {
                             required: argument["required"] == true,
                             default: scalar(&argument["effective_default"]["value"]),
+                            flag: argument["long"].as_str().map(|long| format!("--{long}")),
                             values: argument["values"]
                                 .as_array()
                                 .map(|values| values.iter().filter_map(scalar).collect())

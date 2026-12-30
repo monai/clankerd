@@ -17,7 +17,10 @@ pub fn generate(contract: &Value, overlay: &str) -> Result<Vec<(String, String)>
         return Err(errors.join("\n"));
     }
     Ok(vec![
-        ("Arguments.swift".to_owned(), swift::arguments(&overlay)),
+        (
+            "Arguments.swift".to_owned(),
+            swift::arguments(&contract, &overlay),
+        ),
         ("Forms.swift".to_owned(), swift::forms(&contract, &overlay)),
         (
             "Inspector.swift".to_owned(),

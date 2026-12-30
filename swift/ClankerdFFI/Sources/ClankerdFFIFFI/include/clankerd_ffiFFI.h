@@ -508,6 +508,11 @@ void uniffi_clankerd_ffi_fn_method_machinerunstream_cancel(uint64_t ptr, RustCal
 RustBuffer uniffi_clankerd_ffi_fn_method_machinerunstream_collect(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_INTERRUPT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_INTERRUPT
+void uniffi_clankerd_ffi_fn_method_machinerunstream_interrupt(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_NEXT
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_FN_METHOD_MACHINERUNSTREAM_NEXT
 uint64_t uniffi_clankerd_ffi_fn_method_machinerunstream_next(uint64_t ptr
@@ -1032,6 +1037,12 @@ uint16_t uniffi_clankerd_ffi_checksum_method_machinerunstream_cancel(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_COLLECT
 #define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_COLLECT
 uint16_t uniffi_clankerd_ffi_checksum_method_machinerunstream_collect(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_INTERRUPT
+#define UNIFFI_FFIDEF_UNIFFI_CLANKERD_FFI_CHECKSUM_METHOD_MACHINERUNSTREAM_INTERRUPT
+uint16_t uniffi_clankerd_ffi_checksum_method_machinerunstream_interrupt(void
     
 );
 #endif

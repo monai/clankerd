@@ -594,6 +594,14 @@ impl MachineRunStream {
         self.pumped.stdin_writer()
     }
 
+    /// Sends SIGINT to the workload, as Ctrl-C does in the CLI.
+    pub fn interrupt(&self) -> Result<(), ClankerdError> {
+        self.cleanup
+            .machine
+            .kill(libc::SIGINT)
+            .map_err(ClankerdError::from)
+    }
+
     /// Ends the stream, then stops and removes the machine, as dropping
     /// it does.
     pub fn cancel(&self) {

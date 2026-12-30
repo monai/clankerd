@@ -125,10 +125,13 @@ final class FormView: NSStackView {
         case let list as MountList: list.onChange = { [weak self] in self?.edited() }
         case let table as PairTable: table.onChange = { [weak self] in self?.edited() }
         case let field as EntrypointField: field.onChange = { [weak self] in self?.edited() }
+        case let field as NSTextField:
+            NotificationCenter.default.addObserver(self, selector: #selector(textEdited), name: NSControl.textDidChangeNotification, object: field)
         default: break
         }
     }
 
+    @objc private func textEdited() { edited() }
     @objc private func confirmClicked() { onConfirm() }
     @objc private func cancelClicked() { onCancel() }
 }
