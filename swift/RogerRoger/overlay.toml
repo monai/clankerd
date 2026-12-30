@@ -150,7 +150,7 @@ id = "view"
 title = "View"
 items = [
     { id = "show_sidebar", label = "Show Sidebar", selector = "toggleSidebar:" },
-    { id = "show_inspector", label = "Show Inspector" },
+    { id = "show_inspector", label = "Show Inspector", selector = "toggleInspector:" },
     { id = "customize_toolbar", label = "Customize Toolbar…", selector = "runToolbarCustomizationPalette:" },
     { separator = true },
     { id = "reload", label = "Reload", key = "cmd+r" },

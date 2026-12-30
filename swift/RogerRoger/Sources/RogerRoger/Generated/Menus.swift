@@ -3,6 +3,68 @@
 
 import AppKit
 
+struct MenuCommand {
+    let menu: String
+    let id: String
+    let label: String
+    var accessibilityIdentifier: String { "menu.\(menu).\(id)" }
+}
+
+enum MenuCommands {
+    enum App {
+        static let settings = MenuCommand(menu: "app", id: "settings", label: "Settings…")
+    }
+    enum File {
+        static let newMachine = MenuCommand(menu: "file", id: "new_machine", label: "New Machine…")
+        static let newFromTemplate = MenuCommand(menu: "file", id: "new_from_template", label: "New from Template")
+        static let runCommand = MenuCommand(menu: "file", id: "run_command", label: "Run Command…")
+        static let newTemplate = MenuCommand(menu: "file", id: "new_template", label: "New Template…")
+        static let newVolume = MenuCommand(menu: "file", id: "new_volume", label: "New Volume…")
+        static let newNetwork = MenuCommand(menu: "file", id: "new_network", label: "New Network…")
+        static let pullImage = MenuCommand(menu: "file", id: "pull_image", label: "Pull Image…")
+        static let close = MenuCommand(menu: "file", id: "close", label: "Close")
+    }
+    enum Edit {
+        static let undo = MenuCommand(menu: "edit", id: "undo", label: "Undo")
+        static let redo = MenuCommand(menu: "edit", id: "redo", label: "Redo")
+        static let cut = MenuCommand(menu: "edit", id: "cut", label: "Cut")
+        static let copy = MenuCommand(menu: "edit", id: "copy", label: "Copy")
+        static let paste = MenuCommand(menu: "edit", id: "paste", label: "Paste")
+        static let selectAll = MenuCommand(menu: "edit", id: "select_all", label: "Select All")
+        static let find = MenuCommand(menu: "edit", id: "find", label: "Find")
+        static let editTemplate = MenuCommand(menu: "edit", id: "edit_template", label: "Edit Template…")
+        static let rename = MenuCommand(menu: "edit", id: "rename", label: "Rename")
+        static let duplicate = MenuCommand(menu: "edit", id: "duplicate", label: "Duplicate")
+        static let delete = MenuCommand(menu: "edit", id: "delete", label: "Delete")
+    }
+    enum View {
+        static let showSidebar = MenuCommand(menu: "view", id: "show_sidebar", label: "Show Sidebar")
+        static let showInspector = MenuCommand(menu: "view", id: "show_inspector", label: "Show Inspector")
+        static let customizeToolbar = MenuCommand(menu: "view", id: "customize_toolbar", label: "Customize Toolbar…")
+        static let reload = MenuCommand(menu: "view", id: "reload", label: "Reload")
+        static let showAll = MenuCommand(menu: "view", id: "show_all", label: "Show All Machines/Running Only")
+    }
+    enum Machine {
+        static let start = MenuCommand(menu: "machine", id: "start", label: "Start")
+        static let stop = MenuCommand(menu: "machine", id: "stop", label: "Stop")
+        static let kill = MenuCommand(menu: "machine", id: "kill", label: "Kill")
+        static let openShell = MenuCommand(menu: "machine", id: "open_shell", label: "Open Shell")
+        static let runCommand = MenuCommand(menu: "machine", id: "run_command", label: "Run Command in Machine…")
+        static let showLogs = MenuCommand(menu: "machine", id: "show_logs", label: "Show Logs")
+        static let edit = MenuCommand(menu: "machine", id: "edit", label: "Edit…")
+        static let reimage = MenuCommand(menu: "machine", id: "reimage", label: "Reimage…")
+        static let saveAsTemplate = MenuCommand(menu: "machine", id: "save_as_template", label: "Save as Template…")
+        static let remove = MenuCommand(menu: "machine", id: "remove", label: "Remove")
+    }
+    enum Window {
+        static let minimize = MenuCommand(menu: "window", id: "minimize", label: "Minimize")
+        static let zoom = MenuCommand(menu: "window", id: "zoom", label: "Zoom")
+        static let bringAllToFront = MenuCommand(menu: "window", id: "bring_all_to_front", label: "Bring All to Front")
+    }
+    enum Help {
+    }
+}
+
 enum GeneratedMenus {
     static func install(appName: String) {
         let mainMenu = NSMenu()
@@ -79,7 +141,7 @@ enum GeneratedMenus {
     private static func viewItems(prefix: String, appName: String) -> [NSMenuItem] {
         [
             item("Show Sidebar", id: "\(prefix).show_sidebar", selector: Selector(("toggleSidebar:"))),
-            item("Show Inspector", id: "\(prefix).show_inspector"),
+            item("Show Inspector", id: "\(prefix).show_inspector", selector: Selector(("toggleInspector:"))),
             item("Customize Toolbar…", id: "\(prefix).customize_toolbar", selector: Selector(("runToolbarCustomizationPalette:"))),
             NSMenuItem.separator(),
             item("Reload", id: "\(prefix).reload", key: "r", modifiers: [.command]),

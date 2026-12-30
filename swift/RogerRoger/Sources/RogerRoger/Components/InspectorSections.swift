@@ -14,7 +14,7 @@ struct InspectorSection {
 }
 
 final class InspectorView: NSStackView {
-    init(idPrefix: String, sections: [InspectorSection]) {
+    init(idPrefix: String, copyTitle: String, sections: [InspectorSection]) {
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
@@ -26,7 +26,7 @@ final class InspectorView: NSStackView {
                 value.setAccessibilityIdentifier("\(idPrefix).\(row.id)")
                 var cell: [NSView] = [value]
                 if row.copyable {
-                    let copy = CopyButton(value: row.value)
+                    let copy = CopyButton(title: copyTitle, value: row.value)
                     copy.setAccessibilityIdentifier("\(idPrefix).\(row.id).copy")
                     cell.append(copy)
                 }
@@ -41,9 +41,11 @@ final class InspectorView: NSStackView {
             let triangle = DisclosureButton(grid: grid)
             triangle.setAccessibilityLabel(section.title)
             triangle.setAccessibilityIdentifier("\(idPrefix).\(section.id)")
-
-            let title = NSTextField(labelWithString: section.title)
+            // The title is a borderless button that clicks the triangle, so it toggles too.
+            let title = NSButton(title: section.title, target: triangle, action: #selector(NSControl.performClick(_:)))
+            title.isBordered = false
             title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+            title.setAccessibilityIdentifier("\(idPrefix).\(section.id).title")
             addArrangedSubview(verticalStack([horizontalStack([triangle, title]), grid], spacing: 6))
         }
     }
@@ -75,10 +77,10 @@ private final class DisclosureButton: NSButton {
 final class CopyButton: NSButton {
     private let value: String
 
-    init(value: String) {
+    init(title: String, value: String) {
         self.value = value
         super.init(frame: .zero)
-        title = "Copy"
+        self.title = title
         bezelStyle = .accessoryBarAction
         controlSize = .small
         target = self

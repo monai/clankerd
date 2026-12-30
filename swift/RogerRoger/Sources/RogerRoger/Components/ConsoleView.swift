@@ -4,7 +4,7 @@ final class ConsoleView: NSStackView {
     private let textView: NSTextView
     private let load: () -> String
 
-    init(id: String, load: @escaping () -> String) {
+    init(id: String, reloadTitle: String, load: @escaping () -> String) {
         self.load = load
         let scroll = NSTextView.scrollableTextView()
         textView = scroll.documentView as! NSTextView
@@ -18,7 +18,7 @@ final class ConsoleView: NSStackView {
         scroll.borderType = .bezelBorder
         scroll.widthAnchor.constraint(equalToConstant: 420).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 100).isActive = true
-        let reload = NSButton(title: "Reload", target: self, action: #selector(reloadText))
+        let reload = NSButton(title: reloadTitle, target: self, action: #selector(reloadText))
         reload.setAccessibilityIdentifier("\(id).reload")
         addArrangedSubview(scroll)
         addArrangedSubview(reload)

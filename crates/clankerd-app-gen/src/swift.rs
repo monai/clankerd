@@ -215,7 +215,9 @@ fn status_words(overlay: &Overlay) -> String {
 
 pub fn menus(overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
-    out.push_str("\nimport AppKit\n\nenum GeneratedMenus {\n");
+    out.push_str("\nimport AppKit\n\n");
+    out.push_str(&menu_commands(overlay));
+    out.push_str("enum GeneratedMenus {\n");
     out.push_str("    static func install(appName: String) {\n        let mainMenu = NSMenu()\n");
     for menu in &overlay.menus {
         let call = format!(
@@ -262,6 +264,35 @@ pub fn menus(overlay: &Overlay) -> String {
         out.push_str(&menu_items(menu));
     }
     out.push_str(HELPERS);
+    out
+}
+
+/// Label and id of every menu item with a fixed label, for hand-written code.
+fn menu_commands(overlay: &Overlay) -> String {
+    let mut out = String::from(
+        "struct MenuCommand {\n    let menu: String\n    let id: String\n    let label: String\n    var accessibilityIdentifier: String { \"menu.\\(menu).\\(id)\" }\n}\n\nenum MenuCommands {\n",
+    );
+    for menu in &overlay.menus {
+        let _ = writeln!(out, "    enum {} {{", pascal(&menu.id));
+        for item in &menu.items {
+            let (Some(id), Some(title)) = (&item.id, &item.label) else {
+                continue;
+            };
+            if title.contains("{app}") {
+                continue;
+            }
+            let _ = writeln!(
+                out,
+                "        static let {} = MenuCommand(menu: {}, id: {}, label: {})",
+                camel(id),
+                literal(&menu.id),
+                literal(id),
+                literal(title)
+            );
+        }
+        out.push_str("    }\n");
+    }
+    out.push_str("}\n\n");
     out
 }
 

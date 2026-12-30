@@ -8,8 +8,9 @@ final class TableEmptyState: NSView {
         didSet { overlay.isHidden = !isEmpty }
     }
 
-    init(table: NSTableView, title: String, message: String) {
+    init(id: String, table: NSTableView, title: String, message: String) {
         self.table = table
+        table.setAccessibilityIdentifier(id)
         let heading = NSTextField(labelWithString: title)
         heading.font = .preferredFont(forTextStyle: .title2)
         heading.textColor = .secondaryLabelColor

@@ -14,119 +14,128 @@ struct ToolbarAdd {
     let menu: NSMenu?
 }
 
+/// A symbol-only item. `validate()` asks the validator, so a group's sub-items are enabled one by one.
 final class ToolbarItem: NSToolbarItem {
     weak var validator: NSToolbarItemValidation?
+    private let handler: () -> Void
+
+    init(_ spec: ToolbarButton, validator: NSToolbarItemValidation?) {
+        handler = spec.action
+        self.validator = validator
+        super.init(itemIdentifier: NSToolbarItem.Identifier(spec.id))
+        image = NSImage(systemSymbolName: spec.symbol, accessibilityDescription: spec.label)
+        label = spec.label
+        paletteLabel = spec.label
+        toolTip = spec.label
+        target = self
+        action = #selector(fire)
+        // The group draws this view's image and keeps the item in its capsule; the view carries the accessibility id.
+        let button = NSButton(image: image!, target: self, action: #selector(fire))
+        button.bezelStyle = .toolbar
+        button.setAccessibilityIdentifier(spec.id)
+        button.setAccessibilityLabel(spec.label)
+        view = button
+    }
 
     override func validate() {
         isEnabled = validator?.validateToolbarItem(self) ?? true
         (view as? NSControl)?.isEnabled = isEnabled
     }
-}
-
-final class ToolbarGroupItem: NSToolbarItem {
-    weak var validator: NSToolbarItemValidation?
-    private let buttons: [(proxy: NSToolbarItem, view: ToolbarButtonView)]
-
-    init(identifier: NSToolbarItem.Identifier, specs: [ToolbarButton]) {
-        buttons = specs.map { (NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier($0.id)), ToolbarButtonView($0)) }
-        super.init(itemIdentifier: identifier)
-        let stack = NSStackView(views: buttons.map(\.view))
-        stack.spacing = 0
-        view = stack
-    }
-
-    override func validate() {
-        for (proxy, view) in buttons {
-            view.isEnabled = validator?.validateToolbarItem(proxy) ?? true
-        }
-    }
-}
-
-final class ToolbarButtonView: NSButton {
-    private let handler: () -> Void
-
-    init(_ spec: ToolbarButton) {
-        handler = spec.action
-        super.init(frame: .zero)
-        image = NSImage(systemSymbolName: spec.symbol, accessibilityDescription: spec.label)
-        imagePosition = .imageOnly
-        bezelStyle = .texturedRounded
-        toolTip = spec.label
-        setAccessibilityLabel(spec.label)
-        setAccessibilityIdentifier(spec.id)
-        target = self
-        action = #selector(fire)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
 
     @objc private func fire() { handler() }
 }
 
-final class AddButtonView: NSStackView {
-    init(_ spec: ToolbarAdd) {
-        super.init(frame: .zero)
-        spacing = 0
-        let plus = ToolbarButtonView(ToolbarButton(id: spec.id, label: spec.label, symbol: "plus", action: spec.primary))
-        addArrangedSubview(plus)
-        if let menu = spec.menu {
-            let chevron = ToolbarButtonView(ToolbarButton(
-                id: "\(spec.id).menu", label: "\(spec.label) Options", symbol: "chevron.down",
-                action: { [unowned plus] in menu.popUp(positioning: nil, at: NSPoint(x: 0, y: plus.bounds.height), in: plus) }))
-            addArrangedSubview(chevron)
-        }
+final class ToolbarGroupItem: NSToolbarItemGroup {
+    init(identifier: NSToolbarItem.Identifier, label: String, items: [ToolbarItem]) {
+        super.init(itemIdentifier: identifier)
+        subitems = items
+        selectionMode = .momentary
+        controlRepresentation = .expanded
+        self.label = label
+        paletteLabel = label
     }
 
-    @available(*, unavailable)
-    required init(coder: NSCoder) { fatalError() }
+    override func validate() {
+        subitems.forEach { $0.validate() }
+    }
 }
 
 final class ToolbarFactory: NSObject, NSToolbarDelegate {
-    private static let sidebar = NSToolbarItem.Identifier("toolbar.sidebar")
-    private static let inspector = NSToolbarItem.Identifier("toolbar.inspector")
     private static let centerGroup = NSToolbarItem.Identifier("toolbar.center")
-    private static let add = NSToolbarItem.Identifier("toolbar.add")
     private static let search = NSToolbarItem.Identifier("toolbar.search")
+    private static let sidebar = "toolbar.sidebar"
+    private static let inspector = "toolbar.inspector"
 
-    private let toggleSidebar: () -> Void
-    private let toggleInspector: () -> Void
     private let center: [ToolbarButton]
     private let extras: [ToolbarButton]
-    private let addItem: ToolbarAdd
+    private let addSpec: ToolbarAdd
+    private let groupLabel: String
     private weak var validator: NSToolbarItemValidation?
+    private weak var addItem: NSMenuToolbarItem?
+    private weak var window: NSWindow?
 
-    init(
-        toggleSidebar: @escaping () -> Void, toggleInspector: @escaping () -> Void,
-        center: [ToolbarButton], extras: [ToolbarButton], add: ToolbarAdd, validator: NSToolbarItemValidation
-    ) {
-        self.toggleSidebar = toggleSidebar
-        self.toggleInspector = toggleInspector
+    init(groupLabel: String, center: [ToolbarButton], extras: [ToolbarButton], add: ToolbarAdd, validator: NSToolbarItemValidation) {
+        self.groupLabel = groupLabel
         self.center = center
         self.extras = extras
-        addItem = add
+        addSpec = add
+        addMenu = add.menu
         self.validator = validator
     }
 
-    func makeToolbar(identifier: String) -> NSToolbar {
+    /// Installs the toolbar and sets the window's title and subtitle, shown after the sidebar separator.
+    func install(on window: NSWindow, identifier: String, title: String, subtitle: String) {
+        self.window = window
+        window.toolbarStyle = .unified
+        window.title = title
+        window.subtitle = subtitle
         let toolbar = NSToolbar(identifier: identifier)
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = true
         toolbar.autosavesConfiguration = false
-        return toolbar
+        window.toolbar = toolbar
+    }
+
+    /// The "+" menu; `nil` hides the menu indicator.
+    var addMenu: NSMenu? {
+        didSet { addItem.map { configure($0, menu: addMenu) } }
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.sidebar, .sidebarTrackingSeparator, Self.centerGroup, .flexibleSpace, Self.add, Self.search, .inspectorTrackingSeparator, Self.inspector]
+        [.toggleSidebar, .sidebarTrackingSeparator, Self.centerGroup, .flexibleSpace, NSToolbarItem.Identifier(addSpec.id), Self.search, .inspectorTrackingSeparator, .toggleInspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar) + extras.map { NSToolbarItem.Identifier($0.id) }
+        toolbarDefaultItemIdentifiers(toolbar) + (center + extras).map { NSToolbarItem.Identifier($0.id) }
     }
 
     func toolbarImmovableItemIdentifiers(_ toolbar: NSToolbar) -> Set<NSToolbarItem.Identifier> {
-        [Self.sidebar, .sidebarTrackingSeparator]
+        [.toggleSidebar, .sidebarTrackingSeparator]
+    }
+
+    func toolbarWillAddItem(_ notification: Notification) {
+        guard let item = notification.userInfo?["item"] as? NSToolbarItem else { return }
+        switch item.itemIdentifier {
+        case .toggleSidebar: item.view?.setAccessibilityIdentifier(Self.sidebar)
+        case .toggleInspector: item.view?.setAccessibilityIdentifier(Self.inspector)
+        case NSToolbarItem.Identifier(addSpec.id): DispatchQueue.main.async { [weak self] in self?.identifyAdd() }
+        default: break
+        }
+    }
+
+    /// NSMenuToolbarItem has no view of its own: its control is the toolbar's only one that is no button, no field and has no id yet.
+    private func identifyAdd() {
+        func find(_ view: NSView, where match: (NSView) -> Bool) -> NSView? {
+            if match(view) { return view }
+            for sub in view.subviews { if let found = find(sub, where: match) { return found } }
+            return nil
+        }
+        let frame = window!.contentView!.superview!
+        let toolbarView = find(frame) { String(describing: type(of: $0)) == "NSToolbarView" }!
+        let control = find(toolbarView) { $0 is NSControl && !($0 is NSButton) && !($0 is NSTextField) && $0.accessibilityIdentifier().isEmpty }!
+        control.setAccessibilityIdentifier(addSpec.id)
+        control.setAccessibilityLabel(addSpec.label)
     }
 
     func toolbar(
@@ -134,20 +143,18 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
         switch identifier {
-        case Self.sidebar:
-            return item(identifier, ToolbarButton(id: identifier.rawValue, label: "Toggle Sidebar", symbol: "sidebar.leading", action: toggleSidebar), validated: false)
-        case Self.inspector:
-            return item(identifier, ToolbarButton(id: identifier.rawValue, label: "Toggle Inspector", symbol: "sidebar.trailing", action: toggleInspector), validated: false)
         case Self.centerGroup:
-            let group = ToolbarGroupItem(identifier: identifier, specs: center)
-            group.validator = validator
-            group.label = "Machine"
-            group.paletteLabel = "Machine"
-            return group
-        case Self.add:
-            let item = ToolbarItem(itemIdentifier: identifier)
-            item.view = AddButtonView(addItem)
-            describe(item, addItem.label)
+            return ToolbarGroupItem(identifier: identifier, label: groupLabel, items: center.map { ToolbarItem($0, validator: validator) })
+        case NSToolbarItem.Identifier(addSpec.id):
+            let item = NSMenuToolbarItem(itemIdentifier: identifier)
+            item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: addSpec.label)
+            item.label = addSpec.label
+            item.paletteLabel = addSpec.label
+            item.toolTip = addSpec.label
+            item.target = self
+            item.action = #selector(addClicked)
+            configure(item, menu: addMenu)
+            addItem = item
             return item
         case Self.search:
             let item = NSSearchToolbarItem(itemIdentifier: identifier)
@@ -158,22 +165,14 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
             item.paletteLabel = "Search"
             return item
         default:
-            guard let button = extras.first(where: { $0.id == identifier.rawValue }) else { return nil }
-            return item(identifier, button)
+            return (center + extras).first { $0.id == identifier.rawValue }.map { ToolbarItem($0, validator: validator) }
         }
     }
 
-    private func item(_ identifier: NSToolbarItem.Identifier, _ spec: ToolbarButton, validated: Bool = true) -> ToolbarItem {
-        let item = ToolbarItem(itemIdentifier: identifier)
-        item.view = ToolbarButtonView(spec)
-        if validated { item.validator = validator }
-        describe(item, spec.label)
-        return item
+    private func configure(_ item: NSMenuToolbarItem, menu: NSMenu?) {
+        item.menu = menu ?? NSMenu()
+        item.showsIndicator = menu != nil
     }
 
-    private func describe(_ item: NSToolbarItem, _ label: String) {
-        item.label = label
-        item.paletteLabel = label
-        item.toolTip = label
-    }
+    @objc private func addClicked() { addSpec.primary() }
 }

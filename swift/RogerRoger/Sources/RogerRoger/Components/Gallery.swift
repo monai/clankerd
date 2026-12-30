@@ -4,6 +4,8 @@ import ClankerdFFI
 final class GalleryWindowController: NSWindowController, NSToolbarItemValidation {
     private let lastAction = NSTextField(labelWithString: "")
     private let selection = NSButton(checkboxWithTitle: "Selection", target: nil, action: nil)
+    private let addHasMenu = NSButton(checkboxWithTitle: "Add menu", target: nil, action: nil)
+    private let addMenu = NSMenu()
     private var toolbarFactory: ToolbarFactory?
     private var hideProgress: (() -> Void)?
 
@@ -11,14 +13,16 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.title = "Gallery"
         window.setAccessibilityIdentifier("gallery")
-        window.toolbarStyle = .unified
         super.init(window: window)
         lastAction.setAccessibilityIdentifier("gallery.last-action")
         selection.setAccessibilityIdentifier("gallery.selection")
         selection.target = self
         selection.action = #selector(selectionChanged)
+        addHasMenu.setAccessibilityIdentifier("gallery.add-menu")
+        addHasMenu.state = .on
+        addHasMenu.target = self
+        addHasMenu.action = #selector(addMenuChanged)
 
         let sections = verticalStack([], spacing: 24)
         let create = NSButton(title: "Create", target: nil, action: nil)
@@ -36,7 +40,6 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
             Mount(kind: .bind, source: "/Users/me/work", target: "/work", readOnly: true),
         ]
         let sockets = [("/var/run/docker.sock", "/var/run/docker.sock")]
-        let addMenu = NSMenu()
         let secondary = NSMenuItem(title: "Secondary", action: #selector(secondaryAction), keyEquivalent: "")
         secondary.target = self
         addMenu.addItem(secondary)
@@ -88,17 +91,16 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
             ]),
             ("toolbar", "Toolbar", [
                 ("Sample selection and last action", verticalStack([selection, lastAction], spacing: 4)),
-                ("Add with a menu", AddButtonView(ToolbarAdd(id: "gallery.add.menu", label: "Add", primary: {}, menu: addMenu))),
-                ("Add without a menu", AddButtonView(ToolbarAdd(id: "gallery.add.plain", label: "Add", primary: {}, menu: nil))),
+                ("Add menu on or off (the indicator follows)", addHasMenu),
             ]),
             ("status-cell", "Status cell", statusWords.map { ($0.word, StatusCell(word: $0.word, tone: $0.tone))}),
             ("table-empty-state", "Table empty state", [
-                ("Empty", TableEmptyState(table: sampleTable(), title: "No Machines", message: "Create a machine from an OCI image.")
+                ("Empty", TableEmptyState(id: "gallery.table-empty-state.table", table: sampleTable(), title: "No Machines", message: "Create a machine from an OCI image.")
                     .sized(width: 420, height: 120)),
             ]),
             ("alert", "Alert", [("Destructive", button("Show Alert", "gallery.alert.show", #selector(showAlert)))]),
             ("batch-result", "Batch result sheet", [("Three targets", button("Show Sheet", "gallery.batch-result.show", #selector(showBatch)))]),
-            ("console", "Console view", [("Sample text", ConsoleView(id: "gallery.console.text", load: { [unowned self] in consoleText() }))]),
+            ("console", "Console view", [("Sample text", ConsoleView(id: "gallery.console.text", reloadTitle: MenuCommands.View.reload.label, load: { [weak self] in self?.consoleText() ?? "" }))]),
             ("progress", "Blocking progress sheet", [("Indeterminate, no Cancel", button("Show Sheet", "gallery.progress.show", #selector(showProgress)))]),
             ("info-line", "Info line", [
                 ("Info", InfoLine("\"team\" doesn't exist. It will be created as Shared, automatic subnet.")),
@@ -146,19 +148,21 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
         window.setContentSize(NSSize(width: 1100, height: 760))
         window.center()
 
+        let machine = MenuCommands.Machine.self
         let factory = ToolbarFactory(
-            toggleSidebar: { sidebarItem.animator().isCollapsed = !sidebarItem.isCollapsed },
-            toggleInspector: { inspectorItem.animator().isCollapsed = !inspectorItem.isCollapsed },
+            groupLabel: SidebarPage.machines.title,
             center: [
-                ToolbarButton(id: "toolbar.machine.start", label: "Start", symbol: "play.fill", action: {}),
-                ToolbarButton(id: "toolbar.machine.stop", label: "Stop", symbol: "stop.fill", action: {}),
-                ToolbarButton(id: "toolbar.machine.shell", label: "Open Shell", symbol: "terminal", action: {}),
+                ToolbarButton(id: "toolbar.machine.start", label: machine.start.label, symbol: "play.fill", action: {}),
+                ToolbarButton(id: "toolbar.machine.stop", label: machine.stop.label, symbol: "stop.fill", action: {}),
+                ToolbarButton(id: "toolbar.machine.shell", label: machine.openShell.label, symbol: "terminal", action: {}),
             ],
-            extras: [ToolbarButton(id: "toolbar.machine.remove", label: "Remove", symbol: "trash", action: {})],
-            add: ToolbarAdd(id: "toolbar.add", label: "Add", primary: { [unowned self] in lastAction.stringValue = "primary" }, menu: addMenu),
+            extras: [ToolbarButton(id: "toolbar.machine.remove", label: machine.remove.label, symbol: "trash", action: {})],
+            add: ToolbarAdd(id: "toolbar.add", label: "Add", primary: { [weak self] in self?.lastAction.stringValue = "primary" }, menu: addMenu),
             validator: self)
         toolbarFactory = factory
-        window.toolbar = factory.makeToolbar(identifier: "gallery")
+        factory.install(
+            on: window, identifier: "gallery", title: SidebarPage.machines.title,
+            subtitle: "3 \(SidebarPage.running.title.lowercased())")
         window.setFrame(NSRect(x: 0, y: 0, width: 1100, height: 820), display: false)
         window.center()
     }
@@ -167,14 +171,16 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
         selection.state == .on
     }
 
+    @objc private func addMenuChanged() { toolbarFactory?.addMenu = addHasMenu.state == .on ? addMenu : nil }
+
     @objc private func selectionChanged() { window?.toolbar?.validateVisibleItems() }
 
     @objc private func secondaryAction() { lastAction.stringValue = "secondary" }
 
     @objc private func showAlert() {
-        let alert = AlertBuilder.destructive(id: "sample", message: "Delete sample?", info: "This cannot be undone.", confirmTitle: "Delete")
-        alert.beginSheetModal(for: window!) { [unowned self] response in
-            if response == .alertSecondButtonReturn { lastAction.stringValue = "confirmed" }
+        let alert = AlertBuilder.destructive(id: "sample", message: "Delete sample?", info: "This cannot be undone.", confirmTitle: MenuCommands.Edit.delete.label)
+        alert.beginSheetModal(for: window!) { [weak self] response in
+            if response == .alertSecondButtonReturn { self?.lastAction.stringValue = "confirmed" }
         }
     }
 
@@ -187,8 +193,12 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
     }
 
     @objc private func showProgress() {
+        guard hideProgress == nil else { return }
         hideProgress = ProgressSheet.present(on: window!, id: "progress", title: "Pulling image", note: "The pull cannot be cancelled.")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [unowned self] in hideProgress?(); hideProgress = nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            self?.hideProgress?()
+            self?.hideProgress = nil
+        }
     }
 
     private var consoleRuns = 0
@@ -208,23 +218,26 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
 
     private func sampleTable() -> NSTableView {
         let table = NSTableView()
-        for title in ["Name", "Status", "Image"] {
-            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(title))
-            column.title = title
+        for sample in SidebarPage.machines.columns.prefix(3) {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(sample.id))
+            column.title = sample.title
+            column.headerCell.setAccessibilityIdentifier("gallery.table-empty-state.table.column.\(sample.id)")
             table.addTableColumn(column)
         }
         return table
     }
 
     private func inspectorSamples() -> NSView {
-        let view = InspectorView(idPrefix: "inspector.sample", sections: [
+        let columns = SidebarPage.machines.columns  // name, image, status, cpus, memory, network
+        let (name, cpus, memory) = (columns[0], columns[3], columns[4])
+        let view = InspectorView(idPrefix: "inspector.sample", copyTitle: MenuCommands.Edit.copy.label, sections: [
             InspectorSection(id: "general", title: "General", rows: [
-                InspectorRow(id: "name", label: "Name", value: "dev"),
+                InspectorRow(id: name.id, label: name.title, value: "dev"),
                 InspectorRow(id: "address", label: "Address", value: "192.168.64.5", copyable: true),
             ]),
             InspectorSection(id: "resources", title: "Resources", rows: [
-                InspectorRow(id: "cpus", label: "CPUs", value: "2"),
-                InspectorRow(id: "memory", label: "Memory", value: "2 GiB"),
+                InspectorRow(id: cpus.id, label: cpus.title, value: "2"),
+                InspectorRow(id: memory.id, label: memory.title, value: "2 GiB"),
             ]),
         ])
         view.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)

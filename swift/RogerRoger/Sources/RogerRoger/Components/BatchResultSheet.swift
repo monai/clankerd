@@ -5,6 +5,7 @@ struct BatchResult {
     let error: String?
 }
 
+@MainActor
 final class BatchResultSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private let results: [BatchResult]
     private let id: String
@@ -28,6 +29,7 @@ final class BatchResultSheet: NSObject, NSTableViewDataSource, NSTableViewDelega
             tableColumn.title = title
             table.addTableColumn(tableColumn)
         }
+        table.setAccessibilityIdentifier("sheet.\(id).table")
         table.dataSource = sheet
         table.delegate = sheet
         let scroll = NSScrollView()
@@ -46,16 +48,13 @@ final class BatchResultSheet: NSObject, NSTableViewDataSource, NSTableViewDelega
         window.contentView = content
         window.setContentSize(content.fittingSize)
         sheet.window = window
-        current = sheet
-        parent.beginSheet(window)
+        // The completion handler keeps the sheet alive until it ends; AppKit holds targets and delegates weakly.
+        parent.beginSheet(window) { _ in withExtendedLifetime(sheet) {} }
     }
 
-    nonisolated(unsafe) private static var current: BatchResultSheet?
-
     @objc private func close() {
-        guard let window, let parent = window.sheetParent else { return }
-        parent.endSheet(window)
-        Self.current = nil
+        guard let window else { return }
+        window.sheetParent?.endSheet(window)
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { results.count }
