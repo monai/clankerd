@@ -153,14 +153,6 @@ def file_only(entries: list[str]) -> list[str]:
     return [entry for entry in entries if entry and not entry.endswith("/")]
 
 
-def macho_identifier(name: str) -> str:
-    if name.endswith(".dylib"):
-        stem = name[: -len(".dylib")]
-        stem = re.sub(r"(\.\d+)+$", "", stem)
-        return stem
-    return name
-
-
 def parse_sha256_sum(text: str) -> list[tuple[str, str]]:
     parsed = []
     for line in text.splitlines():
@@ -462,7 +454,7 @@ def remove_local_link(link: Path, target: Path):
         sudo_run("rm", "-f", str(link))
 
 
-def check_macho(path: Path, info, want_rpath, fail):
+def check_macho(path: Path, info, fail):
     if not path.is_file():
         fail("macho-present", f"{path} present", "missing")
         return
@@ -475,7 +467,7 @@ def check_macho(path: Path, info, want_rpath, fail):
     if verified.returncode != 0:
         fail("codesign-verify", f"{path} verifies strictly", verified.stderr.strip())
     detail = run(["codesign", "-dv", str(path)])
-    expected_id = f"{info['signing_prefix']}{macho_identifier(path.name)}"
+    expected_id = f"{info['signing_prefix']}{path.name}"
     if "flags=0x10002(adhoc,runtime)" not in detail.stderr:
         fail("codesign-flags", f"{path} flags=0x10002(adhoc,runtime)",
              detail.stderr.strip())
@@ -487,9 +479,6 @@ def check_macho(path: Path, info, want_rpath, fail):
     if ("clankerd-vmspawn" in path.name) != has_hypervisor:
         fail("entitlements", "hypervisor only on clankerd-vmspawn",
              f"{path}: hypervisor={has_hypervisor}")
-    load_commands = run(["otool", "-l", str(path)]).stdout
-    if want_rpath is not None and want_rpath not in load_commands:
-        fail("rpath", f"{path} has LC_RPATH {want_rpath}", "rpath missing")
 
 
 def main(argv=None) -> int:
@@ -611,23 +600,17 @@ def verify(args) -> int:
                 if not (prefix / entry).exists() and not (prefix / entry).is_symlink():
                     fail("extracted-prefix", f"{entry} present after both extracts", "missing")
                     break
-            # Mach-O signatures and rpaths, from the extracted tree. The
-            # dylibs carry no archive rpath: libkrun dlopens libkrunfw
-            # through the executable's archive rpath.
+            # Mach-O signatures, from the extracted tree.
             macho_files = [
-                (f"bin/{info['cli']}", f"@executable_path/../lib/{info['directory']}"),
-                (f"bin/{info['mcp']}", f"@executable_path/../lib/{info['directory']}"),
-                (f"libexec/{info['directory']}/clankerd-vmspawn", f"@executable_path/../../lib/{info['directory']}"),
-                (f"libexec/{info['directory']}/{info['helper_program']}", f"@executable_path/../../lib/{info['directory']}"),
-                (f"lib/{info['directory']}/libkrun.1.dylib", None),
-                (f"lib/{info['directory']}/libkrunfw.5.dylib", None),
+                f"bin/{info['cli']}",
+                f"bin/{info['mcp']}",
+                f"libexec/{info['directory']}/clankerd-vmspawn",
+                f"libexec/{info['directory']}/{info['helper_program']}",
             ]
             if channel == "dev":
-                macho_files.extend([
-                    (f"libexec/{info['directory']}/clankerd-internal-fake-guestd", f"@executable_path/../../lib/{info['directory']}"),
-                ])
-            for relative, want in macho_files:
-                check_macho(prefix / relative, info, want, fail)
+                macho_files.append(f"libexec/{info['directory']}/clankerd-internal-fake-guestd")
+            for relative in macho_files:
+                check_macho(prefix / relative, info, fail)
             readme_path = prefix / f"share/doc/{info['directory']}/README.md"
             readme = readme_path.read_text() if readme_path.is_file() else ""
             if "Signing: ad hoc." not in readme:
@@ -700,15 +683,13 @@ def verify(args) -> int:
                     f"Contents/Helpers/{info['mcp']}",
                     "Contents/Helpers/clankerd-vmspawn",
                     f"Contents/Helpers/{info['helper_program']}",
-                    "Contents/Frameworks/libkrun.1.dylib",
-                    "Contents/Frameworks/libkrunfw.5.dylib",
                 ]
                 if channel == "dev":
                     bundle_machos.extend([
                         "Contents/Helpers/clankerd-internal-fake-guestd",
                     ])
                 for relative in bundle_machos:
-                    check_macho(app / relative, info, "@executable_path/../Frameworks", fail)
+                    check_macho(app / relative, info, fail)
                 check_version(str(bundle_cli), channel, version, fail, f"{channel}-bundle-version")
                 bundle_mcp = app / "Contents/Helpers" / info["mcp"]
                 mcp_version = run([str(bundle_mcp), "--version"], timeout=60)

@@ -2,10 +2,6 @@
 bin/
 bin/__MCP__
 bin/__CLI__
-lib/
-lib/__DIR__/
-lib/__DIR__/libkrun.1.dylib
-lib/__DIR__/libkrunfw.5.dylib
 libexec/
 libexec/__DIR__/
 libexec/__DIR__/__FAKE_GUESTD__

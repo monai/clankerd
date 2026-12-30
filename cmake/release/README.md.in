@@ -6,6 +6,8 @@ and `@CKBUILD_MCP_PROGRAM@`, plus the private helpers they need.
 
 ## Extract
 
+The programs load Homebrew's libkrun: run `brew install libkrun libkrunfw` first.
+
 ```sh
 tar -xzf @CKBUILD_ASSET@ --strip-components=1 -C <prefix>
 ```
@@ -49,8 +51,8 @@ First uninstall this channel's helper, then delete only this channel's files:
 ```sh
 sudo <prefix>/bin/@CKBUILD_CLI_PROGRAM@ helper uninstall
 rm -f <prefix>/bin/@CKBUILD_CLI_PROGRAM@ <prefix>/bin/@CKBUILD_MCP_PROGRAM@
-rm -rf <prefix>/libexec/@CKBUILD_DIRECTORY_NAME@ <prefix>/lib/@CKBUILD_DIRECTORY_NAME@ \
-  <prefix>/share/@CKBUILD_DIRECTORY_NAME@ <prefix>/share/doc/@CKBUILD_DIRECTORY_NAME@
+rm -rf <prefix>/libexec/@CKBUILD_DIRECTORY_NAME@ <prefix>/share/@CKBUILD_DIRECTORY_NAME@ \
+  <prefix>/share/doc/@CKBUILD_DIRECTORY_NAME@
 ```
 
 Uninstall removes only this channel's helper; the other channel keeps

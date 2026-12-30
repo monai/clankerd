@@ -25,7 +25,6 @@ file(REMOVE
 file(MAKE_DIRECTORY
     "${top}/bin"
     "${top}/libexec/${CKBUILD_DIRECTORY_NAME}"
-    "${top}/lib/${CKBUILD_DIRECTORY_NAME}"
     "${top}/share/${CKBUILD_DIRECTORY_NAME}/guest-management-environment"
     "${top}/share/${CKBUILD_DIRECTORY_NAME}/launchd"
     "${top}/share/doc/${CKBUILD_DIRECTORY_NAME}"
@@ -51,10 +50,6 @@ file(GLOB release_programs "${top}/bin/*" "${top}/libexec/${CKBUILD_DIRECTORY_NA
 foreach(file ${release_programs})
     file(CHMOD "${file}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 endforeach()
-foreach(library "libkrun.1.dylib" "libkrunfw.5.dylib")
-    file(COPY_FILE "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/lib/${library}" "${top}/lib/${CKBUILD_DIRECTORY_NAME}/${library}")
-    file(CHMOD "${top}/lib/${CKBUILD_DIRECTORY_NAME}/${library}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-endforeach()
 file(COPY "${CLANKERD_ARTIFACT_DIR}/linux-arm64/guest-management-environment/"
     DESTINATION "${top}/share/${CKBUILD_DIRECTORY_NAME}/guest-management-environment/"
     USE_SOURCE_PERMISSIONS)
@@ -74,26 +69,7 @@ set(CKBUILD_ASSET "${asset_base}.tar.gz")
 configure_file("${CLANKERD_SOURCE_DIR}/cmake/release/README.md.in"
     "${top}/share/doc/${CKBUILD_DIRECTORY_NAME}/README.md" @ONLY)
 
-# Archive rpaths, added before signing. The build-tree rpath
-# (@executable_path/lib) stays, so the published artifact still runs.
-function(add_rpath_if_missing file rpath)
-    execute_process(COMMAND otool -l "${file}" OUTPUT_VARIABLE load_commands OUTPUT_STRIP_TRAILING_WHITESPACE)
-    string(REGEX MATCH "(^|\n)[ \t]*path ${rpath} " found "${load_commands}")
-    if(NOT found)
-        execute_process(COMMAND install_name_tool -add_rpath "${rpath}" "${file}" RESULT_VARIABLE status)
-        if(NOT status EQUAL 0)
-            message(FATAL_ERROR "install_name_tool -add_rpath ${rpath} failed for ${file}")
-        endif()
-    endif()
-endfunction()
-foreach(program "${CKBUILD_CLI_PROGRAM}" "${CKBUILD_MCP_PROGRAM}")
-    add_rpath_if_missing("${top}/bin/${program}" "@executable_path/../lib/${CKBUILD_DIRECTORY_NAME}")
-endforeach()
-foreach(program ${CKBUILD_ARCHIVE_HELPERS})
-    add_rpath_if_missing("${top}/libexec/${CKBUILD_DIRECTORY_NAME}/${program}" "@executable_path/../../lib/${CKBUILD_DIRECTORY_NAME}")
-endforeach()
-
-# Sign dylibs first, then executables, after every install-name/rpath change.
+# Sign last.
 # Hardened runtime always; timestamp only for a real identity (ad hoc has
 # none to timestamp against).
 function(sign_file file identifier)
@@ -110,10 +86,6 @@ function(sign_file file identifier)
         message(FATAL_ERROR "codesign failed for ${file} (identity ${CKBUILD_SIGNING_IDENTITY})")
     endif()
 endfunction()
-foreach(library "libkrun.1.dylib" "libkrunfw.5.dylib")
-    string(REGEX REPLACE "\\..*\.dylib$" "" stem "${library}")
-    sign_file("${top}/lib/${CKBUILD_DIRECTORY_NAME}/${library}" "${CKBUILD_SIGNING_PREFIX}${stem}")
-endforeach()
 foreach(program ${CKBUILD_ARCHIVE_HELPERS})
     sign_file("${top}/libexec/${CKBUILD_DIRECTORY_NAME}/${program}" "${CKBUILD_SIGNING_PREFIX}${program}")
 endforeach()

@@ -8,13 +8,14 @@ and connect machines through virtual networks.
 
 ## Build and install
 
-Requires **Apple Silicon macOS**, Apple's command-line tools, Python 3.12+
-and mise. The build compiles libkrun and libkrunfw from pinned, checksummed
-sources and bundles them with the programs:
+Requires **Apple Silicon macOS**, Apple's command-line tools, Python 3.12+,
+mise and Homebrew's libkrun and libkrunfw. The programs load libkrun from
+`/opt/homebrew/opt/libkrun/lib`, whatever version Homebrew has:
 
 ```sh
 # Skip if Apple's command-line tools are installed.
 xcode-select --install
+brew install libkrun libkrunfw
 mise install
 mise exec -- cmake --preset dev
 mise exec -- cmake --build --preset dev --target build
@@ -59,7 +60,7 @@ These CMake targets are macOS-only and use the `dev` or `stable` preset:
 - `release` builds one channel's headless archive tree, `.tar.gz`, `.sha256`
   files and `sha256.sum` under `build/release-<channel>/`.
 - `bundle-payload` stages one channel's Roger Roger app-bundle payload
-  (`Contents/Helpers/`, `Contents/Frameworks/`, `Contents/Resources/`) under
+  (`Contents/Helpers/`, `Contents/Resources/`) under
   `build/bundle-<channel>/`.
 - `verify-package` is one command for a full packaging check. From the
   `stable` preset it builds both channels' `release` and `bundle-payload`
@@ -98,8 +99,8 @@ To remove an extracted archive, uninstall this channel's helper first, then dele
 ```sh
 sudo <prefix>/bin/vmctl[-dev] helper uninstall
 rm -f <prefix>/bin/vmctl[-dev] <prefix>/bin/clankerd-mcp[-dev]
-rm -rf <prefix>/libexec/<channel-dir> <prefix>/lib/<channel-dir> \
-  <prefix>/share/<channel-dir> <prefix>/share/doc/<channel-dir>
+rm -rf <prefix>/libexec/<channel-dir> <prefix>/share/<channel-dir> \
+  <prefix>/share/doc/<channel-dir>
 ```
 
 Uninstall removes only this channel's helper; deleting only this channel's files leaves the other channel intact when both were extracted into the same prefix.

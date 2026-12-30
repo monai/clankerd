@@ -8,7 +8,6 @@ set(stage_app "${stage_root}/${CKBUILD_APP_BUNDLE_NAME}")
 file(REMOVE_RECURSE "${stage_root}" "${app}")
 file(MAKE_DIRECTORY
     "${stage_app}/Contents/Helpers"
-    "${stage_app}/Contents/Frameworks"
     "${stage_app}/Contents/Resources/guest-management-environment"
     "${stage_app}/Contents/Resources/launchd")
 set(staged "${stage_app}/Contents")
@@ -21,30 +20,11 @@ foreach(program "${CKBUILD_CLI_PROGRAM}" "${CKBUILD_MCP_PROGRAM}" ${CKBUILD_BUND
     file(COPY_FILE "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/${program}" "${staged}/Helpers/${program}")
     file(CHMOD "${staged}/Helpers/${program}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 endforeach()
-foreach(library "libkrun.1.dylib" "libkrunfw.5.dylib")
-    file(COPY_FILE "${CLANKERD_ARTIFACT_DIR}/darwin-arm64/lib/${library}" "${staged}/Frameworks/${library}")
-    file(CHMOD "${staged}/Frameworks/${library}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-endforeach()
 file(COPY "${CLANKERD_ARTIFACT_DIR}/linux-arm64/guest-management-environment/"
     DESTINATION "${staged}/Resources/guest-management-environment/"
     USE_SOURCE_PERMISSIONS)
 configure_file("${CLANKERD_SOURCE_DIR}/cmake/launchd/io.clankerd.network.plist.in"
     "${staged}/Resources/launchd/${CKBUILD_HELPER_LABEL}.plist" @ONLY)
-
-function(add_rpath_if_missing file rpath)
-    execute_process(COMMAND otool -l "${file}" OUTPUT_VARIABLE load_commands OUTPUT_STRIP_TRAILING_WHITESPACE)
-    string(REGEX MATCH "(^|\n)[ \t]*path ${rpath} " found "${load_commands}")
-    if(NOT found)
-        execute_process(COMMAND install_name_tool -add_rpath "${rpath}" "${file}" RESULT_VARIABLE status)
-        if(NOT status EQUAL 0)
-            message(FATAL_ERROR "install_name_tool -add_rpath ${rpath} failed for ${file}")
-        endif()
-    endif()
-endfunction()
-file(GLOB bundle_machos "${staged}/Helpers/*" "${staged}/Frameworks/*")
-foreach(file ${bundle_machos})
-    add_rpath_if_missing("${file}" "@executable_path/../Frameworks")
-endforeach()
 
 function(sign_file file identifier)
     set(args --force --options runtime)
@@ -60,10 +40,6 @@ function(sign_file file identifier)
         message(FATAL_ERROR "codesign failed for ${file} (identity ${CKBUILD_SIGNING_IDENTITY})")
     endif()
 endfunction()
-foreach(library "libkrun.1.dylib" "libkrunfw.5.dylib")
-    string(REGEX REPLACE "\\..*\\.dylib$" "" stem "${library}")
-    sign_file("${staged}/Frameworks/${library}" "${CKBUILD_SIGNING_PREFIX}${stem}")
-endforeach()
 foreach(program ${CKBUILD_BUNDLE_HELPERS})
     sign_file("${staged}/Helpers/${program}" "${CKBUILD_SIGNING_PREFIX}${program}")
 endforeach()

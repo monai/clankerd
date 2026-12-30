@@ -13,10 +13,15 @@ if(DEFINED flags)
     list(JOIN flags "${separator}" CLANKERD_HOST_RUSTFLAGS)
 endif()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
-    # Link the bundled libkrun through the relative build-tree rpath and
+    # Link Homebrew's libkrun, with an rpath so libkrun finds libkrunfw, and
     # compile liblzma from lzma-sys's bundled sources instead of -llzma.
+    foreach(formula libkrun libkrunfw)
+        if(NOT EXISTS "/opt/homebrew/opt/${formula}")
+            message(FATAL_ERROR "Homebrew's ${formula} is missing: brew install libkrun libkrunfw")
+        endif()
+    endforeach()
     list(APPEND CLANKERD_HOST_ENV "LZMA_API_STATIC=1")
-    set(CLANKERD_HOST_RUSTFLAGS "${CLANKERD_HOST_RUSTFLAGS}${separator}-Lnative=${CKBUILD_BUNDLED_LIB_DIR}${separator}-Clink-arg=-Wl,-rpath,@executable_path/lib")
+    set(CLANKERD_HOST_RUSTFLAGS "${CLANKERD_HOST_RUSTFLAGS}${separator}-Lnative=/opt/homebrew/opt/libkrun/lib${separator}-Clink-arg=-Wl,-rpath,/opt/homebrew/opt/libkrunfw/lib")
     string(REGEX REPLACE "^${separator}" "" CLANKERD_HOST_RUSTFLAGS "${CLANKERD_HOST_RUSTFLAGS}")
 endif()
 if(DEFINED CLANKERD_HOST_RUSTFLAGS)

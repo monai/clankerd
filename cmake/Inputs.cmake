@@ -58,16 +58,7 @@ set(GUEST_INPUTS alpine
     guest_libeconf
     guest_libuuid
     guest_musl)
-set(libkrun_URL "https://github.com/containers/libkrun/archive/refs/tags/v1.19.8.tar.gz")
-set(libkrun_SHA256 "8896c71117462f868f41d26efd157c3270091814eaab3af27ca70c6857a85eb2")
-set(libkrun_VERSION "1.19.8")
-set(libkrun_LICENSE "Apache-2.0")
-set(libkrunfw_URL "https://github.com/containers/libkrunfw/releases/download/v5.6.4/libkrunfw-prebuilt-aarch64.tgz")
-set(libkrunfw_SHA256 "db126ed9775e0f92fc910a90a8b7ff52bdf55644b5edc75977115f81603e48c9")
-set(libkrunfw_VERSION "5.6.4")
-set(libkrunfw_LICENSE "LGPL-2.1-only AND GPL-2.0-only")
-set(HOST_INPUTS libkrun libkrunfw)
-set(INPUTS ${GUEST_INPUTS} ${HOST_INPUTS})
+set(INPUTS ${GUEST_INPUTS})
 set(license_MIT_URL "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/MIT.txt")
 set(license_MIT_SHA256 "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5")
 set(license_MIT_VERSION "SPDX-v3.27.0")
