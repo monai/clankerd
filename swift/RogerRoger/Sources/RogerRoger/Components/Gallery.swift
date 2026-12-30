@@ -1,13 +1,24 @@
 import AppKit
+import ClankerdFFI
 
-final class GalleryWindowController: NSWindowController {
+final class GalleryWindowController: NSWindowController, NSToolbarItemValidation {
+    private let lastAction = NSTextField(labelWithString: "")
+    private let selection = NSButton(checkboxWithTitle: "Selection", target: nil, action: nil)
+    private var toolbarFactory: ToolbarFactory?
+    private var hideProgress: (() -> Void)?
+
     init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 760),
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = "Gallery"
         window.setAccessibilityIdentifier("gallery")
+        window.toolbarStyle = .unified
         super.init(window: window)
+        lastAction.setAccessibilityIdentifier("gallery.last-action")
+        selection.setAccessibilityIdentifier("gallery.selection")
+        selection.target = self
+        selection.action = #selector(selectionChanged)
 
         let sections = verticalStack([], spacing: 24)
         let create = NSButton(title: "Create", target: nil, action: nil)
@@ -25,6 +36,20 @@ final class GalleryWindowController: NSWindowController {
             Mount(kind: .bind, source: "/Users/me/work", target: "/work", readOnly: true),
         ]
         let sockets = [("/var/run/docker.sock", "/var/run/docker.sock")]
+        let addMenu = NSMenu()
+        let secondary = NSMenuItem(title: "Secondary", action: #selector(secondaryAction), keyEquivalent: "")
+        secondary.target = self
+        addMenu.addItem(secondary)
+        let statusWords: [(word: String, tone: StatusTone)] = [
+            (StatusWord.word(for: .sample("running")), .running),
+            (StatusWord.workloadExited, .running),
+            (StatusWord.word(for: .sample("exited", 0)), .stopped),
+            (StatusWord.word(for: .sample("exited", 137)), .stopped),
+            (StatusWord.word(for: .sample("created")), .stopped),
+            (StatusWord.word(for: .sample("dead")), .failed),
+            (StatusWord.starting, .pending),
+            (StatusWord.stopping, .pending),
+        ]
         let content: [(id: String, title: String, states: [(String, NSView)])] = [
             ("byte-size-field", "Byte-size field", [
                 ("Empty (type to try; Create follows validity)", verticalStack([typed, create], spacing: 8)),
@@ -61,6 +86,20 @@ final class GalleryWindowController: NSWindowController {
                 ("Valid IPv4 and IPv6", SubnetFields(ipv4: "192.168.1.0/24", ipv6: "fd42:1::/64")),
                 ("Invalid IPv4 and IPv6", SubnetFields(ipv4: "192.168.1.0/33", ipv6: "fd42:1::/129")),
             ]),
+            ("toolbar", "Toolbar", [
+                ("Sample selection and last action", verticalStack([selection, lastAction], spacing: 4)),
+                ("Add with a menu", AddButtonView(ToolbarAdd(id: "gallery.add.menu", label: "Add", primary: {}, menu: addMenu))),
+                ("Add without a menu", AddButtonView(ToolbarAdd(id: "gallery.add.plain", label: "Add", primary: {}, menu: nil))),
+            ]),
+            ("status-cell", "Status cell", statusWords.map { ($0.word, StatusCell(word: $0.word, tone: $0.tone))}),
+            ("table-empty-state", "Table empty state", [
+                ("Empty", TableEmptyState(table: sampleTable(), title: "No Machines", message: "Create a machine from an OCI image.")
+                    .sized(width: 420, height: 120)),
+            ]),
+            ("alert", "Alert", [("Destructive", button("Show Alert", "gallery.alert.show", #selector(showAlert)))]),
+            ("batch-result", "Batch result sheet", [("Three targets", button("Show Sheet", "gallery.batch-result.show", #selector(showBatch)))]),
+            ("console", "Console view", [("Sample text", ConsoleView(id: "gallery.console.text", load: { [unowned self] in consoleText() }))]),
+            ("progress", "Blocking progress sheet", [("Indeterminate, no Cancel", button("Show Sheet", "gallery.progress.show", #selector(showProgress)))]),
             ("info-line", "Info line", [
                 ("Info", InfoLine("\"team\" doesn't exist. It will be created as Shared, automatic subnet.")),
             ]),
@@ -94,10 +133,121 @@ final class GalleryWindowController: NSWindowController {
             sections.bottomAnchor.constraint(equalTo: document.bottomAnchor),
         ])
         scroll.documentView = document
-        window.contentView = scroll
+
+        let split = NSSplitViewController()
+        let sidebarItem = NSSplitViewItem(sidebarWithViewController: viewController(NSTextField.message("Sidebar"), pinnedToTop: true))
+        let inspectorItem = NSSplitViewItem(inspectorWithViewController: viewController(inspectorSamples(), pinnedToTop: true))
+        inspectorItem.minimumThickness = 220
+        split.addSplitViewItem(sidebarItem)
+        split.addSplitViewItem(NSSplitViewItem(viewController: viewController(scroll)))
+        split.addSplitViewItem(inspectorItem)
+        window.contentViewController = split
         window.isExcludedFromWindowsMenu = true
-        window.setContentSize(NSSize(width: 640, height: 760))
+        window.setContentSize(NSSize(width: 1100, height: 760))
         window.center()
+
+        let factory = ToolbarFactory(
+            toggleSidebar: { sidebarItem.animator().isCollapsed = !sidebarItem.isCollapsed },
+            toggleInspector: { inspectorItem.animator().isCollapsed = !inspectorItem.isCollapsed },
+            center: [
+                ToolbarButton(id: "toolbar.machine.start", label: "Start", symbol: "play.fill", action: {}),
+                ToolbarButton(id: "toolbar.machine.stop", label: "Stop", symbol: "stop.fill", action: {}),
+                ToolbarButton(id: "toolbar.machine.shell", label: "Open Shell", symbol: "terminal", action: {}),
+            ],
+            extras: [ToolbarButton(id: "toolbar.machine.remove", label: "Remove", symbol: "trash", action: {})],
+            add: ToolbarAdd(id: "toolbar.add", label: "Add", primary: { [unowned self] in lastAction.stringValue = "primary" }, menu: addMenu),
+            validator: self)
+        toolbarFactory = factory
+        window.toolbar = factory.makeToolbar(identifier: "gallery")
+        window.setFrame(NSRect(x: 0, y: 0, width: 1100, height: 820), display: false)
+        window.center()
+    }
+
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        selection.state == .on
+    }
+
+    @objc private func selectionChanged() { window?.toolbar?.validateVisibleItems() }
+
+    @objc private func secondaryAction() { lastAction.stringValue = "secondary" }
+
+    @objc private func showAlert() {
+        let alert = AlertBuilder.destructive(id: "sample", message: "Delete sample?", info: "This cannot be undone.", confirmTitle: "Delete")
+        alert.beginSheetModal(for: window!) { [unowned self] response in
+            if response == .alertSecondButtonReturn { lastAction.stringValue = "confirmed" }
+        }
+    }
+
+    @objc private func showBatch() {
+        BatchResultSheet.present(on: window!, id: "batch-result", title: "Stop 3 machines", results: [
+            BatchResult(target: "alpha", error: nil),
+            BatchResult(target: "beta", error: nil),
+            BatchResult(target: "gamma", error: "machine is not running"),
+        ])
+    }
+
+    @objc private func showProgress() {
+        hideProgress = ProgressSheet.present(on: window!, id: "progress", title: "Pulling image", note: "The pull cannot be cancelled.")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [unowned self] in hideProgress?(); hideProgress = nil }
+    }
+
+    private var consoleRuns = 0
+
+    private func consoleText() -> String {
+        consoleRuns += 1
+        return consoleRuns == 1
+            ? "[    0.000000] Booting Linux\nguestd: ready\nworkload started"
+            : "[    0.000000] Booting Linux\nguestd: ready\nworkload started\nlistening on :8080\nrequest 200 GET /"
+    }
+
+    private func button(_ title: String, _ id: String, _ action: Selector) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.setAccessibilityIdentifier(id)
+        return button
+    }
+
+    private func sampleTable() -> NSTableView {
+        let table = NSTableView()
+        for title in ["Name", "Status", "Image"] {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(title))
+            column.title = title
+            table.addTableColumn(column)
+        }
+        return table
+    }
+
+    private func inspectorSamples() -> NSView {
+        let view = InspectorView(idPrefix: "inspector.sample", sections: [
+            InspectorSection(id: "general", title: "General", rows: [
+                InspectorRow(id: "name", label: "Name", value: "dev"),
+                InspectorRow(id: "address", label: "Address", value: "192.168.64.5", copyable: true),
+            ]),
+            InspectorSection(id: "resources", title: "Resources", rows: [
+                InspectorRow(id: "cpus", label: "CPUs", value: "2"),
+                InspectorRow(id: "memory", label: "Memory", value: "2 GiB"),
+            ]),
+        ])
+        view.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        view.exposeAsGroup("gallery.inspector")
+        return view
+    }
+
+    private func viewController(_ view: NSView, pinnedToTop: Bool = false) -> NSViewController {
+        let controller = NSViewController()
+        if pinnedToTop {
+            let container = NSView()
+            view.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: container.topAnchor),
+                view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            ])
+            controller.view = container
+        } else {
+            controller.view = view
+        }
+        return controller
     }
 
     @available(*, unavailable)
@@ -106,4 +256,18 @@ final class GalleryWindowController: NSWindowController {
 
 private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
+}
+
+private extension NSView {
+    func sized(width: CGFloat, height: CGFloat) -> Self {
+        widthAnchor.constraint(equalToConstant: width).isActive = true
+        heightAnchor.constraint(equalToConstant: height).isActive = true
+        return self
+    }
+}
+
+private extension StateRecord {
+    static func sample(_ status: String, _ exitCode: Int32 = 0) -> StateRecord {
+        StateRecord(status: status, exitCode: exitCode, error: "", pid: nil, startedAt: nil, finishedAt: nil)
+    }
 }
