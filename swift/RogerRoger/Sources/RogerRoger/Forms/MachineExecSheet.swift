@@ -8,12 +8,14 @@ final class MachineExecSheet: PresentedSheet {
     private let machine: String
     private let form = FormView(spec: Forms.machineExec)
     private let window = SheetWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+    private var isSubmitting = false
 
     init(machine: String) {
         self.machine = machine
         window.contentView = form
         window.setContentSize(form.fittingSize)
         window.setAccessibilityIdentifier("sheet.\(Forms.machineExec.id)")
+        window.canDismiss = { [weak self] in self?.isSubmitting == false }
         window.initialFirstResponder = form.control(Arguments.machineExecCmd, as: NSTextField.self)
         form.onConfirm = { [weak self] in self?.confirm() }
         form.onCancel = { [weak self] in self?.close() }
@@ -27,7 +29,25 @@ final class MachineExecSheet: PresentedSheet {
         window.sheetParent?.endSheet(window)
     }
 
+    func submit(work: @escaping () async -> Result<CommandHandle, Failure>, then: @escaping (Result<CommandHandle, Failure>) -> Void) {
+        guard !isSubmitting else { return }
+        isSubmitting = true
+        form.isBusy = true
+        form.showError(nil)
+        Task { [weak self] in
+            let result = await work()
+            self?.isSubmitting = false
+            self?.form.isBusy = false
+            then(result)
+        }
+    }
+
+    func showError(_ text: String) {
+        form.showError(text)
+    }
+
     private func confirm() {
+        guard !isSubmitting else { return }
         let text = { (argument: Argument) -> String? in
             let value = self.form.control(argument, as: NSTextField.self).stringValue.trimmingCharacters(in: .whitespaces)
             return value.isEmpty ? nil : value

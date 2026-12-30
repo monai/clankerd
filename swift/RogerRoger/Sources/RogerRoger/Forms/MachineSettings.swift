@@ -1,11 +1,15 @@
 import ClankerdFFI
 
-/// The form's machine arguments, for each command whose sheet takes them.
+enum RunMode: CaseIterable {
+    case foreground, detached, terminal
+}
+
 struct MachineFormArguments {
+    let detach: Argument?
     let name, image, cmd, cpus, memory, env, user, workdir, mount, network, entrypoint, stopSignal, tty, interactive, pull, socket: Argument
 
     static let create = MachineFormArguments(
-        name: Arguments.machineCreateName, image: Arguments.machineCreateImage, cmd: Arguments.machineCreateCmd,
+        detach: nil, name: Arguments.machineCreateName, image: Arguments.machineCreateImage, cmd: Arguments.machineCreateCmd,
         cpus: Arguments.machineCreateCpus, memory: Arguments.machineCreateMemory, env: Arguments.machineCreateEnv,
         user: Arguments.machineCreateUser, workdir: Arguments.machineCreateWorkdir, mount: Arguments.machineCreateMount,
         network: Arguments.machineCreateNetwork, entrypoint: Arguments.machineCreateEntrypoint,
@@ -13,7 +17,7 @@ struct MachineFormArguments {
         interactive: Arguments.machineCreateInteractive, pull: Arguments.machineCreatePull, socket: Arguments.machineCreateSocket)
 
     static let run = MachineFormArguments(
-        name: Arguments.machineRunName, image: Arguments.machineRunImage, cmd: Arguments.machineRunCmd,
+        detach: Arguments.machineRunDetach, name: Arguments.machineRunName, image: Arguments.machineRunImage, cmd: Arguments.machineRunCmd,
         cpus: Arguments.machineRunCpus, memory: Arguments.machineRunMemory, env: Arguments.machineRunEnv,
         user: Arguments.machineRunUser, workdir: Arguments.machineRunWorkdir, mount: Arguments.machineRunMount,
         network: Arguments.machineRunNetwork, entrypoint: Arguments.machineRunEntrypoint,
@@ -21,8 +25,8 @@ struct MachineFormArguments {
         interactive: Arguments.machineRunInteractive, pull: Arguments.machineRunPull, socket: Arguments.machineRunSocket)
 }
 
-/// What a machine form asks for, whichever command takes it.
 struct MachineSettings {
+    var detach = false
     var name: String?
     var env: [String]
     var user: String?
@@ -47,7 +51,11 @@ struct MachineSettings {
             socket: socket, image: image, cmd: cmd)
     }
 
-    func runArgs(detach: Bool) -> MachineRunArgs {
+    var runMode: RunMode {
+        if detach { .detached } else if interactive || tty { .terminal } else { .foreground }
+    }
+
+    var runArgs: MachineRunArgs {
         MachineRunArgs(
             detach: detach, name: name, env: env, user: user, workdir: workdir, entrypoint: entrypoint,
             interactive: interactive, tty: tty, stopSignal: stopSignal, network: network, cpus: cpus, memory: memory,
@@ -56,7 +64,6 @@ struct MachineSettings {
 }
 
 extension MachineSettings {
-    /// The command line's words after the command, for `form`'s arguments.
     func commandLine(using form: MachineFormArguments) -> [String] {
         var words: [String] = []
         let option = { (argument: Argument, value: String?) in

@@ -2,7 +2,7 @@
 // Do not edit.
 
 enum FormComponent {
-    case byteSize, entrypoint, imageOverride, imageReference, integer, keyValue, mountList, networkPicker, pullPolicy, socketList, text, toggle
+    case byteSize, entrypoint, imageOverride, imageReference, integer, keyValue, mountList, networkPicker, pullPolicy, runMode, socketList, text, toggle
 }
 
 struct FormField {
@@ -13,7 +13,6 @@ struct FormField {
     let isRequired: Bool
     /// The contract's effective default, as text.
     let defaultValue: String?
-    /// The contract's accepted values, in order.
     let choices: [String]
 }
 
@@ -125,8 +124,8 @@ enum Forms {
                 argument: Arguments.machineRunWorkdir, component: .imageOverride, tab: "General",
                 isRequired: false, defaultValue: nil, choices: []),
             FormField(
-                argument: Arguments.machineRunDetach, component: .toggle, tab: "General",
-                isRequired: false, defaultValue: nil, choices: []),
+                argument: Arguments.machineRunDetach, component: .runMode, tab: "General",
+                isRequired: false, defaultValue: nil, choices: ["Show output here, then remove the machine", "Detached (keep the machine)", "Interactive in Terminal (-it)"]),
             FormField(
                 argument: Arguments.machineRunMount, component: .mountList, tab: "Storage",
                 isRequired: false, defaultValue: nil, choices: []),
@@ -138,12 +137,6 @@ enum Forms {
                 isRequired: false, defaultValue: nil, choices: []),
             FormField(
                 argument: Arguments.machineRunStopSignal, component: .imageOverride, tab: "Advanced",
-                isRequired: false, defaultValue: nil, choices: []),
-            FormField(
-                argument: Arguments.machineRunTty, component: .toggle, tab: "Advanced",
-                isRequired: false, defaultValue: nil, choices: []),
-            FormField(
-                argument: Arguments.machineRunInteractive, component: .toggle, tab: "Advanced",
                 isRequired: false, defaultValue: nil, choices: []),
             FormField(
                 argument: Arguments.machineRunPull, component: .pullPolicy, tab: "Advanced",

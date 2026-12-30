@@ -190,6 +190,9 @@ pub struct ArgumentPlacement {
     pub component: String,
     pub tab: Option<String>,
     pub label: String,
+    /// Replaces the contract's accepted values as the form's choices.
+    #[serde(default)]
+    pub choices: Vec<String>,
 }
 
 #[derive(Deserialize)]

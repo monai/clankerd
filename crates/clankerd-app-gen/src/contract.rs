@@ -21,7 +21,6 @@ pub struct Detail {
     pub required: bool,
     pub default: Option<String>,
     pub values: Vec<String>,
-    /// The command line's long option, absent for an operand.
     pub flag: Option<String>,
 }
 

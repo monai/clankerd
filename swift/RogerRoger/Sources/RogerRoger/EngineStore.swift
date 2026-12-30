@@ -13,6 +13,7 @@ extension ClankerdError {
 
 struct Failure: Error {
     let message: String
+    var kind = ""
 }
 
 struct Problem {
@@ -20,11 +21,15 @@ struct Problem {
     let error: PlainError
 }
 
-/// A command whose output streams in. `interrupt` is how a first Stop asks politely; `nil` when Stop ends it at once.
 struct CommandHandle: Sendable {
     let chunks: AsyncThrowingStream<OutputChunk, any Error>
     let interrupt: (@Sendable () throws -> Void)?
     let cancel: @Sendable () -> Void
+}
+
+struct StartedMachine {
+    let name: String
+    let startFailure: PlainError?
 }
 
 struct MachineStatus {
@@ -154,30 +159,36 @@ final class EngineStore {
         await singleMachine { try $0.machineCreate(args: args) }
     }
 
-    /// Runs detached and returns the machine's name.
-    func runDetached(_ args: MachineRunArgs) async -> Result<String, Failure> {
-        await singleMachine { engine in
-            guard case .detached(let operations) = try engine.machineRun(args: args) else {
-                throw Failure(message: "The engine's reply to a detached run was an output stream.")
-            }
-            return operations
+    func runDetached(_ args: MachineCreateArgs) async -> Result<StartedMachine, Failure> {
+        switch await createMachine(args) {
+        case .failure(let failure): return .failure(failure)
+        case .success(let name):
+            let problems = await run(StatusWord.starting, on: [name]) { try $0.machineStart(args: MachineStartArgs(machines: [name])) }
+            return .success(StartedMachine(name: name, startFailure: problems.first?.error))
         }
     }
 
-    /// Starts a foreground run: its machine is removed when the command ends.
-    func runForeground(_ args: MachineRunArgs) async throws -> CommandHandle {
-        let stream = try await perform { engine in
-            guard case .foreground(let stream) = try engine.machineRun(args: args) else {
-                throw Failure(message: "The engine's reply to a foreground run was not an output stream.")
+    func runForeground(_ args: MachineRunArgs) async -> Result<CommandHandle, Failure> {
+        do {
+            let stream = try await perform { engine in
+                guard case .foreground(let stream) = try engine.machineRun(args: args) else {
+                    throw Failure(message: "The engine's reply to a foreground run was not an output stream.")
+                }
+                return stream
             }
-            return stream
+            return .success(CommandHandle(chunks: stream.chunks(), interrupt: { try stream.interrupt() }, cancel: { stream.cancel() }))
+        } catch {
+            return .failure(failure(error))
         }
-        return CommandHandle(chunks: stream.chunks(), interrupt: { try stream.interrupt() }, cancel: { stream.cancel() })
     }
 
-    func exec(_ args: MachineExecArgs) async throws -> CommandHandle {
-        let stream = try await perform { try $0.machineExec(args: args) }
-        return CommandHandle(chunks: stream.chunks(), interrupt: nil, cancel: { stream.cancel() })
+    func exec(_ args: MachineExecArgs) async -> Result<CommandHandle, Failure> {
+        do {
+            let stream = try await perform { try $0.machineExec(args: args) }
+            return .success(CommandHandle(chunks: stream.chunks(), interrupt: nil, cancel: { stream.cancel() }))
+        } catch {
+            return .failure(failure(error))
+        }
     }
 
     private func singleMachine(_ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) async -> Result<String, Failure> {
@@ -185,14 +196,14 @@ final class EngineStore {
         do {
             let operations = try await perform(call)
             if let error = operations.first?.error {
-                result = .failure(Failure(message: error.message))
-            } else if operations.count == 1, let name = operations[0].target {
+                result = .failure(Failure(message: error.message, kind: error.kind))
+            } else if operations.count == 1, let name = try await machineName(of: operations[0]) {
                 result = .success(name)
             } else {
                 result = .failure(Failure(message: "The engine's reply was not one machine: \(operations.count) results."))
             }
         } catch {
-            result = .failure(Failure(message: describe(error)))
+            result = .failure(failure(error))
         }
         await refreshInBackground()
         return result
@@ -276,8 +287,18 @@ final class EngineStore {
         }
     }
 
+    private func machineName(of operation: ClankerdFFI.Operation) async throws -> String? {
+        if let name = operation.target { return name }
+        guard let id = operation.id else { return nil }
+        return try await inspect(id)?.summary.name
+    }
+
+    private func failure(_ error: Error) -> Failure {
+        Failure(message: describe(error), kind: (error as? ClankerdError)?.kind ?? "")
+    }
+
     func describe(_ error: Error) -> String {
-        (error as? ClankerdError)?.message ?? error.localizedDescription
+        (error as? ClankerdError)?.message ?? (error as? Failure)?.message ?? error.localizedDescription
     }
 }
 

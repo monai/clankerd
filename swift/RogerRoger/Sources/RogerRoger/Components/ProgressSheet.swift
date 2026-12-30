@@ -13,11 +13,13 @@ enum ProgressSheet {
         indicator.setAccessibilityIdentifier("sheet.\(id).progress")
         indicator.startAnimation(nil)
         let message = NSTextField.message(note)
+        message.preferredMaxLayoutWidth = 320
         message.setAccessibilityIdentifier("sheet.\(id).note")
         let content = verticalStack([heading, indicator, message], spacing: 12)
-        content.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-        indicator.widthAnchor.constraint(equalToConstant: 328).isActive = true
+        content.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        indicator.widthAnchor.constraint(equalToConstant: 320).isActive = true
         window.contentView = content
+        window.setContentSize(content.fittingSize)
         var then: () -> Void = {}
         parent.beginSheet(window) { _ in then() }
         return { next in

@@ -27,6 +27,16 @@ enum AlertBuilder {
         return alert
     }
 
+    static func notRunning(machine: String, startTitle: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "The command could not run."
+        alert.informativeText = "“\(machine)” is not running. Start it, then try again."
+        alert.window.setAccessibilityIdentifier("alert.not-running")
+        alert.addButton(withTitle: startTitle).setAccessibilityIdentifier("alert.not-running.confirm")
+        alert.addButton(withTitle: "Cancel").setAccessibilityIdentifier("alert.not-running.cancel")
+        return alert
+    }
+
     static func error(_ error: PlainError, headline: String? = nil, logsTitle: String? = nil) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = headline ?? error.headline

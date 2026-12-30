@@ -39,7 +39,7 @@ fn swift_path(path: &str) -> String {
 pub fn arguments(contract: &Contract, overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
     out.push_str(
-        "\nstruct Argument {\n    let id: String\n    let label: String\n    /// The command line's long option; `nil` for an operand.\n    let flag: String?\n}\n\nenum Arguments {\n",
+        "\nstruct Argument {\n    let id: String\n    let label: String\n    let flag: String?\n}\n\nenum Arguments {\n",
     );
     for (name, placement) in &overlay.arguments {
         let (action, argument) = name.rsplit_once('.').unwrap_or_default();
@@ -57,7 +57,7 @@ pub fn arguments(contract: &Contract, overlay: &Overlay) -> String {
         );
     }
     out.push_str(
-        "}\n\n/// The words that select each command on the command line.\nenum Commands {\n",
+        "}\n\nenum Commands {\n",
     );
     for name in contract.actions.keys() {
         let words: Vec<String> = name.split('.').map(literal).collect();
@@ -84,7 +84,7 @@ pub fn forms(contract: &Contract, overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
     let _ = write!(
         out,
-        "\nenum FormComponent {{\n    case {}\n}}\n\nstruct FormField {{\n    let argument: Argument\n    let component: FormComponent\n    let tab: String\n    /// From the contract: the command fails without it.\n    let isRequired: Bool\n    /// The contract's effective default, as text.\n    let defaultValue: String?\n    /// The contract's accepted values, in order.\n    let choices: [String]\n}}\n\nstruct FormSpec {{\n    let id: String\n    let title: String\n    let confirm: String\n    let tabs: [String]\n    let fields: [FormField]\n}}\n\nenum Forms {{\n",
+        "\nenum FormComponent {{\n    case {}\n}}\n\nstruct FormField {{\n    let argument: Argument\n    let component: FormComponent\n    let tab: String\n    /// From the contract: the command fails without it.\n    let isRequired: Bool\n    /// The contract's effective default, as text.\n    let defaultValue: String?\n    let choices: [String]\n}}\n\nstruct FormSpec {{\n    let id: String\n    let title: String\n    let confirm: String\n    let tabs: [String]\n    let fields: [FormField]\n}}\n\nenum Forms {{\n",
         components.join(", ")
     );
     for (action, form) in &overlay.forms {
@@ -102,6 +102,11 @@ pub fn forms(contract: &Contract, overlay: &Overlay) -> String {
             let placement = &overlay.arguments[name];
             let (_, argument) = name.rsplit_once('.').unwrap_or_default();
             let detail = &contract.actions[action].details[argument];
+            let choices = if placement.choices.is_empty() {
+                &detail.values
+            } else {
+                &placement.choices
+            };
             let _ = writeln!(
                 out,
                 "            FormField(\n                argument: Arguments.{}, component: .{}, tab: {},\n                isRequired: {}, defaultValue: {}, choices: [{}]),",
@@ -110,8 +115,7 @@ pub fn forms(contract: &Contract, overlay: &Overlay) -> String {
                 literal(placement.tab.as_deref().unwrap_or_default()),
                 detail.required,
                 detail.default.as_deref().map_or("nil".to_owned(), literal),
-                detail
-                    .values
+                choices
                     .iter()
                     .map(|value| literal(value))
                     .collect::<Vec<_>>()

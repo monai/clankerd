@@ -41,6 +41,7 @@ enum FormControls {
         case .toggle: return NSButton(checkboxWithTitle: field.argument.label, target: nil, action: nil)
         case .networkPicker: return NetworkPopUp(defaultName: defaultValue)
         case .pullPolicy: return PullPolicyPopUp(choices: field.choices, defaultValue: defaultValue)
+        case .runMode: return RunModeControl(choices: field.choices)
         }
     }
 
@@ -49,6 +50,7 @@ enum FormControls {
         case let field as ByteSizeField: field.field.setAccessibilityIdentifier(id)
         case let field as IntegerField: field.field.setAccessibilityIdentifier(id)
         case let field as EntrypointField: field.identify(id)
+        case let control as RunModeControl: control.identify(id)
         case is KeyValueTable, is SocketBindingList, is MountList: view.exposeAsGroup(id)
         default: view.setAccessibilityIdentifier(id)
         }

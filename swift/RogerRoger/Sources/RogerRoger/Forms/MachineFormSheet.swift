@@ -171,7 +171,7 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
         }
     }
 
-    func isOn(_ argument: Argument) -> Bool {
+    private func isOn(_ argument: Argument) -> Bool {
         control(argument, NSButton.self).state == .on
     }
 
@@ -194,11 +194,14 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
         let memory: UInt64? =
             if case .valid(let bytes) = control(arguments.memory, ByteSizeField.self).state { bytes } else { nil }
         guard let cmd = try? ShellWords.split(text(arguments.cmd) ?? "") else { return nil }
+        let mode = arguments.detach.map { control($0, RunModeControl.self).mode }
         return MachineSettings(
+            detach: mode == .detached,
             name: text(arguments.name),
             env: control(arguments.env, KeyValueTable.self).specs,
             user: text(arguments.user), workdir: text(arguments.workdir), entrypoint: entry,
-            interactive: isOn(arguments.interactive), tty: isOn(arguments.tty),
+            interactive: mode.map { $0 == .terminal } ?? isOn(arguments.interactive),
+            tty: mode.map { $0 == .terminal } ?? isOn(arguments.tty),
             stopSignal: text(arguments.stopSignal),
             network: control(arguments.network, NetworkPopUp.self).selectedNetwork,
             cpus: control(arguments.cpus, IntegerField.self).state.value.map { UInt32(clamping: $0) },

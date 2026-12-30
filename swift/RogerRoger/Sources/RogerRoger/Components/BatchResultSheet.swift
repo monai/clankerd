@@ -41,8 +41,8 @@ final class BatchResultSheet: NSObject, NSTableViewDataSource, NSTableViewDelega
 
         let content = verticalStack([heading, scroll, done], spacing: 12)
         content.alignment = .trailing
-        content.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-        scroll.widthAnchor.constraint(equalToConstant: 388).isActive = true
+        content.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        scroll.widthAnchor.constraint(equalToConstant: 380).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 140).isActive = true
         heading.widthAnchor.constraint(equalTo: scroll.widthAnchor).isActive = true
         window.contentView = content

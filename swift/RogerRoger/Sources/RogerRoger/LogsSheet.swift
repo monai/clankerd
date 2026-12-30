@@ -23,7 +23,7 @@ final class LogsSheet: PresentedSheet {
         done.setAccessibilityIdentifier("\(id).done")
         let footer = NSStackView(views: [NSView(), done])
         let content = verticalStack([heading, console, footer], spacing: 12)
-        content.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        content.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
         footer.widthAnchor.constraint(equalTo: console.widthAnchor).isActive = true
         window.contentView = content
         window.setContentSize(content.fittingSize)

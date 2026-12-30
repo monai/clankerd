@@ -4,7 +4,6 @@
 struct Argument {
     let id: String
     let label: String
-    /// The command line's long option; `nil` for an operand.
     let flag: String?
 }
 
@@ -45,7 +44,7 @@ enum Arguments {
     static let machineRmMachines = Argument(id: "machine.rm.machines", label: "Selection", flag: nil)
     static let machineRunCmd = Argument(id: "machine.run.cmd", label: "Command", flag: nil)
     static let machineRunCpus = Argument(id: "machine.run.cpus", label: "CPUs", flag: "--cpus")
-    static let machineRunDetach = Argument(id: "machine.run.detach", label: "Detach", flag: "--detach")
+    static let machineRunDetach = Argument(id: "machine.run.detach", label: "Run", flag: "--detach")
     static let machineRunEntrypoint = Argument(id: "machine.run.entrypoint", label: "Entrypoint", flag: "--entrypoint")
     static let machineRunEnv = Argument(id: "machine.run.env", label: "Environment", flag: "--env")
     static let machineRunImage = Argument(id: "machine.run.image", label: "Image", flag: nil)
@@ -84,7 +83,6 @@ enum Arguments {
     static let volumeRmNames = Argument(id: "volume.rm.names", label: "Selection", flag: nil)
 }
 
-/// The words that select each command on the command line.
 enum Commands {
     static let helperInstall = ["helper", "install"]
     static let helperStatus = ["helper", "status"]

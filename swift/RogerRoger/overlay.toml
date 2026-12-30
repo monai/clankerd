@@ -209,7 +209,11 @@ pages = ["machines", "running"]
 menu = "machine"
 
 [arguments]
-"machine.run.detach" = { component = "toggle", tab = "General", label = "Detach" }
+"machine.run.detach" = { component = "run-mode", tab = "General", label = "Run", choices = [
+    "Show output here, then remove the machine",
+    "Detached (keep the machine)",
+    "Interactive in Terminal (-it)",
+] }
 "machine.run.name" = { component = "text", tab = "General", label = "Name" }
 "machine.run.image" = { component = "image-reference", tab = "General", label = "Image" }
 "machine.run.cmd" = { component = "image-override", tab = "General", label = "Command" }
@@ -324,8 +328,6 @@ fields = [
     "machine.run.network",
     "machine.run.entrypoint",
     "machine.run.stop_signal",
-    "machine.run.tty",
-    "machine.run.interactive",
     "machine.run.pull",
     "machine.run.socket",
 ]
@@ -417,6 +419,8 @@ fields = ["result.volume"]
 [exclusions]
 "machine.create.volume" = "Volumes are entered in the mounts list, which sends them as volume mounts."
 "machine.run.volume" = "Volumes are entered in the mounts list, which sends them as volume mounts."
+"machine.run.tty" = "The Run choice sets TTY and Interactive: Interactive in Terminal passes both."
+"machine.run.interactive" = "The Run choice sets TTY and Interactive: Interactive in Terminal passes both."
 "machine.exec.interactive" = "The exec sheet has no input; Open Shell is the interactive way in."
 "machine.exec.tty" = "The exec sheet has no input; Open Shell is the interactive way in."
 "machine.exec.machine" = "The sheet runs in the selected machine."
