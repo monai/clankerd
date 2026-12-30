@@ -63,6 +63,7 @@ pub fn locate_layout(executable: &Path) -> Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use libclankerd::channel::CLI_PROGRAM;
 
     #[test]
     fn archive_layout_finds_siblings_under_channel_directories() {
@@ -120,15 +121,15 @@ mod tests {
         let app = std::env::temp_dir().join("R.app");
         assert_eq!(
             locate_layout(&app.join("Contents/MacOS/R")),
-            locate_layout(&app.join("Contents/Helpers/vmctl-dev"))
+            locate_layout(&app.join(format!("Contents/Helpers/{CLI_PROGRAM}")))
         );
     }
 
     #[test]
     fn bundle_layout_finds_helpers_and_resources() {
-        let layout = locate_layout(Path::new(
-            "/Applications/Roger Roger.app/Contents/Helpers/vmctl",
-        ));
+        let layout = locate_layout(Path::new(&format!(
+            "/Applications/Roger Roger.app/Contents/Helpers/{CLI_PROGRAM}"
+        )));
         assert_eq!(
             layout.vmspawn,
             Path::new("/Applications/Roger Roger.app/Contents/Helpers/clankerd-vmspawn")

@@ -9,10 +9,7 @@ fn every_shortcut_shares_help_and_invocation_errors_with_its_canonical_command()
     // usage only by the resource token. Ticket 05 pins the root bin_name
     // to the channel program, so derive it here instead of assuming
     // the pre-channel binary file name `vmctl`.
-    let program = match std::env::var("CKBUILD_CHANNEL").as_deref() {
-        Ok("stable") => "vmctl",
-        _ => "vmctl-dev",
-    };
+    let program = clankerd_network_ipc::channel::CLI_PROGRAM;
     for (shortcut, resource, action) in [
         ("create", "machine", "create"),
         ("run", "machine", "run"),

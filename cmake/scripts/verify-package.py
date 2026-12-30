@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check both channels' headless release archives and bundle payloads.
 
-Usage: verify-package.py --source-dir DIR --channel stable|dev
+Usage: verify-package.py --source-dir DIR --channels-file FILE --channel stable|dev
     --release-dir DIR --bundle-dir DIR
     --other-channel stable|dev --other-release-dir DIR --other-bundle-dir DIR
 
@@ -23,32 +23,8 @@ import sys
 import tarfile
 import tempfile
 
-CHANNELS = {
-    "stable": {
-        "directory": "clankerd",
-        "cli": "vmctl",
-        "mcp": "clankerd-mcp",
-        "signing_prefix": "io.clankerd.",
-        "helper_label": "io.clankerd.network",
-        "helper_program": "clankerd-network",
-        "roger_roger_bundle_id": "io.clankerd.rogerroger",
-        "pool_first": 65,
-        "pool_last": 127,
-        "bundle": "Roger Roger.app",
-    },
-    "dev": {
-        "directory": "clankerd-dev",
-        "cli": "vmctl-dev",
-        "mcp": "clankerd-mcp-dev",
-        "signing_prefix": "io.clankerd.dev.",
-        "helper_label": "io.clankerd.network.dev",
-        "helper_program": "clankerd-network-dev",
-        "roger_roger_bundle_id": "io.clankerd.rogerroger.dev",
-        "pool_first": 160,
-        "pool_last": 223,
-        "bundle": "Roger Roger Dev.app",
-    },
-}
+# Filled by main() from the CMake-written channels file.
+CHANNELS = {}
 
 
 def helper_program(channel: str) -> str:
@@ -75,7 +51,7 @@ def version_output_ok(output: str, channel: str, version: str) -> bool:
     parts = output.split()
     return (
         len(parts) >= 2
-        and parts[0] == CHANNELS[channel]["cli"]
+        and parts[0] == CHANNELS[channel]["cli_program"]
         and parts[1] == version
         and f"({channel})" in output
     )
@@ -92,7 +68,7 @@ def names_from_json_list(text: str) -> list[str]:
 
 
 def app_bundle_name(channel: str) -> str:
-    return CHANNELS[channel]["bundle"]
+    return CHANNELS[channel]["app_bundle_name"]
 
 
 def bundle_file_listing(app: Path) -> list[str]:
@@ -139,9 +115,9 @@ def substitute_expected(template: str, channel: str) -> str:
                 continue
             line = line.replace("__FAKE_GUESTD__", "clankerd-internal-fake-guestd")
         line = (
-            line.replace("__DIR__", info["directory"])
-            .replace("__CLI__", info["cli"])
-            .replace("__MCP__", info["mcp"])
+            line.replace("__DIR__", info["directory_name"])
+            .replace("__CLI__", info["cli_program"])
+            .replace("__MCP__", info["mcp_program"])
             .replace("__LABEL__", info["helper_label"])
             .replace("__HELPER__", info["helper_program"])
         )
@@ -207,7 +183,7 @@ def machine_status(cli, name, env, check, fail):
 def check_version(cli, channel, version, fail, label="version"):
     result = run([cli, "--version"], timeout=60)
     if result.returncode != 0 or not version_output_ok(result.stdout + result.stderr, channel, version):
-        fail(label, f"{CHANNELS[channel]['cli']} {version} ({channel})", f"exit {result.returncode}: {result.stdout} {result.stderr}")
+        fail(label, f"{CHANNELS[channel]['cli_program']} {version} ({channel})", f"exit {result.returncode}: {result.stdout} {result.stderr}")
 
 
 def check_default_state(cli, channel, fail):
@@ -224,11 +200,11 @@ def check_default_state(cli, channel, fail):
             fail(f"{channel}-default-state", "machine ls with default state dir exits 0",
                  f"exit {result.returncode}: {result.stdout} {result.stderr}")
             return
-        if not default_state_dir(home, CHANNELS[channel]["directory"]).is_dir():
-            fail(f"{channel}-default-state", f"default state dir {CHANNELS[channel]['directory']} created",
+        if not default_state_dir(home, CHANNELS[channel]["directory_name"]).is_dir():
+            fail(f"{channel}-default-state", f"default state dir {CHANNELS[channel]['directory_name']} created",
                  f"missing under {home}")
-        if default_state_dir(home, CHANNELS[other]["directory"]).exists():
-            fail(f"{channel}-default-state", f"only {CHANNELS[channel]['directory']} created", "other channel dir present")
+        if default_state_dir(home, CHANNELS[other]["directory_name"]).exists():
+            fail(f"{channel}-default-state", f"only {CHANNELS[channel]['directory_name']} created", "other channel dir present")
 
 
 def tar_listing(archive: Path) -> list[str]:
@@ -351,11 +327,11 @@ def preflight():
         if registered or plist.exists():
             return fail_line(
                 "helper-installed",
-                f"no {label} helper (run `sudo {info['cli']} helper uninstall`)",
+                f"no {label} helper (run `sudo {info['cli_program']} helper uninstall`)",
                 f"launchctl print system/{label} {'exit 0' if registered else 'non-zero'}, "
                 f"{plist} {'present' if plist.exists() else 'absent'}")
     for info in CHANNELS.values():
-        link = Path("/usr/local/bin") / info["cli"]
+        link = Path("/usr/local/bin") / info["cli_program"]
         if os.path.lexists(link):
             return fail_line("usr-local-link", f"no {link}", run(["ls", "-l", str(link)]).stdout)
     return None
@@ -364,13 +340,13 @@ def preflight():
 def temp_dirs():
     """Temp dirs the programs under test create outside the script's own."""
     user_temp = Path(run(["getconf", "DARWIN_USER_TEMP_DIR"]).stdout.strip())
-    runtime_dirs = {user_temp / info["directory"] for info in CHANNELS.values()}
+    runtime_dirs = {user_temp / info["directory_name"] for info in CHANNELS.values()}
     return {path for path in runtime_dirs if path.exists()}
 
 
 def check_helper(prefix, channel, info, base_env, fail):
     """Helper install/status/reinstall/uninstall, as root via sudo."""
-    cli = str(prefix / f"bin/{info['cli']}")
+    cli = str(prefix / f"bin/{info['cli_program']}")
     helper_file = Path("/Library/PrivilegedHelperTools") / helper_program(channel)
     plist = helper_plist(channel)
     label = f"system/{info['helper_label']}"
@@ -484,13 +460,16 @@ def check_macho(path: Path, info, fail):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", type=Path, required=True)
-    parser.add_argument("--channel", choices=CHANNELS, required=True)
+    parser.add_argument("--channels-file", type=Path, required=True)
+    parser.add_argument("--channel", choices=("stable", "dev"), required=True)
     parser.add_argument("--release-dir", type=Path, required=True)
     parser.add_argument("--bundle-dir", type=Path, required=True)
-    parser.add_argument("--other-channel", choices=CHANNELS, required=True)
+    parser.add_argument("--other-channel", choices=("stable", "dev"), required=True)
     parser.add_argument("--other-release-dir", type=Path, required=True)
     parser.add_argument("--other-bundle-dir", type=Path, required=True)
     args = parser.parse_args(argv)
+    channels = json.loads(args.channels_file.read_text())
+    CHANNELS.update({name: channels[name] for name in ("stable", "dev")})
     blocked = preflight()
     if blocked:
         print(blocked)
@@ -602,19 +581,19 @@ def verify(args) -> int:
                     break
             # Mach-O signatures, from the extracted tree.
             macho_files = [
-                f"bin/{info['cli']}",
-                f"bin/{info['mcp']}",
-                f"libexec/{info['directory']}/clankerd-vmspawn",
-                f"libexec/{info['directory']}/{info['helper_program']}",
+                f"bin/{info['cli_program']}",
+                f"bin/{info['mcp_program']}",
+                f"libexec/{info['directory_name']}/clankerd-vmspawn",
+                f"libexec/{info['directory_name']}/{info['helper_program']}",
             ]
             if channel == "dev":
-                macho_files.append(f"libexec/{info['directory']}/clankerd-internal-fake-guestd")
+                macho_files.append(f"libexec/{info['directory_name']}/clankerd-internal-fake-guestd")
             for relative in macho_files:
                 check_macho(prefix / relative, info, fail)
 
             version = workspace_version(source)
-            archive_cli = str(prefix / f"bin/{info['cli']}")
-            archive_mcp = str(prefix / f"bin/{info['mcp']}")
+            archive_cli = str(prefix / f"bin/{info['cli_program']}")
+            archive_mcp = str(prefix / f"bin/{info['mcp_program']}")
             check_version(archive_cli, channel, version, fail, f"{channel}-archive-version")
             check_default_state(archive_cli, channel, fail)
             mcp_version = run([archive_mcp, "--version"], timeout=60)
@@ -632,13 +611,13 @@ def verify(args) -> int:
             for var in ("CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN", "CLANKERD_INTERNAL_HYPERVISOR_GUESTD"):
                 base_env.pop(var, None)
             if channel == "dev":
-                fake_env = {**base_env, "CLANKERD_INTERNAL_HYPERVISOR_GUESTD": str(prefix / f"libexec/{info['directory']}/clankerd-internal-fake-guestd")}
+                fake_env = {**base_env, "CLANKERD_INTERNAL_HYPERVISOR_GUESTD": str(prefix / f"libexec/{info['directory_name']}/clankerd-internal-fake-guestd")}
                 check_fake_journey(archive_cli, fake_env, channel, f"{channel}-archive", fail)
                 real = run([archive_cli, "machine", "run", "--network", "none", "alpine:3.20", "true"], env=base_env, timeout=300)
                 check_real(channel, info, real, fail)
             check_helper(prefix, channel, info, base_env, fail)
-            link = Path("/usr/local/bin") / info["cli"]
-            target = prefix / f"bin/{info['cli']}"
+            link = Path("/usr/local/bin") / info["cli_program"]
+            target = prefix / f"bin/{info['cli_program']}"
             if not make_local_link(link, target, fail):
                 continue
             try:
@@ -653,7 +632,7 @@ def verify(args) -> int:
 
             # App bundle payload staged by bundle-payload for this channel.
             app = bundles[channel] / app_bundle_name(channel)
-            bundle_cli = app / "Contents/Helpers" / info["cli"]
+            bundle_cli = app / "Contents/Helpers" / info["cli_program"]
             if not app.is_dir():
                 fail("bundle-present", f"{app_bundle_name(channel)} in {bundles[channel]}", "missing")
             else:
@@ -674,8 +653,8 @@ def verify(args) -> int:
                         fail("bundle-plist-label", f"plist Label {info['helper_label']}",
                              f"exit {extracted.returncode}: {extracted.stdout} {extracted.stderr}")
                 bundle_machos = [
-                    f"Contents/Helpers/{info['cli']}",
-                    f"Contents/Helpers/{info['mcp']}",
+                    f"Contents/Helpers/{info['cli_program']}",
+                    f"Contents/Helpers/{info['mcp_program']}",
                     "Contents/Helpers/clankerd-vmspawn",
                     f"Contents/Helpers/{info['helper_program']}",
                 ]
@@ -686,7 +665,7 @@ def verify(args) -> int:
                 for relative in bundle_machos:
                     check_macho(app / relative, info, fail)
                 check_version(str(bundle_cli), channel, version, fail, f"{channel}-bundle-version")
-                bundle_mcp = app / "Contents/Helpers" / info["mcp"]
+                bundle_mcp = app / "Contents/Helpers" / info["mcp_program"]
                 mcp_version = run([str(bundle_mcp), "--version"], timeout=60)
                 if mcp_version.returncode != 0 or version not in mcp_version.stdout or channel not in mcp_version.stdout:
                     fail(f"{channel}-bundle-mcp-version", f"mcp --version contains {version} and {channel}", f"exit {mcp_version.returncode}: {mcp_version.stdout} {mcp_version.stderr}")
@@ -727,12 +706,12 @@ def verify(args) -> int:
                     }
                     for var in ("CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN", "CLANKERD_INTERNAL_HYPERVISOR_GUESTD"):
                         shared_base.pop(var, None)
-                    shared_fake = {**shared_base, "CLANKERD_INTERNAL_HYPERVISOR_GUESTD": str(prefix / f"libexec/{info['directory']}/clankerd-internal-fake-guestd")}
+                    shared_fake = {**shared_base, "CLANKERD_INTERNAL_HYPERVISOR_GUESTD": str(prefix / f"libexec/{info['directory_name']}/clankerd-internal-fake-guestd")}
                     shared_name = "ck-bundle-shared"
-                    run([str(prefix / f"bin/{info['cli']}"), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
+                    run([str(prefix / f"bin/{info['cli_program']}"), "machine", "rm", "-f", shared_name], env=shared_fake, timeout=120)
                     try:
                         created_machine = run(
-                            [str(prefix / f"bin/{info['cli']}"), "machine", "create", "--name", shared_name, "alpine:3.20", "true"],
+                            [str(prefix / f"bin/{info['cli_program']}"), "machine", "create", "--name", shared_name, "alpine:3.20", "true"],
                             env=shared_fake, timeout=600,
                         )
                         if created_machine.returncode != 0:
@@ -761,9 +740,9 @@ def verify(args) -> int:
         for var in ("CLANKERD_STATE_DIR", "CLANKERD_RUNTIME_DIR", "CLANKERD_CACHE_DIR",
                     "CLANKERD_INTERNAL_HYPERVISOR_VMSPAWN", "CLANKERD_INTERNAL_HYPERVISOR_GUESTD"):
             side_base.pop(var, None)
-        side_dev = {**side_base, "CLANKERD_INTERNAL_HYPERVISOR_GUESTD": str(prefix / f"libexec/{CHANNELS['dev']['directory']}/clankerd-internal-fake-guestd")}
-        dev_cli = str(prefix / f"bin/{CHANNELS['dev']['cli']}")
-        stable_cli = str(prefix / f"bin/{CHANNELS['stable']['cli']}")
+        side_dev = {**side_base, "CLANKERD_INTERNAL_HYPERVISOR_GUESTD": str(prefix / f"libexec/{CHANNELS['dev']['directory_name']}/clankerd-internal-fake-guestd")}
+        dev_cli = str(prefix / f"bin/{CHANNELS['dev']['cli_program']}")
+        stable_cli = str(prefix / f"bin/{CHANNELS['stable']['cli_program']}")
         side_name = "ck-side-dev"
         run([dev_cli, "machine", "rm", "-f", side_name], env=side_dev, timeout=120)
         try:
@@ -781,7 +760,7 @@ def verify(args) -> int:
             run([dev_cli, "machine", "rm", "-f", side_name], env=side_dev, timeout=120)
 
     def artifact_cli(channel):
-        return str(source / f"build/artifact-{channel}/darwin-arm64/{CHANNELS[channel]['cli']}")
+        return str(source / f"build/artifact-{channel}/darwin-arm64/{CHANNELS[channel]['cli_program']}")
     with tempfile.TemporaryDirectory(prefix="ck-side-") as side_temp:
         side_root = Path(side_temp)
         side_envs = {}

@@ -17,7 +17,8 @@ mod subnets;
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!(
-            "clankerd-network {} ({})",
+            "{} {} ({})",
+            clankerd_network_ipc::channel::HELPER_PROGRAM,
             env!("CARGO_PKG_VERSION"),
             clankerd_network_ipc::channel::CHANNEL
         );
@@ -26,14 +27,20 @@ fn main() {
     #[cfg(target_os = "macos")]
     {
         if unsafe { libc::geteuid() } != 0 {
-            eprintln!("clankerd-network must be started by its system LaunchDaemon");
+            eprintln!(
+                "{} must be started by its system LaunchDaemon",
+                clankerd_network_ipc::channel::HELPER_PROGRAM
+            );
             std::process::exit(1);
         }
         daemon::run();
     }
     #[cfg(not(target_os = "macos"))]
     {
-        eprintln!("clankerd-network requires macOS");
+        eprintln!(
+            "{} requires macOS",
+            clankerd_network_ipc::channel::HELPER_PROGRAM
+        );
         std::process::exit(1);
     }
 }

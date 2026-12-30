@@ -43,6 +43,7 @@ endif()
 add_custom_target(verify-package
     COMMAND "${Python3_EXECUTABLE}" "${CLANKERD_SOURCE_DIR}/cmake/scripts/verify-package.py"
         --source-dir "${CLANKERD_SOURCE_DIR}"
+        --channels-file "${CKBUILD_CHANNELS_FILE}"
         --channel "${CKBUILD_CHANNEL}"
         --release-dir "${CKBUILD_RELEASE_DIR}"
         --bundle-dir "${CKBUILD_BUNDLE_DIR}"

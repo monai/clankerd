@@ -5,6 +5,7 @@ FetchContent_Declare(Corrosion GIT_REPOSITORY https://github.com/corrosion-rs/co
 FetchContent_MakeAvailable(Corrosion)
 corrosion_import_crate(MANIFEST_PATH "${CLANKERD_SOURCE_DIR}/Cargo.toml" CRATES clankerd-guestd PROFILE release LOCKED NO_LINKER_OVERRIDE)
 corrosion_set_linker(clankerd-guestd rust-lld)
+corrosion_set_env_vars(clankerd-guestd "CKBUILD_CHANNELS_FILE=${CKBUILD_CHANNELS_FILE}")
 set(CLANKERD_GUEST_BINARY "$<TARGET_FILE:clankerd-guestd>")
 add_custom_target(cargo-guest DEPENDS cargo-build_clankerd-guestd)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")

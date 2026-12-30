@@ -12,10 +12,10 @@ fn version_flag_prints_name_and_semver() {
     let name = words
         .next()
         .unwrap_or_else(|| panic!("unexpected output: {stdout:?}"));
-    let (expected_name, channel) = match std::env::var("CKBUILD_CHANNEL").as_deref() {
-        Ok("stable") => ("vmctl", "stable"),
-        _ => ("vmctl-dev", "dev"),
-    };
+    let (expected_name, channel) = (
+        clankerd_network_ipc::channel::CLI_PROGRAM,
+        clankerd_network_ipc::channel::CHANNEL,
+    );
     assert_eq!(name, expected_name, "unexpected output: {stdout:?}");
     let version = words
         .next()
