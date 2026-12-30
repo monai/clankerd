@@ -1,0 +1,88 @@
+import AppKit
+
+final class ImageOverrideField: NSTextField {
+    var imageValue: String {
+        get { placeholderString ?? "" }
+        set { placeholderString = newValue }
+    }
+
+    init(imageValue: String) {
+        super.init(frame: .zero)
+        self.imageValue = imageValue
+        widthAnchor.constraint(equalToConstant: 240).isActive = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+enum EntrypointChoice: Equatable {
+    case imageDefault
+    case custom(String)
+    case none
+}
+
+final class EntrypointField: NSStackView, NSTextFieldDelegate {
+    private let popUp = NSPopUpButton()
+    private let customField = NSTextField()
+    private let noneLabel = NSTextField.message("The command runs directly, without an entrypoint.")
+    private let resolvedLabel = NSTextField(labelWithString: "")
+    private let imageValue: String
+    let isReadOnly: Bool
+
+    var choice: EntrypointChoice {
+        didSet { update() }
+    }
+
+    init(imageValue: String, choice: EntrypointChoice = .imageDefault, isReadOnly: Bool = false) {
+        self.imageValue = imageValue
+        self.choice = choice
+        self.isReadOnly = isReadOnly
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 4
+        popUp.addItems(withTitles: ["Image default (\(imageValue))", "Custom", "None"])
+        popUp.target = self
+        popUp.action = #selector(popUpChanged)
+        customField.placeholderString = "Entrypoint"
+        customField.delegate = self
+        customField.widthAnchor.constraint(equalToConstant: 240).isActive = true
+        for view in [popUp, customField, noneLabel, resolvedLabel] { addArrangedSubview(view) }
+        update()
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func popUpChanged() {
+        switch popUp.indexOfSelectedItem {
+        case 0: choice = .imageDefault
+        case 1: choice = .custom(customField.stringValue)
+        default: choice = .none
+        }
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        choice = .custom(customField.stringValue)
+    }
+
+    private func update() {
+        switch choice {
+        case .imageDefault:
+            popUp.selectItem(at: 0)
+            resolvedLabel.stringValue = "Image default (\(imageValue))"
+        case .custom(let text):
+            popUp.selectItem(at: 1)
+            if customField.stringValue != text { customField.stringValue = text }
+            resolvedLabel.stringValue = "Custom: \(text)"
+        case .none:
+            popUp.selectItem(at: 2)
+            resolvedLabel.stringValue = "None (the command runs directly)"
+        }
+        popUp.isHidden = isReadOnly
+        customField.isHidden = isReadOnly || choice == .imageDefault || choice == .none
+        noneLabel.isHidden = isReadOnly || choice != .none
+        resolvedLabel.isHidden = !isReadOnly
+    }
+}

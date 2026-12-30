@@ -1,0 +1,114 @@
+import AppKit
+
+class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    private let table = NSTableView()
+    private let errorLabel = NSTextField.message(color: .systemRed)
+    private let removeButton: NSButton
+    private(set) var rows: [(String, String)] = []
+
+    init(columns: [(title: String, placeholder: String)], rows: [(String, String)] = []) {
+        removeButton = NSButton.symbol("minus", label: "Remove Row", target: nil, action: #selector(remove))
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 4
+        for (index, column) in columns.enumerated() {
+            let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(index)))
+            tableColumn.title = column.title
+            tableColumn.headerToolTip = column.placeholder
+            table.addTableColumn(tableColumn)
+        }
+        table.dataSource = self
+        table.delegate = self
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        scroll.widthAnchor.constraint(equalToConstant: 420).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant: 110).isActive = true
+        let add = NSButton.symbol("plus", label: "Add", target: self, action: #selector(add))
+        removeButton.target = self
+        removeButton.isEnabled = false
+        let bar = NSStackView(views: [add, removeButton])
+        bar.spacing = 0
+        for view in [scroll, bar, errorLabel] { addArrangedSubview(view) }
+        self.rows = rows
+        placeholders = columns.map(\.placeholder)
+        table.reloadData()
+        refresh()
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    private var placeholders: [String] = []
+
+    func errorText() -> String? { nil }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let column = Int(tableColumn!.identifier.rawValue)!
+        let field = NSTextField(string: column == 0 ? rows[row].0 : rows[row].1)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.placeholderString = placeholders[column]
+        field.delegate = self
+        return field
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        removeButton.isEnabled = table.selectedRow >= 0
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        let field = notification.object as! NSTextField
+        let row = table.row(for: field)
+        if table.column(for: field) == 0 { rows[row].0 = field.stringValue } else { rows[row].1 = field.stringValue }
+        refresh()
+    }
+
+    @objc private func add() {
+        rows.append(("", ""))
+        table.reloadData()
+        table.selectRowIndexes([rows.count - 1], byExtendingSelection: false)
+        window?.makeFirstResponder(table.view(atColumn: 0, row: rows.count - 1, makeIfNecessary: true))
+        refresh()
+    }
+
+    @objc private func remove() {
+        rows.remove(at: table.selectedRow)
+        table.reloadData()
+        refresh()
+    }
+
+    private func refresh() {
+        let text = errorText()
+        errorLabel.stringValue = text ?? ""
+        errorLabel.isHidden = text == nil
+    }
+}
+
+final class KeyValueTable: PairTable {
+    init(rows: [(String, String)] = []) {
+        super.init(columns: [("Key", "NAME"), ("Value", "value")], rows: rows)
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    override func errorText() -> String? {
+        var seen = Set<String>()
+        let duplicate = rows.map(\.0).filter { !$0.isEmpty }.first { !seen.insert($0).inserted }
+        return duplicate.map { "Duplicate key \"\($0)\"." }
+    }
+}
+
+final class SocketBindingList: PairTable {
+    init(rows: [(String, String)] = []) {
+        super.init(columns: [("Host socket", "/host/path.sock"), ("Machine path", "/path/in/machine.sock")], rows: rows)
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+}

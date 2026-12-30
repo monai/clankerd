@@ -1,5 +1,6 @@
 if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     add_custom_target(roger-roger-app COMMAND "${CMAKE_COMMAND}" -E echo "roger-roger-app requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
+    add_custom_target(test-app COMMAND "${CMAKE_COMMAND}" -E echo "test-app requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     return()
 endif()
 
@@ -36,4 +37,9 @@ add_custom_target(roger-roger-app
     COMMAND swift build -c release --package-path swift/RogerRoger --scratch-path "${swift_scratch}" --product RogerRoger -Xlinker "-L${CLANKERD_CARGO_TARGET_DIR}/release"
     COMMAND "${CMAKE_COMMAND}" "-DCONFIG=${app_config}" -P "${CLANKERD_SOURCE_DIR}/cmake/AssembleApp.cmake"
     DEPENDS bundle-payload
+    WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+
+add_custom_target(test-app
+    COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --release -p clankerd-ffi
+    COMMAND swift test --package-path swift/RogerRoger --scratch-path "${swift_scratch}-test" -Xlinker "-L${CLANKERD_CARGO_TARGET_DIR}/release"
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)

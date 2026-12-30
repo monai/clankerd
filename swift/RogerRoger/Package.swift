@@ -13,5 +13,6 @@ let package = Package(
             dependencies: [.product(name: "ClankerdFFI", package: "ClankerdFFI")],
             path: "Sources/RogerRoger"
         ),
+        .testTarget(name: "RogerRogerTests", dependencies: ["RogerRoger"], path: "Tests/RogerRogerTests"),
     ]
 )
