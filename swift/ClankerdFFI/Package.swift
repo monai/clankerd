@@ -6,7 +6,7 @@ import PackageDescription
 // targets expose the low-level FFI modules `clankerd_ffiFFI` and
 // `clankerd_commandsFFI` (the latter holds the commands crate's result
 // records). The static library itself is built by the CMake
-// `clankerd-ffi-smoke` target and linked with `-L` on `swift build`; there is
+// `verify-ffi-smoke` target and linked with `-L` on `swift build`; there is
 // no XCFramework and no `xcodebuild`.
 let package = Package(
     name: "ClankerdFFI",

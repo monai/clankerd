@@ -17,6 +17,8 @@ SUPERUSER = "superuser::"
 RESULT = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed")
 # Folders with no test to run here: compiled out, or only ignored tests.
 NO_TESTS = {"clankerd_network_ipc"}
+# Folders whose tests are all in a superuser subgroup.
+ONLY_SUPERUSER = {"clankerd_ffi"}
 if sys.platform == "darwin":
     NO_TESTS |= {"clankerd_ffi", "clankerd_guestd", "clankerd_mcp", "libclankerd"}
 elif os.environ.get("CKBUILD_CHANNEL") == "stable":
@@ -43,11 +45,14 @@ def build(cargo):
     return tests, end_to_end, programs
 
 
-def run(crate, executable, arguments, programs):
+def run(crate, executable, arguments, programs, superuser=False):
     env = dict(os.environ, CARGO_MANIFEST_DIR=str(crate),
                CLANKERD_INTERNAL_TEST_BINARIES=json.dumps(programs))
+    command = [executable, "-q", *arguments]
+    if superuser:
+        command = ["sudo", "-E", "env", f"PATH={os.environ['PATH']}", *command]
     ran = 0
-    with subprocess.Popen([executable, "-q", *arguments], cwd=crate, env=env,
+    with subprocess.Popen(command, cwd=crate, env=env,
                           stdout=subprocess.PIPE, text=True, errors="replace") as process:
         for line in process.stdout:
             sys.stdout.write(line)
@@ -76,13 +81,22 @@ def changed_crates(cargo):
         changed |= dependents
 
 
-def code(cargo, only_changed):
+def selection(filters, superuser):
+    """Ordinary tests leave the superuser subgroups out; superuser runs hold only those."""
+    if superuser:
+        return filters or [SUPERUSER]
+    return [*filters, "--skip", SUPERUSER]
+
+
+def code(cargo, only_changed, superuser):
     selected = changed_crates(cargo) if only_changed else None
     tests, _, programs = build(cargo)
     filters = os.environ.get("CLANKERD_INTERNAL_TEST_FILTER", "").split()
-    arguments = [*filters, "--nocapture"] if filters else []
-    arguments += ["--skip", SUPERUSER]
-    passed = [run(crate, executable, arguments, programs)[0] for crate, executable in sorted(tests)
+    arguments = selection(filters, superuser)
+    if filters:
+        arguments.append("--nocapture")
+    passed = [run(crate, executable, arguments, programs, superuser)[0]
+              for crate, executable in sorted(tests)
               if selected is None or crate.name in selected]
     if only_changed and selected is None:
         passed.append(subprocess.run(
@@ -91,21 +105,24 @@ def code(cargo, only_changed):
     return all(passed)
 
 
-def end_to_end(cargo):
+def end_to_end(cargo, superuser):
     _, (crate, executable), programs = build(cargo)
     filters = os.environ.get("CLANKERD_INTERNAL_TEST_FILTER", "").split()
     failed, times, total = [], [], 0
     for folder in sorted(path.name for path in (crate / "tests").iterdir() if path.is_dir()):
-        arguments = [f"{folder}::"]
+        if superuser and not (crate / "tests" / folder / "superuser").is_dir():
+            continue
+        names = [f"{folder}::{SUPERUSER}" if superuser else f"{folder}::"]
         if filters:
-            arguments = [name for name in filters if name.startswith(f"{folder}::")]
-            if not arguments:
+            names = [name for name in filters if name.startswith(f"{folder}::")]
+            if not names:
                 continue
+        arguments = selection(names, superuser)
+        if filters:
             arguments.append("--nocapture")
-        arguments += ["--skip", SUPERUSER]
         start = time.monotonic()
-        passed, ran = run(crate, executable, arguments, programs)
-        if not passed or not ran and folder not in NO_TESTS:
+        passed, ran = run(crate, executable, arguments, programs, superuser)
+        if not passed or not ran and folder not in NO_TESTS | (set() if superuser else ONLY_SUPERUSER):
             failed.append(folder)
         total += ran
         times.append(f"{folder}: {time.monotonic() - start:.1f} s, {ran} tests")
@@ -119,9 +136,9 @@ def end_to_end(cargo):
 
 def main(cargo, mode, *arguments):
     if mode == "code":
-        return code(cargo, arguments == ("--changed",))
+        return code(cargo, "--changed" in arguments, "--superuser" in arguments)
     if mode == "end-to-end":
-        return end_to_end(cargo)
+        return end_to_end(cargo, "--superuser" in arguments)
     _, (crate, executable), programs = build(cargo)
     return run(crate, executable, arguments, programs)[0]
 

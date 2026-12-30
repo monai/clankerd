@@ -81,11 +81,11 @@ These CMake targets are macOS-only and use the `dev` or `stable` preset:
   `sudo -n` for the root steps), with neither helper installed and no
   `/usr/local/bin/vmctl` or `vmctl-dev`. It prints only `verify-package: OK` on
   success and one `FAIL <check>: expected …, got …` line per failure.
-- `check-generated` regenerates the `clankerd-ffi` source with the codemod
+- `lint-generated` regenerates the `clankerd-ffi` source with the codemod
   into a temporary directory and fails, naming the differing files, if the
   committed generated code is stale. It runs as part of `lint` on Linux and
   macOS.
-- `clankerd-ffi-smoke` builds the typed `clankerd-ffi` static library, generates
+- `verify-ffi-smoke` builds the typed `clankerd-ffi` static library, generates
   the UniFFI Swift bindings and builds the `ClankerdFFI` Swift package with
   `swift build` only (no `xcodebuild`).
 
@@ -93,8 +93,8 @@ These CMake targets are macOS-only and use the `dev` or `stable` preset:
 mise exec -- cmake --build --preset stable --target release
 mise exec -- cmake --build --preset stable --target bundle-payload
 mise exec -- cmake --build --preset stable --target verify-package
-mise exec -- cmake --build --preset default --target check-generated
-mise exec -- cmake --build --preset stable --target clankerd-ffi-smoke
+mise exec -- cmake --build --preset default --target lint-generated
+mise exec -- cmake --build --preset stable --target verify-ffi-smoke
 ```
 
 Installing or uninstalling the network helper requires administrator access. Restarting, replacing, or crashing the helper interrupts networking for every running machine using it; stop/start those machines to restore networking.
@@ -354,11 +354,13 @@ Linux supports guest builds and developer tests; running VMs requires macOS.
 
 ```sh
 mise exec -- cmake --preset default
-mise exec -- cmake --build --preset default --target check-full
+mise exec -- cmake --build --preset default --target test-code
 ```
 
-This runs formatting, Clippy and structure checks, the Rust code tests and the
-Python build-tool tests. The `end-to-end` target runs the end-to-end tests. C formatting uses the clang-format version pinned in `mise.toml`
+`test-code` runs formatting, Clippy and structure checks and the ordinary Rust code
+tests. `test-build` runs the Python build-tool tests and `test-end-to-end` the ordinary
+end-to-end tests. The superuser tests run in their own processes with `sudo`:
+`test-code-superuser` and `test-end-to-end-superuser`. C formatting uses the clang-format version pinned in `mise.toml`
 (installed with `mise install`). To format the C sources and headers, run:
 
 ```sh
@@ -370,11 +372,11 @@ mise exec -- cmake --build --preset default --target format-c
 filesystem tests also need root, loop devices and mount permissions.
 For Linux coverage, run the `coverage` CMake target. Reports are written to
 `build/coverage/coverage.json` and `build/coverage/html/index.html`. This excludes
-macOS-only paths; unprivileged runs also omit mounted-filesystem tests.
+macOS-only paths and the superuser tests.
 
 On a Mac, run `verify-package` (from the `stable` preset) for the packaged
 binaries in both channels and layouts, with machine flows under
-`CLANKERD_INTERNAL_HYPERVISOR_GUESTD` only in dev, and `clankerd-ffi-smoke` for the
+`CLANKERD_INTERNAL_HYPERVISOR_GUESTD` only in dev, and `verify-ffi-smoke` for the
 `clankerd-ffi` Swift package. For real Hypervisor.framework boots, build the signed bundle and run `test-native` for bind semantics,
 `verify-host-lifecycle` for lifecycle assertions, or `verify-host-networking`
 for the one-command networking check (starts and stops, subnet choice,

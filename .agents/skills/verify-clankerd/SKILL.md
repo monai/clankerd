@@ -77,7 +77,7 @@ and the root disk is a plain directory. On macOS the program is
 processes, attaches no network and reports no IP address. On Linux it is the real
 `clankerd-guestd`. The variable is internal and unsupported: hidden from
 `--help`, `--describe-contract` and MCP tools, and ignored by stable builds.
-`verify-package` passes the fake's path; `clankerd-ffi-smoke` does not use it.
+`verify-package` passes the fake's path; `verify-ffi-smoke` does not use it.
 Keep the real-hypervisor host journeys below (`verify-host-lifecycle`,
 `verify-host-networking`, `verify-host-mcp`, `test-native`) for real Macs with
 nested virtualization, where guest boots, network traffic and signing identities

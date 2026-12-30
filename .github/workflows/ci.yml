@@ -33,9 +33,9 @@ jobs:
 
       - run: mise exec -- cmake --preset default
 
-      - run: mise exec -- cmake --build --preset default --target check-full
+      - run: mise exec -- cmake --build --preset default --target test-code test-build
 
-      - run: mise exec -- cmake --build --preset default --target end-to-end
+      - run: mise exec -- cmake --build --preset default --target test-end-to-end
 
       - name: Rust coverage (lines and branches)
         run: mise exec -- cmake --build --preset default --target coverage
@@ -45,14 +45,13 @@ jobs:
           name: clankerd-rust-coverage
           path: build/coverage/**
 
-      # Last: as root, it leaves root-owned files in the build folder.
-      - name: Seam B (root, real images)
+      - name: Superuser tests
         shell: bash
+        env:
+          CLANKERD_INTERNAL_TEST_NETWORK: "1"
         run: |
-          sudo -E env "PATH=$PATH" "HOME=$HOME" CLANKERD_INTERNAL_TEST_NETWORK=1 \
-            CLANKERD_INTERNAL_TEST_FILTER="volume::tests clankerd_guestd::seam_b:: libclankerd::images:: libclankerd::seam_b_images::" \
-            mise exec -- cmake --build --preset default --target check-full end-to-end 2>&1 | tee seam-b.log
-          if grep -q '^SKIPPED' seam-b.log; then echo "seam B tests were skipped:"; grep '^SKIPPED' seam-b.log; exit 1; fi
+          mise exec -- cmake --build --preset default --target test-code-superuser test-end-to-end-superuser 2>&1 | tee superuser.log
+          if grep -q '^SKIPPED' superuser.log; then echo "superuser tests were skipped:"; grep '^SKIPPED' superuser.log; exit 1; fi
 
   native-mac:
     runs-on: macos-15
@@ -68,7 +67,7 @@ jobs:
           brew trust slp/krun
           brew install libkrun
       - run: mise exec -- cmake --preset homebrew
-      - run: mise exec -- cmake --build --preset homebrew --target check-full end-to-end build
+      - run: mise exec -- cmake --build --preset homebrew --target test-code test-build test-end-to-end build
       - uses: actions/upload-artifact@v7
         with:
           name: clankerd-rust

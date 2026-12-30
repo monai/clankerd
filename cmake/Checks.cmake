@@ -53,7 +53,7 @@ add_custom_target(format-c
 add_custom_target(lint-c-format
     COMMAND "${CLANKERD_CLANG_FORMAT_EXECUTABLE}" --style=file --dry-run --Werror ${c_sources}
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
-add_custom_target(check-generated
+add_custom_target(lint-generated
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} --check-one-copy
     COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/generated/clankerd-ffi/src"
     COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/generated/swift"
@@ -64,7 +64,7 @@ add_custom_target(check-generated
     COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-swift.py "${CMAKE_BINARY_DIR}/generated/swift" "${CLANKERD_SOURCE_DIR}/swift/ClankerdFFI"
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 add_custom_target(lint
-    DEPENDS lint-c-format check-generated
+    DEPENDS lint-c-format lint-generated
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" fmt --all -- --check
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} "${CLANKERD_CARGO_EXECUTABLE}" clippy --locked --workspace --all-targets -- -D warnings
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} --check-one-copy
@@ -77,17 +77,29 @@ endif()
 add_custom_target(check
     COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} code --changed
     DEPENDS lint ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
-add_custom_target(check-full
+add_custom_target(test-code
     COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} code
-    DEPENDS lint test-build ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
-add_custom_target(end-to-end
+    DEPENDS lint ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+add_custom_target(test-end-to-end
     COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} end-to-end
     DEPENDS ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 else()
-foreach(target check check-full end-to-end)
+foreach(target check test-code test-end-to-end)
     add_custom_target(${target} COMMAND "${CMAKE_COMMAND}" -E echo "Developer checks require Linux or macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 endforeach()
 add_custom_target(lint COMMAND "${CMAKE_COMMAND}" -E echo "Developer checks require Linux or macOS" COMMAND "${CMAKE_COMMAND}" -E false)
+endif()
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+add_custom_target(test-code-superuser
+    COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} code --superuser
+    DEPENDS ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+add_custom_target(test-end-to-end-superuser
+    COMMAND "${CMAKE_COMMAND}" -E env ${test_env} ${run_tests} end-to-end --superuser
+    DEPENDS ${test_prerequisites} WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+else()
+foreach(target test-code-superuser test-end-to-end-superuser)
+    add_custom_target(${target} COMMAND "${CMAKE_COMMAND}" -E echo "Superuser tests require Linux" COMMAND "${CMAKE_COMMAND}" -E false)
+endforeach()
 endif()
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
 add_custom_target(coverage-setup COMMAND rustup toolchain install "${CLANKERD_COVERAGE_TOOLCHAIN}" --profile minimal --component llvm-tools-preview USES_TERMINAL VERBATIM)
@@ -117,7 +129,7 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     # only (no XCFramework, no xcodebuild). The checked-in Swift package is
     # copied to a staging tree, regenerated from the freshly built library,
     # and built there so the source tree is never written by the target.
-    add_custom_target(clankerd-ffi-smoke
+    add_custom_target(verify-ffi-smoke
         COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --release --workspace
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/swift/ClankerdFFI"
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "${CMAKE_BINARY_DIR}/swift/generated"
@@ -137,5 +149,5 @@ else()
     add_custom_target(verify-host-networking COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     add_custom_target(verify-host-mcp COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     add_custom_target(verify-host-mcp-host-only COMMAND "${CMAKE_COMMAND}" -E echo "Native verification requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
-    add_custom_target(clankerd-ffi-smoke COMMAND "${CMAKE_COMMAND}" -E echo "clankerd-ffi-smoke requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
+    add_custom_target(verify-ffi-smoke COMMAND "${CMAKE_COMMAND}" -E echo "verify-ffi-smoke requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
 endif()

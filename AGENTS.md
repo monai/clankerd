@@ -15,9 +15,10 @@ Single-context: root `CONTEXT.md` + `docs/adr/` (neither exists yet; created laz
 ## Tests
 
 - After each change, run `check`.
-- Before handing work over, run `check-full`.
-- Run `end-to-end` only at the end of a ticket.
+- Before handing work over, run `test-code`.
+- Run `test-end-to-end`, `test-code-superuser` and `test-end-to-end-superuser` only at the end of a ticket.
 - If lint fails, fix what it names, not the lint.
+- A test that needs superuser access goes in its kind's `superuser` subgroup.
 
 These are CMake targets: `mise exec -- cmake --build --preset default --target check`.
 
