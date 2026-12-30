@@ -153,26 +153,20 @@ impl BaseDiskPopulator for VmspawnPopulator {
             kill(&mut child);
             let console = fs::read_to_string(work.path().join(CONSOLE_FILE)).unwrap_or_default();
             let tail: Vec<&str> = console.lines().rev().take(5).collect();
-            let preserved = work.keep();
             if !tail.is_empty() && !e.message().contains("clankerd-vmspawn exited") {
                 let tail: Vec<&str> = tail.into_iter().rev().collect();
                 return Err(Error::new(
                     e.kind(),
                     format!(
-                        "population boot: {} (guest console: {}; diagnostics: {})",
+                        "population boot: {} (guest console: {})",
                         e.message(),
-                        tail.join(" | "),
-                        preserved.display()
+                        tail.join(" | ")
                     ),
                 ));
             }
             return Err(Error::new(
                 e.kind(),
-                format!(
-                    "population boot: {} (diagnostics: {})",
-                    e.message(),
-                    preserved.display()
-                ),
+                format!("population boot: {}", e.message()),
             ));
         }
         result

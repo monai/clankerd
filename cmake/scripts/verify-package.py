@@ -373,8 +373,7 @@ def temp_dirs():
     """Temp dirs the programs under test create outside the script's own."""
     user_temp = Path(run(["getconf", "DARWIN_USER_TEMP_DIR"]).stdout.strip())
     runtime_dirs = {user_temp / info["directory"] for info in CHANNELS.values()}
-    return ({path for path in runtime_dirs if path.exists()}
-            | set(Path(tempfile.gettempdir()).glob("clankerd-pop*")))
+    return {path for path in runtime_dirs if path.exists()}
 
 
 def check_helper(prefix, channel, info, base_env, fail):
