@@ -611,11 +611,6 @@ def verify(args) -> int:
                 macho_files.append(f"libexec/{info['directory']}/clankerd-internal-fake-guestd")
             for relative in macho_files:
                 check_macho(prefix / relative, info, fail)
-            readme_path = prefix / f"share/doc/{info['directory']}/README.md"
-            readme = readme_path.read_text() if readme_path.is_file() else ""
-            if "Signing: ad hoc." not in readme:
-                fail("readme-ad-hoc", "a line stating the signing is ad hoc",
-                     "missing from README")
 
             version = workspace_version(source)
             archive_cli = str(prefix / f"bin/{info['cli']}")

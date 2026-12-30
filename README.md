@@ -99,8 +99,7 @@ To remove an extracted archive, uninstall this channel's helper first, then dele
 ```sh
 sudo <prefix>/bin/vmctl[-dev] helper uninstall
 rm -f <prefix>/bin/vmctl[-dev] <prefix>/bin/clankerd-mcp[-dev]
-rm -rf <prefix>/libexec/<channel-dir> <prefix>/share/<channel-dir> \
-  <prefix>/share/doc/<channel-dir>
+rm -rf <prefix>/libexec/<channel-dir> <prefix>/share/<channel-dir>
 ```
 
 Uninstall removes only this channel's helper; deleting only this channel's files leaves the other channel intact when both were extracted into the same prefix.

@@ -83,10 +83,6 @@ set(license_LGPL_2_0_or_later_URL "https://raw.githubusercontent.com/spdx/licens
 set(license_LGPL_2_0_or_later_SHA256 "86dc99d7e5060915ab1dfc1378b7dd351c62088bfa74067e8aa1868c6fdba7d8")
 set(license_LGPL_2_0_or_later_VERSION "SPDX-v3.27.0")
 set(license_LGPL_2_0_or_later_LICENSE "LGPL-2.0-or-later")
-set(license_LGPL_2_1_only_URL "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/LGPL-2.1-only.txt")
-set(license_LGPL_2_1_only_SHA256 "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2")
-set(license_LGPL_2_1_only_VERSION "SPDX-v3.27.0")
-set(license_LGPL_2_1_only_LICENSE "LGPL-2.1-only")
 set(license_LGPL_2_1_or_later_URL "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/LGPL-2.1-or-later.txt")
 set(license_LGPL_2_1_or_later_SHA256 "5749785c8bdefafcb5d798270ed0a967036fe2ca63dcedade1627565dfef81d2")
 set(license_LGPL_2_1_or_later_VERSION "SPDX-v3.27.0")
@@ -113,7 +109,6 @@ set(LICENSE_INPUTS license_MIT
     license_GPL_2_0_only
     license_GPL_2_0_or_later
     license_LGPL_2_0_or_later
-    license_LGPL_2_1_only
     license_LGPL_2_1_or_later
     license_Apache_2_0
     license_MPL_2_0

@@ -27,7 +27,6 @@ file(MAKE_DIRECTORY
     "${top}/libexec/${CKBUILD_DIRECTORY_NAME}"
     "${top}/share/${CKBUILD_DIRECTORY_NAME}/guest-management-environment"
     "${top}/share/${CKBUILD_DIRECTORY_NAME}/launchd"
-    "${top}/share/doc/${CKBUILD_DIRECTORY_NAME}"
     "${CKBUILD_RELEASE_DIR}")
 
 # Programs: bin/ holds only the two user programs; the helpers are private.
@@ -57,19 +56,6 @@ file(COPY "${CLANKERD_ARTIFACT_DIR}/linux-arm64/guest-management-environment/"
 configure_file("${CLANKERD_SOURCE_DIR}/cmake/launchd/io.clankerd.network.plist.in"
     "${top}/share/${CKBUILD_DIRECTORY_NAME}/launchd/${CKBUILD_HELPER_LABEL}.plist" @ONLY)
 
-if(CKBUILD_SIGNING_IDENTITY STREQUAL "-")
-    set(CKBUILD_SIGNING_LINE "Signing: ad hoc.")
-    set(CKBUILD_SIGNING_NOTE "This build is signed ad hoc.")
-else()
-    set(CKBUILD_SIGNING_LINE "Signing: ${CKBUILD_SIGNING_IDENTITY}.")
-    set(CKBUILD_SIGNING_NOTE "This build is not signed ad hoc.")
-endif()
-set(CKBUILD_CHANNEL "${CKBUILD_CHANNEL}")
-set(CKBUILD_ASSET "${asset_base}.tar.gz")
-configure_file("${CLANKERD_SOURCE_DIR}/cmake/release/README.md.in"
-    "${top}/share/doc/${CKBUILD_DIRECTORY_NAME}/README.md" @ONLY)
-
-# Sign last.
 # Hardened runtime always; timestamp only for a real identity (ad hoc has
 # none to timestamp against).
 function(sign_file file identifier)

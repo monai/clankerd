@@ -591,6 +591,3 @@ share/__DIR__/guest-management-environment/var/spool/mail
 share/__DIR__/guest-management-environment/var/tmp/
 share/__DIR__/launchd/
 share/__DIR__/launchd/__LABEL__.plist
-share/doc/
-share/doc/__DIR__/
-share/doc/__DIR__/README.md
