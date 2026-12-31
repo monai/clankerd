@@ -122,7 +122,9 @@ final class Walk {
     /// Installs or removes the channel's network helper with sudo, so a story that is not about the prompt does not need it.
     private func helper(_ wanted: String) throws {
         let status = try ctx.run(ctx.cliProgram(), ["helper", "status", "--output", "json"])
-        let installed = (try? JSONSerialization.jsonObject(with: Data(status.out.utf8)) as? JSON)?["installed"] as? Bool ?? false
+        guard let installed = (try JSONSerialization.jsonObject(with: Data(status.out.utf8)) as? JSON)?["installed"] as? Bool else {
+            throw Fail("helper status did not say whether it is installed: \(status.out)")
+        }
         if installed == (wanted == "installed") { return }
         let verb = wanted == "installed" ? "install" : "uninstall"
         let result = try ctx.run("/usr/bin/sudo", ["-S", "-p", "", try ctx.cliProgram(), "helper", verb], stdin: try ctx.adminPassword() + "\n")

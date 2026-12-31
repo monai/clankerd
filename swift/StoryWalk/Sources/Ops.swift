@@ -15,7 +15,7 @@ final class Context {
     var timeout: TimeInterval = 10
     var shots: [String] = []
 
-    var adminUser: String { ProcessInfo.processInfo.environment["STORYWALK_ADMIN_USER"] ?? "agenttest" }
+    var adminUser: String { ProcessInfo.processInfo.environment["STORYWALK_ADMIN_USER"] ?? NSUserName() }
 
     func adminPassword() throws -> String {
         guard let password = ProcessInfo.processInfo.environment["STORYWALK_ADMIN_PASSWORD"], !password.isEmpty else {

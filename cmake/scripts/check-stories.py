@@ -9,6 +9,7 @@ filter, and no file contains the administrator password. Quiet on success.
 """
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -32,7 +33,8 @@ def check_file(path, seen, problems):
     except json.JSONDecodeError as error:
         problems.append(f"{path.name}: not valid JSON: {error}")
         return
-    if re.search(r'"password"\s*:|agenttest', path.read_text(), re.IGNORECASE):
+    text, password = path.read_text(), os.environ.get("STORYWALK_ADMIN_PASSWORD")
+    if re.search(r'"password"\s*:', text, re.IGNORECASE) or password and password in text:
         problems.append(f"{path.name}: holds a password; pass it in STORYWALK_ADMIN_PASSWORD")
     for key in ("setup", "cleanup"):
         for op in story.get(key, []):

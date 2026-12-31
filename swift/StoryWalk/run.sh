@@ -23,7 +23,10 @@ mkdir -p "$bin"
 swiftc -swift-version 5 -O -o "$bin/storywalk" "$here"/Sources/*.swift
 case $out in *storywalk*) rm -rf "$out" ;; *) echo "STORYWALK_OUT must contain \"storywalk\": $out" >&2; exit 2 ;; esac
 mkdir -p "$out"
-set -- ${STORYWALK_APP:+--app "$STORYWALK_APP"} ${STORYWALK_ROOT:+--root "$STORYWALK_ROOT"} --out "$out" $extra "$@"
+[ -z "$extra" ] || set -- "$extra" "$@"
+set -- --out "$out" "$@"
+[ -z "${STORYWALK_ROOT:-}" ] || set -- --root "$STORYWALK_ROOT" "$@"
+[ -z "${STORYWALK_APP:-}" ] || set -- --app "$STORYWALK_APP" "$@"
 if [ -n "$tar_out" ]; then
     status=0
     "$bin/storywalk" run "$@" >&2 || status=$?

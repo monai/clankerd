@@ -7,7 +7,7 @@ usage: storywalk run [--root DIR] [--out DIR] [--app BUNDLE.app] [--superuser] s
        storywalk op '<json op>' [--app-id BUNDLE_ID | --pid N]
        storywalk dump [--app-id BUNDLE_ID | --pid N] [id]
 Stories with "superuser": true run only with --superuser, and only those then.
-Needs STORYWALK_ADMIN_PASSWORD (user STORYWALK_ADMIN_USER, default agenttest) for admin prompts and the helper setup.
+Needs STORYWALK_ADMIN_PASSWORD (user STORYWALK_ADMIN_USER, default the current user) for admin prompts and the helper setup.
 """
 
 func fail(_ message: String) -> Never {
