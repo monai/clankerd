@@ -81,6 +81,7 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
     private let groupLabel: String
     private weak var validator: NSToolbarItemValidation?
     private weak var addItem: NSMenuToolbarItem?
+    private weak var addControl: NSView?
     private weak var window: NSWindow?
 
     init(groupLabel: String, center: [ToolbarButton], extras: [ToolbarButton], add: ToolbarAdd, validator: NSToolbarItemValidation) {
@@ -88,6 +89,7 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         self.center = center
         self.extras = extras
         addSpec = add
+        addLabel = add.label
         addMenu = add.menu
         self.validator = validator
     }
@@ -104,6 +106,17 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         toolbar.allowsUserCustomization = true
         toolbar.autosavesConfiguration = false
         window.toolbar = toolbar
+    }
+
+    /// The "+" item's name, its tooltip's text.
+    var addLabel: String {
+        didSet {
+            guard let addItem else { return }
+            addItem.label = addLabel
+            addItem.paletteLabel = addLabel
+            addItem.toolTip = addLabel
+            addControl?.setAccessibilityLabel(addLabel)
+        }
     }
 
     /// The "+" menu; `nil` hides the menu indicator.
@@ -144,7 +157,8 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         let toolbarView = find(frame) { String(describing: type(of: $0)) == "NSToolbarView" }!
         let control = find(toolbarView) { $0 is NSControl && !($0 is NSButton) && !($0 is NSTextField) && $0.accessibilityIdentifier().isEmpty }!
         control.setAccessibilityIdentifier(addSpec.id)
-        control.setAccessibilityLabel(addSpec.label)
+        control.setAccessibilityLabel(addLabel)
+        addControl = control
     }
 
     func toolbar(
@@ -157,10 +171,10 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         case NSToolbarItem.Identifier(addSpec.id):
             let item = AddToolbarItem(itemIdentifier: identifier)
             item.validator = validator
-            item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: addSpec.label)
-            item.label = addSpec.label
-            item.paletteLabel = addSpec.label
-            item.toolTip = addSpec.label
+            item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: addLabel)
+            item.label = addLabel
+            item.paletteLabel = addLabel
+            item.toolTip = addLabel
             item.target = self
             item.action = #selector(addClicked)
             configure(item, menu: addMenu)

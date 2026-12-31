@@ -2,7 +2,7 @@
 // Do not edit.
 
 enum FormComponent {
-    case byteSize, entrypoint, imageOverride, imageReference, integer, keyValue, mountList, networkPicker, pullPolicy, runMode, socketList, text, toggle
+    case bridgeInterface, byteSize, entrypoint, imageOverride, imageReference, integer, keyValue, mountList, networkMode, networkPicker, pullPolicy, runMode, socketList, subnet, text, toggle
 }
 
 struct FormField {
@@ -27,6 +27,14 @@ struct FormSpec {
 }
 
 enum Forms {
+    static let imagePull = FormSpec(
+        id: "image.pull", title: "Pull Image", confirm: "Pull",
+        tabs: ["General"],
+        fields: [
+            FormField(
+                argument: Arguments.imagePullImage, component: .text, tab: "General",
+                isRequired: true, isFixed: false, defaultValue: nil, choices: []),
+        ])
     static let machineCreate = FormSpec(
         id: "machine.create", title: "New Machine", confirm: "Create",
         tabs: ["General", "Storage", "Network", "Advanced"],
@@ -199,5 +207,33 @@ enum Forms {
             FormField(
                 argument: Arguments.machineUpdateSocketAdd, component: .socketList, tab: "Advanced",
                 isRequired: false, isFixed: false, defaultValue: nil, choices: []),
+        ])
+    static let networkCreate = FormSpec(
+        id: "network.create", title: "New Network", confirm: "Create",
+        tabs: ["General"],
+        fields: [
+            FormField(
+                argument: Arguments.networkCreateName, component: .text, tab: "General",
+                isRequired: true, isFixed: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.networkCreateMode, component: .networkMode, tab: "General",
+                isRequired: false, isFixed: false, defaultValue: nil, choices: ["shared", "host-only", "bridged"]),
+            FormField(
+                argument: Arguments.networkCreateBridgeInterface, component: .bridgeInterface, tab: "General",
+                isRequired: false, isFixed: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.networkCreateSubnet, component: .subnet, tab: "General",
+                isRequired: false, isFixed: false, defaultValue: nil, choices: []),
+        ])
+    static let volumeCreate = FormSpec(
+        id: "volume.create", title: "New Volume", confirm: "Create",
+        tabs: ["General"],
+        fields: [
+            FormField(
+                argument: Arguments.volumeCreateName, component: .text, tab: "General",
+                isRequired: true, isFixed: false, defaultValue: nil, choices: []),
+            FormField(
+                argument: Arguments.volumeCreateSize, component: .byteSize, tab: "General",
+                isRequired: false, isFixed: false, defaultValue: "17179869184", choices: []),
         ])
 }

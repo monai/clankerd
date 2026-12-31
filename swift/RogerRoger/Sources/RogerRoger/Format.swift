@@ -35,6 +35,10 @@ enum Format {
         "\(socket.hostPath) → \(socket.guestPath)"
     }
 
+    static func subnet(_ subnet: SubnetRecord) -> String {
+        "\(subnet.address)/\(subnet.prefixLen)"
+    }
+
     static func route(_ route: RouteRecord) -> String {
         "\(route.destination)/\(route.prefixLen)" + (route.gateway.map { " via \($0)" } ?? "") + " on \(route.interface)"
     }

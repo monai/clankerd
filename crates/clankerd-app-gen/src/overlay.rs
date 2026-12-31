@@ -41,6 +41,8 @@ pub struct Page {
     pub key: Option<String>,
     #[serde(default)]
     pub args: BTreeMap<String, bool>,
+    /// A list field of the record that gets one row per element: the element is the row's key, the page `key` its group.
+    pub expand: Option<String>,
     pub columns: Vec<Column>,
 }
 
@@ -105,7 +107,9 @@ pub struct InspectorDetail {
 
 impl InspectorSection {
     pub fn id(&self) -> String {
-        self.id.clone().unwrap_or_else(|| self.section.to_lowercase())
+        self.id
+            .clone()
+            .unwrap_or_else(|| self.section.to_lowercase())
     }
 }
 
@@ -128,6 +132,8 @@ pub enum InspectorFormat {
     Socket,
     Route,
     Command,
+    Subnet,
+    Count,
 }
 
 #[derive(Deserialize)]

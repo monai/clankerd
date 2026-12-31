@@ -46,6 +46,25 @@ final class ContentViewController: NSViewController {
         current.render()
     }
 
+    var selectedKeys: [String] {
+        current.selectedKeys
+    }
+
+    /// What the inspector looks up: an expanded row stands for its record.
+    var inspectedKeys: [String] {
+        guard store.page == .images else { return selectedKeys }
+        var seen = Set<String>()
+        return selectedRows.map(\.group).filter { seen.insert($0).inserted }
+    }
+
+    var selectedRows: [PageRow] {
+        current.selectedRows
+    }
+
+    var rows: [PageRow] {
+        current.rows
+    }
+
     var selectedMachines: [MachineSummaryRecord] {
         switch store.page {
         case .machines, .running: store.machines(named: current.selectedKeys)

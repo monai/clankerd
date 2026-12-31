@@ -20,6 +20,7 @@ extension IntegerField: FormInput {
 extension MountList: FormInput {}
 extension PairTable: FormInput {}
 extension EntrypointField: FormInput {}
+extension SubnetFields: FormInput {}
 
 enum FormControls {
     static func make(_ field: FormField) -> NSView {
@@ -45,6 +46,9 @@ enum FormControls {
         case .networkPicker: return NetworkPopUp(defaultName: defaultValue)
         case .pullPolicy: return PullPolicyPopUp(choices: field.choices, defaultValue: defaultValue)
         case .runMode: return RunModeControl(choices: field.choices)
+        case .networkMode: return NetworkModePopUp(choices: field.choices, defaultValue: defaultValue)
+        case .bridgeInterface: return BridgeInterfacePopUp()
+        case .subnet: return SubnetFields()
         }
     }
 
@@ -59,6 +63,7 @@ enum FormControls {
         case let fixed as FixedValue: fixed.identify(id)
         case let field as EntrypointField: field.identify(id)
         case let control as RunModeControl: control.identify(id)
+        case let fields as SubnetFields: fields.identify(id)
         case is KeyValueTable, is SocketBindingList, is MountList: view.exposeAsGroup(id)
         default: view.setAccessibilityIdentifier(id)
         }

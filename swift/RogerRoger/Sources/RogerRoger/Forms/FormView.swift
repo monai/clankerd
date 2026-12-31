@@ -23,8 +23,9 @@ final class FormView: NSStackView {
     private let errorLabel = NSTextField.message(color: .systemRed)
     private var controls: [String: NSView] = [:]
     private var cells: [String: NSStackView] = [:]
+    private var rows: [String: NSGridRow] = [:]
 
-    init(spec: FormSpec) {
+    init(spec: FormSpec, contentSize: NSSize = NSSize(width: 680, height: 440)) {
         self.spec = spec
         confirmButton = NSButton(title: spec.confirm, target: nil, action: nil)
         super.init(frame: .zero)
@@ -41,7 +42,7 @@ final class FormView: NSStackView {
                 TabSpec(
                     title: tab, identifier: "sheet.\(spec.id).tab.\(tab.lowercased())",
                     content: tabContent(spec.fields.filter { $0.tab == tab }))
-            }, contentSize: NSSize(width: 680, height: 440))
+            }, contentSize: contentSize)
         errorLabel.preferredMaxLayoutWidth = 640
         errorLabel.isHidden = true
         errorLabel.setAccessibilityIdentifier("sheet.\(spec.id).error")
@@ -74,6 +75,12 @@ final class FormView: NSStackView {
         controls[argument.id] as! T
     }
 
+    /// A hidden field takes no part in the form's validity.
+    func setHidden(_ argument: Argument, _ hidden: Bool) {
+        rows[argument.id]!.isHidden = hidden
+        revalidate()
+    }
+
     func attach(_ view: NSView, below argument: Argument) {
         cells[argument.id]!.addArrangedSubview(view)
     }
@@ -94,8 +101,9 @@ final class FormView: NSStackView {
     }
 
     func revalidate() {
-        let inputsValid = controls.values.allSatisfy { ($0 as? FormInput)?.isValid ?? true }
-        let required = spec.fields.filter(\.isRequired).allSatisfy { field in
+        let shown = controls.filter { rows[$0.key]?.isHidden != true }
+        let inputsValid = shown.values.allSatisfy { ($0 as? FormInput)?.isValid ?? true }
+        let required = spec.fields.filter { $0.isRequired && rows[$0.argument.id]?.isHidden != true }.allSatisfy { field in
             guard let text = controls[field.argument.id] as? NSTextField else { return true }
             return !text.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
         }
@@ -131,7 +139,7 @@ final class FormView: NSStackView {
             cells[field.argument.id] = cell
             let isToggle = field.component == .toggle
             let label = NSTextField(labelWithString: isToggle ? "" : "\(field.argument.label):")
-            grid.addRow(with: [label, cell])
+            rows[field.argument.id] = grid.addRow(with: [label, cell])
         }
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
@@ -152,6 +160,7 @@ final class FormView: NSStackView {
         case let list as MountList: list.onChange = { [weak self] in self?.edited() }
         case let table as PairTable: table.onChange = { [weak self] in self?.edited() }
         case let field as EntrypointField: field.onChange = { [weak self] in self?.edited() }
+        case let fields as SubnetFields: fields.onChange = { [weak self] in self?.edited() }
         case let popUp as NSPopUpButton:
             popUp.target = self
             popUp.action = #selector(textEdited)

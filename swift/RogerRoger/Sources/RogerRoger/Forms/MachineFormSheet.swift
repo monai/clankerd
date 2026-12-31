@@ -23,7 +23,7 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     private let volumeHint = InfoLine("")
     private let commandProblemLabel = NSTextField.message(color: .systemRed)
     private let banner = NSStackView()
-    private let reimageButton = NSButton(title: "Reimage…", target: nil, action: nil)
+    private let reimageButton = NSButton(title: MenuCommands.Machine.reimage.label, target: nil, action: nil)
     private var catalog: MachineCreateCatalog?
     private var commandProblem: String?
     private var isOpen = false
@@ -243,7 +243,7 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     private func setUpBanner(_ machine: String) {
         let label = NSTextField.message("“\(machine)” is running. Stop it to edit.", color: .labelColor)
         label.setAccessibilityIdentifier("sheet.\(id).note")
-        let stop = NSButton(title: "Stop", target: self, action: #selector(stopClicked))
+        let stop = NSButton(title: MenuCommands.Machine.stop.label, target: self, action: #selector(stopClicked))
         stop.setAccessibilityIdentifier("sheet.\(id).stop")
         banner.addArrangedSubview(label)
         banner.addArrangedSubview(stop)

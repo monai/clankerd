@@ -34,6 +34,12 @@ struct StartedMachine {
 
 extension MachineSummaryRecord {
     var isRunning: Bool { state.status == "running" }
+
+    func uses(volume name: String) -> Bool {
+        hostConfig.mounts.contains { mount in
+            if case .volume(let volume, _) = mount { volume == name } else { false }
+        }
+    }
 }
 
 struct MachineStatus {
@@ -67,7 +73,10 @@ final class EngineStore {
     }
     private(set) var workloadExited: Set<String> = []
     private(set) var pending: [String: String] = [:]
+    /// A refresh has been running for a while, as when another process holds the image cache.
+    private(set) var isLoadingSlowly = false
 
+    private static let slowLoadDelay = 1.5
     private var observers: [EngineStoreObserver] = []
     private var engine: ClankerdEngine?
     private var refreshTask: Task<PlainError?, Never>?
@@ -275,6 +284,18 @@ final class EngineStore {
 
     private func loadOnce() async -> PlainError? {
         let page = page
+        let slow = Task {
+            try await Task.sleep(for: .seconds(Self.slowLoadDelay))
+            isLoadingSlowly = true
+            notify()
+        }
+        defer {
+            slow.cancel()
+            if isLoadingSlowly {
+                isLoadingSlowly = false
+                notify()
+            }
+        }
         do {
             let engine = try await openEngine()
             let (machines, inspected, rows) = try await Task.detached {
@@ -296,6 +317,32 @@ final class EngineStore {
         } catch {
             return PlainError(error)
         }
+    }
+
+    func pullImage(_ reference: String) async -> Result<OciImageRecord, Failure> {
+        let result: Result<OciImageRecord, Failure>
+        do {
+            result = .success(try await perform { try $0.imagePull(args: ImagePullArgs(image: reference)) })
+        } catch {
+            result = .failure(failure(error))
+        }
+        await refreshInBackground()
+        return result
+    }
+
+    /// The network named `name`; `nil` when it no longer exists.
+    func network(named name: String) async throws -> VirtualNetworkRecord? {
+        try await perform { try $0.networkLs(args: NetworkLsArgs()).first { $0.name == name } }
+    }
+
+    /// The volume named `name`; `nil` when it no longer exists.
+    func volume(named name: String) async throws -> VolumeRecord? {
+        try await perform { try $0.volumeLs(args: VolumeLsArgs()).first { $0.name == name } }
+    }
+
+    /// The image with `id`; `nil` when it no longer exists.
+    func image(withID id: String) async throws -> OciImageRecord? {
+        try await perform { try $0.imageLs(args: ImageLsArgs(noTrunc: false)).first { $0.id == id } }
     }
 
     /// Inspects `name`; `nil` when it no longer exists.

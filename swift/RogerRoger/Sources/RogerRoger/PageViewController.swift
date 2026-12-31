@@ -8,6 +8,15 @@ private final class RowTable: NSTableView {
         if row >= 0, !isRowSelected(row) { selectRowIndexes([row], byExtendingSelection: false) }
         return super.menu(for: event)
     }
+
+    /// The Delete key deletes the selection, as Edit ▸ Delete does.
+    override func keyDown(with event: NSEvent) {
+        let isDelete = event.keyCode == Self.deleteKey || event.keyCode == Self.forwardDeleteKey
+        if !(isDelete && NSApp.sendAction(#selector(MainWindowController.deleteSelection), to: nil, from: self)) { super.keyDown(with: event) }
+    }
+
+    private static let deleteKey: UInt16 = 51
+    private static let forwardDeleteKey: UInt16 = 117
 }
 
 final class PageViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
@@ -15,8 +24,9 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     var onSelectionChange: () -> Void = {}
     private let store: EngineStore
     private let table = RowTable()
-    private var rows: [PageRow] = []
-    /// The row to select once it appears; dropped after the next render or when the user selects.
+    private(set) var rows: [PageRow] = []
+    private let waiting = NSTextField.message("Waiting for another image operation to finish (an agent or the CLI may be pulling)…")
+    /// The key (or group) of the row to select once it appears; dropped after the next render or when the user selects.
     private var revealKey: String?
     private var isRendering = false
 
@@ -34,6 +44,7 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
             tableColumn.title = column.title
             if column.isStatus { tableColumn.width = 190 }
+            if page == .images, column.id == "reference" { tableColumn.width = 300 }
             tableColumn.headerCell.setAccessibilityIdentifier("table.\(page.rawValue).column.\(column.id)")
             table.addTableColumn(tableColumn)
         }
@@ -45,11 +56,31 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
-        view = scroll
+        let content = NSView()
+        content.addSubview(scroll)
+        content.addSubview(waiting)
+        for subview in [scroll, waiting] { subview.translatesAutoresizingMaskIntoConstraints = false }
+        waiting.isHidden = true
+        waiting.alignment = .center
+        waiting.setAccessibilityIdentifier("table.\(page.rawValue).waiting")
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: content.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            waiting.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            waiting.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            waiting.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+        ])
+        view = content
     }
 
     var selectedKeys: [String] {
-        table.selectedRowIndexes.map { rows[$0].key }
+        selectedRows.map(\.key)
+    }
+
+    var selectedRows: [PageRow] {
+        table.selectedRowIndexes.map { rows[$0] }
     }
 
     func render() {
@@ -57,6 +88,7 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         defer { isRendering = false }
         let selected = Set(selectedKeys)
         rows = store.rows
+        waiting.isHidden = !(page == .images && rows.isEmpty && store.isLoadingSlowly)
         table.reloadData()
         table.selectRowIndexes(IndexSet(rows.indices.filter { selected.contains(rows[$0].key) }), byExtendingSelection: false)
         revealPending()
@@ -70,7 +102,7 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     private func revealPending() {
-        guard let key = revealKey, let row = rows.firstIndex(where: { $0.key == key }) else { return }
+        guard let key = revealKey, let row = rows.firstIndex(where: { $0.key == key || $0.group == key }) else { return }
         revealKey = nil
         table.selectRowIndexes([row], byExtendingSelection: false)
         table.scrollRowToVisible(row)

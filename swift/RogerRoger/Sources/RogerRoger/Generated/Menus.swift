@@ -150,9 +150,9 @@ enum GeneratedMenus {
             item("Run Command…", id: "\(prefix).run_command", selector: Selector(("runCommand:")), key: "r", modifiers: [.command, .shift]),
             NSMenuItem.separator(),
             item("New Template…", id: "\(prefix).new_template"),
-            item("New Volume…", id: "\(prefix).new_volume"),
-            item("New Network…", id: "\(prefix).new_network"),
-            item("Pull Image…", id: "\(prefix).pull_image"),
+            item("New Volume…", id: "\(prefix).new_volume", selector: Selector(("newVolume:"))),
+            item("New Network…", id: "\(prefix).new_network", selector: Selector(("newNetwork:"))),
+            item("Pull Image…", id: "\(prefix).pull_image", selector: Selector(("pullImage:"))),
             NSMenuItem.separator(),
             item("Close", id: "\(prefix).close", selector: Selector(("performClose:")), key: "w", modifiers: [.command]),
         ]
@@ -173,7 +173,7 @@ enum GeneratedMenus {
             item("Edit Template…", id: "\(prefix).edit_template"),
             item("Rename", id: "\(prefix).rename"),
             item("Duplicate", id: "\(prefix).duplicate", key: "d", modifiers: [.command]),
-            item("Delete", id: "\(prefix).delete", key: "\u{8}", modifiers: [.command]),
+            item("Delete", id: "\(prefix).delete", selector: Selector(("deleteSelection:")), key: "\u{8}", modifiers: [.command]),
         ]
     }
 

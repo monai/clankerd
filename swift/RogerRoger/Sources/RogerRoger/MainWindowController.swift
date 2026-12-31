@@ -4,8 +4,8 @@ import ClankerdFFI
 final class MainWindowController: NSWindowController, NSToolbarItemValidation, NSMenuItemValidation, NSWindowDelegate, EngineStoreObserver {
     private static let addIdentifier = "toolbar.add"
     private static let shell = "sh"
-    private let store: EngineStore
-    private let content: ContentViewController
+    let store: EngineStore
+    let content: ContentViewController
     private let splitViewController = MainSplitViewController()
     private var toolbarFactory: ToolbarFactory?
     private var commandsBySelector: [Selector: MenuCommand] = [:]
@@ -31,6 +31,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         sidebar.onSelect = { [unowned self] page in
             content.show(page)
             window.title = page.title
+            if let add = addCommand(for: page) { toolbarFactory?.addLabel = add.command.label }
         }
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
         sidebarItem.minimumThickness = 180
@@ -101,7 +102,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             groupLabel: "Machine", center: [start, stop, shell], extras: [kill],
             add: ToolbarAdd(
                 id: Self.addIdentifier, label: MenuCommands.File.newMachine.label,
-                primary: { [unowned self] in if let action = addAction(for: store.page) { _ = perform(action, with: nil) } }, menu: nil),
+                primary: { [unowned self] in if let add = addCommand(for: store.page) { _ = perform(add.action, with: nil) } }, menu: nil),
             validator: self)
         factory.install(on: window, identifier: "main", title: SidebarPage.machines.title, subtitle: "")
         toolbarFactory = factory
@@ -115,28 +116,32 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         eligibleMachines(command).map(\.name)
     }
 
-    /// The action of the toolbar's "+" on `page`; pages without an add action leave it disabled.
-    private func addAction(for page: SidebarPage) -> Selector? {
+    /// The command the toolbar's "+" runs on `page`; pages without one leave it disabled.
+    private func addCommand(for page: SidebarPage) -> (command: MenuCommand, action: Selector)? {
         switch page {
-        case .machines, .running: #selector(newMachine)
-        default: nil
+        case .machines, .running: (MenuCommands.File.newMachine, #selector(newMachine))
+        case .volumes: (MenuCommands.File.newVolume, #selector(newVolume))
+        case .networks: (MenuCommands.File.newNetwork, #selector(newNetwork))
+        case .images: (MenuCommands.File.pullImage, #selector(pullImage))
+        case .templates: nil
         }
     }
 
     /// No command runs under a sheet.
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         guard window?.attachedSheet == nil else { return false }
-        if item.itemIdentifier.rawValue == Self.addIdentifier { return addAction(for: store.page) != nil }
+        if item.itemIdentifier.rawValue == Self.addIdentifier { return addCommand(for: store.page) != nil }
         return commandsByToolbarIdentifier[item.itemIdentifier.rawValue].map { !eligibleNames($0).isEmpty } ?? true
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard window?.attachedSheet == nil else { return false }
+        if item.action == #selector(deleteSelection) { return canDeleteSelection }
         return item.action.flatMap { commandsBySelector[$0] }.map { !eligibleNames($0).isEmpty } ?? true
     }
 
     @discardableResult
-    private func present(_ next: PresentedSheet) -> Bool {
+    func present(_ next: PresentedSheet) -> Bool {
         guard let window, window.attachedSheet == nil else { return false }
         next.onClose = { [weak self, unowned next] in
             if self?.sheet === next { self?.sheet = nil }
@@ -146,16 +151,16 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         return true
     }
 
-    private func reveal(machine name: String) {
-        sidebar.select(.machines)
-        content.reveal(key: name, on: .machines)
+    func reveal(_ key: String, on page: SidebarPage) {
+        sidebar.select(page)
+        content.reveal(key: key, on: page)
     }
 
     @objc func newMachine(_ sender: Any?) {
         let form = MachineFormSheet(store: store, spec: Forms.machineCreate, arguments: .create)
         form.onConfirm = { [unowned self, unowned form] settings in
             form.submit(settings, pullsImage: true, work: { await self.store.createMachine(settings.createArgs) }) { [weak self] name in
-                self?.reveal(machine: name)
+                self?.reveal(name, on: .machines)
             }
         }
         present(form)
@@ -206,7 +211,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             switch settings.runMode {
             case .detached:
                 form.submit(settings, pullsImage: true, work: { await self.store.runDetached(settings.createArgs) }) { [weak self] started in
-                    self?.reveal(machine: started.name)
+                    self?.reveal(started.name, on: .machines)
                     if let problem = started.startFailure {
                         var failed = PendingError(error: problem)
                         failed.headline = "“\(started.name)” was created but did not start."
@@ -342,10 +347,10 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
 
     private func renderInspector() {
         guard !inspectorItem.isCollapsed else { return }
-        inspector.display(content.selectedMachines)
+        inspector.display(store.page, keys: content.inspectedKeys)
     }
 
-    private func showError(_ error: PendingError) {
+    func showError(_ error: PendingError) {
         pendingErrors.append(error)
         presentNextError()
     }
@@ -368,7 +373,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     }
 }
 
-private struct PendingError {
+struct PendingError {
     let error: PlainError
     var headline: String?
     var logsOf: String?

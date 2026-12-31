@@ -12,6 +12,8 @@ struct PageColumn {
 
 struct PageRow {
     let key: String
+    /// The key of the record an expanded row comes from.
+    var group = ""
     let cells: [String: String]
 }
 
@@ -102,11 +104,11 @@ enum SidebarPage: String, CaseIterable {
             ]) }
         case .images:
             let records = try engine.imageLs(args: ImageLsArgs(noTrunc: false))
-            return records.map { row in PageRow(key: row.id, cells: [
-                "reference": row.references.joined(separator: ", "),
+            return records.flatMap { row in row.references.map { element in PageRow(key: element, group: row.id, cells: [
+                "reference": element,
                 "id": Format.shortID(row.id),
                 "size": Format.bytes(row.size),
-            ]) }
+            ]) } }
         }
     }
 }

@@ -56,9 +56,7 @@ pub fn arguments(contract: &Contract, overlay: &Overlay) -> String {
             flag
         );
     }
-    out.push_str(
-        "}\n\nenum Commands {\n",
-    );
+    out.push_str("}\n\nenum Commands {\n");
     for name in contract.actions.keys() {
         let words: Vec<String> = name.split('.').map(literal).collect();
         let _ = writeln!(
@@ -131,7 +129,7 @@ pub fn forms(contract: &Contract, overlay: &Overlay) -> String {
 
 pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
-    out.push_str("\nimport ClankerdFFI\nimport Foundation\n\nstruct PageColumn {\n    let id: String\n    let title: String\n    let isStatus: Bool\n}\n\nstruct PageRow {\n    let key: String\n    let cells: [String: String]\n}\n\n");
+    out.push_str("\nimport ClankerdFFI\nimport Foundation\n\nstruct PageColumn {\n    let id: String\n    let title: String\n    let isStatus: Bool\n}\n\nstruct PageRow {\n    let key: String\n    /// The key of the record an expanded row comes from.\n    var group = \"\"\n    let cells: [String: String]\n}\n\n");
     out.push_str("enum SidebarPage: String, CaseIterable {\n    case ");
     out.push_str(
         &overlay
@@ -261,24 +259,38 @@ fn rows(contract: &Contract, page: &Page) -> String {
         derived: None,
         format: Format::Text,
     };
-    let _ = writeln!(
-        out,
-        "            return records.map {{ row in PageRow(key: {}, cells: [",
-        value(contract, &schema, &key)
-    );
+    let expand = page.expand.as_deref();
+    let _ = if let Some(field) = expand {
+        writeln!(
+            out,
+            "            return records.flatMap {{ row in row.{}.map {{ element in PageRow(key: element, group: {}, cells: [",
+            swift_path(field),
+            value(contract, &schema, &key, None)
+        )
+    } else {
+        writeln!(
+            out,
+            "            return records.map {{ row in PageRow(key: {}, cells: [",
+            value(contract, &schema, &key, None)
+        )
+    };
     for column in &page.columns {
         let _ = writeln!(
             out,
             "                {}: {},",
             literal(&column.id),
-            value(contract, &schema, column)
+            value(contract, &schema, column, expand)
         );
     }
-    out.push_str("            ]) }\n");
+    out.push_str(if expand.is_some() {
+        "            ]) } }\n"
+    } else {
+        "            ]) }\n"
+    });
     out
 }
 
-fn value(contract: &Contract, schema: &str, column: &Column) -> String {
+fn value(contract: &Contract, schema: &str, column: &Column, expand: Option<&str>) -> String {
     match column.derived {
         Some(Derived::StatusWord) => return "StatusWord.word(for: row.state)".to_owned(),
         Some(Derived::Members) => {
@@ -294,6 +306,9 @@ fn value(contract: &Contract, schema: &str, column: &Column) -> String {
         None => {}
     }
     let field = column.field.as_deref().unwrap_or_default();
+    if expand == Some(field) {
+        return "element".to_owned();
+    }
     let access = format!("row.{}", swift_path(field));
     let node = &contract.results[&format!("{schema}.{field}")];
     let apply = |function: &str| {

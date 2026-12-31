@@ -98,6 +98,7 @@ section = "Resources"
 symbol = "photo.stack"
 list = "image.ls"
 args = { no_trunc = false }
+expand = "references"
 columns = [
     { id = "reference", label = "Reference", field = "references", format = "list" },
     { id = "id", label = "Image ID", field = "id", format = "short_id" },
@@ -126,9 +127,9 @@ items = [
     { id = "run_command", label = "Run Command…", key = "cmd+shift+r", selector = "runCommand:", actions = ["machine.run"] },
     { separator = true },
     { id = "new_template", label = "New Template…" },
-    { id = "new_volume", label = "New Volume…", actions = ["volume.create"] },
-    { id = "new_network", label = "New Network…", actions = ["network.create"] },
-    { id = "pull_image", label = "Pull Image…", actions = ["image.pull"] },
+    { id = "new_volume", label = "New Volume…", selector = "newVolume:", actions = ["volume.create"] },
+    { id = "new_network", label = "New Network…", selector = "newNetwork:", actions = ["network.create"] },
+    { id = "pull_image", label = "Pull Image…", selector = "pullImage:", actions = ["image.pull"] },
     { separator = true },
     { id = "close", label = "Close", key = "cmd+w", selector = "performClose:" },
 ]
@@ -150,7 +151,7 @@ items = [
     { id = "edit_template", label = "Edit Template…" },
     { id = "rename", label = "Rename" },
     { id = "duplicate", label = "Duplicate", key = "cmd+d" },
-    { id = "delete", label = "Delete", key = "cmd+backspace", actions = ["image.rm", "network.rm", "volume.rm"] },
+    { id = "delete", label = "Delete", key = "cmd+backspace", selector = "deleteSelection:", actions = ["image.rm", "network.rm", "volume.rm"] },
 ]
 
 [[menus]]
@@ -269,18 +270,18 @@ menu = "machine"
 "machine.exec.cmd" = { component = "text", tab = "General", label = "Command" }
 "machine.rm.force" = { component = "toggle", label = "Force" }
 "machine.rm.machines" = { component = "selection", label = "Selection" }
-"image.pull.image" = { component = "text", label = "Image" }
+"image.pull.image" = { component = "text", tab = "General", label = "Reference" }
 "image.ls.no_trunc" = { component = "page-argument", label = "Full image IDs" }
 "image.rm.force" = { component = "toggle", label = "Force" }
 "image.rm.images" = { component = "selection", label = "Selection" }
-"network.create.name" = { component = "text", label = "Name" }
-"network.create.mode" = { component = "network-mode", tab = "Network", label = "Mode" }
-"network.create.bridge_interface" = { component = "text", tab = "Network", label = "Bridge interface" }
-"network.create.subnet" = { component = "subnet", tab = "Network", label = "Subnets" }
+"network.create.name" = { component = "text", tab = "General", label = "Name" }
+"network.create.mode" = { component = "network-mode", tab = "General", label = "Mode" }
+"network.create.bridge_interface" = { component = "bridge-interface", tab = "General", label = "Bridge interface" }
+"network.create.subnet" = { component = "subnet", tab = "General", label = "Subnets" }
 "network.inspect.names" = { component = "selection", label = "Selection" }
 "network.rm.names" = { component = "selection", label = "Selection" }
-"volume.create.size" = { component = "byte-size", label = "Size" }
-"volume.create.name" = { component = "text", label = "Name" }
+"volume.create.size" = { component = "byte-size", tab = "General", label = "Size" }
+"volume.create.name" = { component = "text", tab = "General", label = "Name" }
 "volume.inspect.names" = { component = "selection", label = "Selection" }
 "volume.rm.names" = { component = "selection", label = "Selection" }
 
@@ -375,6 +376,29 @@ fields = [
     "machine.update.socket_add",
 ]
 
+[forms."image.pull"]
+title = "Pull Image"
+confirm = "Pull"
+tabs = ["General"]
+fields = ["image.pull.image"]
+
+[forms."network.create"]
+title = "New Network"
+confirm = "Create"
+tabs = ["General"]
+fields = [
+    "network.create.name",
+    "network.create.mode",
+    "network.create.bridge_interface",
+    "network.create.subnet",
+]
+
+[forms."volume.create"]
+title = "New Volume"
+confirm = "Create"
+tabs = ["General"]
+fields = ["volume.create.name", "volume.create.size"]
+
 [[inspector]]
 section = "State"
 fields = [
@@ -437,16 +461,35 @@ fields = [
 
 [[inspector]]
 section = "Image"
-fields = ["result.image"]
+fields = [
+    { field = "result.image.id", label = "Image ID" },
+    "result.image.references",
+    { field = "result.image.size", format = "bytes" },
+    { field = "result.image.layers", format = "count" },
+    { field = "result.image.pulled", format = "time" },
+]
 
 [[inspector]]
 section = "Network"
 id = "virtual-network"
-fields = ["result.network"]
+fields = [
+    "result.network.id",
+    "result.network.name",
+    "result.network.mode",
+    { field = "result.network.ipv4.subnets", label = "IPv4", format = "subnet", empty = "automatic" },
+    { field = "result.network.ipv6.subnets", label = "IPv6", format = "subnet", empty = "automatic" },
+    "result.network.bridge_interface",
+    { field = "result.network.created", format = "time" },
+]
 
 [[inspector]]
 section = "Volume"
-fields = ["result.volume"]
+fields = [
+    "result.volume.name",
+    { field = "result.volume.disk_size", label = "Size", format = "bytes" },
+    { field = "result.volume.disk_path", label = "Disk", copy = true },
+    { field = "result.volume.created", format = "time" },
+]
 
 [exclusions]
 "machine.create.volume" = "Volumes are entered in the mounts list, which sends them as volume mounts."
@@ -462,6 +505,7 @@ fields = ["result.volume"]
 helper = "The network helper is installed and checked by the app shell, with no page or menu item of its own."
 "*.output" = "Output format is a command-line choice; the app reads typed results."
 "result.machine.network_status.address_details" = "The addresses list carries the same addresses."
+"result.image.config" = "The image's JSON configuration is not shown; machines show the settings they take from it."
 "result.machine_summary" = "List rows show only the page columns; the inspector reads result.machine."
 "result.operation" = "Outcomes reach the user as alerts built from the diagnostic kind."
 "result.helper_status" = "Outcomes reach the user as alerts built from the diagnostic kind."

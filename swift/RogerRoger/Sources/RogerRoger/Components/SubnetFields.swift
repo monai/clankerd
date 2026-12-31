@@ -26,6 +26,7 @@ enum Subnet {
 final class SubnetFields: NSStackView, NSTextFieldDelegate {
     let ipv4 = NSTextField()
     let ipv6 = NSTextField()
+    var onChange: (() -> Void)?
     private var grid = NSGridView()
     private let ipv4Error = NSTextField.message(color: .systemRed)
     private let ipv6Error = NSTextField.message(color: .systemRed)
@@ -62,11 +63,27 @@ final class SubnetFields: NSStackView, NSTextFieldDelegate {
         update()
     }
 
+    /// The entered subnets, IPv4 first; an empty field is left to clankerd.
+    var subnets: [String] {
+        [ipv4, ipv6].map(\.stringValue).filter { !$0.isEmpty }
+    }
+
+    var isValid: Bool {
+        grid.row(at: 1).isHidden && grid.row(at: 3).isHidden
+    }
+
+    func identify(_ id: String) {
+        exposeAsGroup(id)
+        ipv4.setAccessibilityIdentifier("\(id).ipv4")
+        ipv6.setAccessibilityIdentifier("\(id).ipv6")
+    }
+
     private func update() {
         for (field, label, family, row) in [(ipv4, ipv4Error, Subnet.Family.v4, 1), (ipv6, ipv6Error, .v6, 3)] {
             let text = Subnet.error(field.stringValue, family: family)
             label.stringValue = text ?? ""
             grid.row(at: row).isHidden = text == nil
         }
+        onChange?()
     }
 }

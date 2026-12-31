@@ -54,3 +54,46 @@ enum MachineInspector {
         ]
     }
 }
+
+enum NetworkInspector {
+    static func sections(for record: VirtualNetworkRecord) -> [InspectorSection] {
+        [
+            InspectorSection(id: "virtual-network", title: "Network", rows: [
+                InspectorRow.rows(id: "id", label: "ID", values: [record.id]),
+                InspectorRow.rows(id: "name", label: "Name", values: [record.name]),
+                InspectorRow.rows(id: "mode", label: "Mode", values: [record.mode]),
+                InspectorRow.rows(id: "ipv4.subnets", label: "IPv4", values: record.ipv4.subnets.map { Format.subnet($0) }, indexed: true, empty: "automatic"),
+                InspectorRow.rows(id: "ipv6.subnets", label: "IPv6", values: record.ipv6.subnets.map { Format.subnet($0) }, indexed: true, empty: "automatic"),
+                InspectorRow.rows(id: "bridge_interface", label: "Bridge interface", values: (record.bridgeInterface).map { [$0] } ?? []),
+                InspectorRow.rows(id: "created", label: "Created", values: [Format.time(record.created)]),
+            ].flatMap { $0 }),
+        ]
+    }
+}
+
+enum VolumeInspector {
+    static func sections(for record: VolumeRecord) -> [InspectorSection] {
+        [
+            InspectorSection(id: "volume", title: "Volume", rows: [
+                InspectorRow.rows(id: "name", label: "Name", values: [record.name]),
+                InspectorRow.rows(id: "disk_size", label: "Size", values: [Format.bytes(record.diskSize)]),
+                InspectorRow.rows(id: "disk_path", label: "Disk", values: [record.diskPath], copyable: true),
+                InspectorRow.rows(id: "created", label: "Created", values: [Format.time(record.created)]),
+            ].flatMap { $0 }),
+        ]
+    }
+}
+
+enum ImageInspector {
+    static func sections(for record: OciImageRecord) -> [InspectorSection] {
+        [
+            InspectorSection(id: "image", title: "Image", rows: [
+                InspectorRow.rows(id: "id", label: "Image ID", values: [record.id]),
+                InspectorRow.rows(id: "references", label: "References", values: record.references, indexed: true),
+                InspectorRow.rows(id: "size", label: "Size", values: [Format.bytes(record.size)]),
+                InspectorRow.rows(id: "layers", label: "Layers", values: [String(record.layers.count)]),
+                InspectorRow.rows(id: "pulled", label: "Pulled", values: [Format.time(record.pulled)]),
+            ].flatMap { $0 }),
+        ]
+    }
+}

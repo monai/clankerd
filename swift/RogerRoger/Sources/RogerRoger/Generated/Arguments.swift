@@ -9,7 +9,7 @@ struct Argument {
 
 enum Arguments {
     static let imageLsNoTrunc = Argument(id: "image.ls.no_trunc", label: "Full image IDs", flag: "--no-trunc")
-    static let imagePullImage = Argument(id: "image.pull.image", label: "Image", flag: nil)
+    static let imagePullImage = Argument(id: "image.pull.image", label: "Reference", flag: nil)
     static let imageRmForce = Argument(id: "image.rm.force", label: "Force", flag: "--force")
     static let imageRmImages = Argument(id: "image.rm.images", label: "Selection", flag: nil)
     static let machineCreateCmd = Argument(id: "machine.create.cmd", label: "Command", flag: nil)
