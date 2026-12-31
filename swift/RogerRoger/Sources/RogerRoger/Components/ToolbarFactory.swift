@@ -114,6 +114,7 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
             addItem.label = addLabel
             addItem.paletteLabel = addLabel
             addItem.toolTip = addLabel
+            addItem.image = Self.plus(described: addLabel)
             addControl?.setAccessibilityLabel(addLabel)
         }
     }
@@ -187,7 +188,7 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         case NSToolbarItem.Identifier(addSpec.id):
             let item = AddToolbarItem(itemIdentifier: identifier)
             item.validator = validator
-            item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: addLabel)
+            item.image = Self.plus(described: addLabel)
             item.label = addLabel
             item.paletteLabel = addLabel
             item.toolTip = addLabel
@@ -207,6 +208,11 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         default:
             return (center + extras).first { $0.id == identifier.rawValue }.map { ToolbarItem($0, validator: validator) }
         }
+    }
+
+    /// The image carries the accessibility description of the item's button.
+    private static func plus(described label: String) -> NSImage? {
+        NSImage(systemSymbolName: "plus", accessibilityDescription: label)
     }
 
     private func configure(_ item: NSMenuToolbarItem, menu: NSMenu?) {
