@@ -513,7 +513,7 @@ id = "virtual-network"
 fields = [
     "result.network.id",
     "result.network.name",
-    "result.network.mode",
+    { field = "result.network.mode", format = "network_mode" },
     { field = "result.network.ipv4.subnets", label = "IPv4", format = "subnet", empty = "automatic" },
     { field = "result.network.ipv6.subnets", label = "IPv6", format = "subnet", empty = "automatic" },
     "result.network.bridge_interface",

@@ -387,7 +387,7 @@
         {
           "op": "value",
           "id": "inspector.network.mode",
-          "equals": "shared"
+          "equals": "Shared"
         },
         {
           "op": "value",

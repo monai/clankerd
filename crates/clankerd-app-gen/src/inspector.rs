@@ -187,13 +187,14 @@ fn values(contract: &Contract, root: &Root, path: &str, format: Option<Inspector
     let kind = contract.results[path].kind;
     let render = |value: &str| -> String {
         use InspectorFormat::{
-            Bytes, Command, Count, Mount, Route, Socket, StatusWord, Subnet, Time, Workload,
+            Bytes, Command, Count, Mount, NetworkMode, Route, Socket, StatusWord, Subnet, Time, Workload,
         };
         match (kind, format) {
             (Kind::Integer, Some(Bytes)) => format!("Format.bytes({value})"),
             (Kind::Integer, Some(Time)) => format!("Format.time({value})"),
             (Kind::Integer, _) => format!("String({value})"),
             (Kind::Bool, _) => format!("({value} ? \"yes\" : \"no\")"),
+            (Kind::String, Some(NetworkMode)) => "Format.networkMode(record)".to_owned(),
             (Kind::String, Some(StatusWord)) => "Format.statusWord(record)".to_owned(),
             (Kind::Other, Some(Workload)) => format!("Format.workload({value})"),
             (Kind::Other, Some(Mount)) => format!("Format.mount({value})"),

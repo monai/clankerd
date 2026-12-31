@@ -184,6 +184,8 @@ pub enum InspectorFormat {
     Count,
     /// Machine only: the status word the table shows.
     StatusWord,
+    /// Network only: the mode word the table shows.
+    NetworkMode,
 }
 
 #[derive(Deserialize)]

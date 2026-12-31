@@ -61,7 +61,7 @@ enum NetworkInspector {
             InspectorSection(id: "virtual-network", title: "Network", rows: [
                 InspectorRow.rows(id: "id", label: "ID", values: [record.id]),
                 InspectorRow.rows(id: "name", label: "Name", values: [record.name]),
-                InspectorRow.rows(id: "mode", label: "Mode", values: [record.mode]),
+                InspectorRow.rows(id: "mode", label: "Mode", values: [Format.networkMode(record)]),
                 InspectorRow.rows(id: "ipv4.subnets", label: "IPv4", values: record.ipv4.subnets.map { Format.subnet($0) }, indexed: true, empty: "automatic"),
                 InspectorRow.rows(id: "ipv6.subnets", label: "IPv6", values: record.ipv6.subnets.map { Format.subnet($0) }, indexed: true, empty: "automatic"),
                 InspectorRow.rows(id: "bridge_interface", label: "Bridge interface", values: (record.bridgeInterface).map { [$0] } ?? []),
