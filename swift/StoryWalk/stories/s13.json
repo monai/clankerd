@@ -188,6 +188,11 @@
         },
         {
           "op": "type",
+          "id": "machine.create.cpus",
+          "text": "2"
+        },
+        {
+          "op": "type",
           "id": "machine.create.memory",
           "text": "8G"
         }
@@ -275,6 +280,7 @@
             "Agent sandbox",
             "alpine:3.20",
             "sandbox-{n}",
+            "2",
             "8 GiB",
             "team",
             "1"
