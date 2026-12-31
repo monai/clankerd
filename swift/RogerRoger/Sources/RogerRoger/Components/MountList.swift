@@ -1,4 +1,5 @@
 import AppKit
+import ClankerdFFI
 
 struct Mount: Equatable {
     enum Kind: String { case bind, volume }
@@ -6,10 +7,26 @@ struct Mount: Equatable {
     var source: String
     var target = ""
     var readOnly = false
+    /// A bind with ownership and mode kept in the host's extended attributes.
+    var keepsOwnership = false
 
-    /// The `machine create --mount` value. Only bind mounts can be read-only.
+    init(kind: Kind, source: String, target: String = "", readOnly: Bool = false, keepsOwnership: Bool = false) {
+        (self.kind, self.source, self.target, self.readOnly, self.keepsOwnership) = (kind, source, target, readOnly, keepsOwnership)
+    }
+
+    init(_ record: MountRecord) {
+        switch record {
+        case .bind(let source, let target, let readOnly, let semantics):
+            self.init(kind: .bind, source: source, target: target, readOnly: readOnly, keepsOwnership: semantics == .complete)
+        case .volume(let name, let target):
+            self.init(kind: .volume, source: name, target: target)
+        }
+    }
+
+    /// The `--mount` value. Only bind mounts can be read-only.
     var spec: String {
         "type=\(kind.rawValue),source=\(source),target=\(target)" + (kind == .bind && readOnly ? ",readonly" : "")
+            + (kind == .bind && keepsOwnership ? ",semantics=complete" : "")
     }
 
     /// Why the mount can't be sent, or nil. The mount value separates its fields with commas and has no quoting.
@@ -28,6 +45,13 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         }
     }
     var onChange: (() -> Void)?
+    /// Read-only when off: rows can't be edited, added or removed.
+    var isEnabled = true {
+        didSet {
+            bar.isEnabled = isEnabled
+            refresh()
+        }
+    }
     private let table = NSTableView()
     private let list = DropScrollView()
     private let bar = AddRemoveBar(width: 520)
@@ -79,10 +103,16 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         errorLabel.isHidden = problem == nil
     }
 
+    /// Replaces the rows with an existing machine's.
+    func load(_ mounts: [Mount]) {
+        self.mounts = mounts
+        refresh()
+    }
+
     private func refresh() {
         table.reloadData()
         list.hint.isHidden = !mounts.isEmpty
-        bar.canRemove = table.selectedRow >= 0
+        bar.canRemove = isEnabled && table.selectedRow >= 0
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { mounts.count }
@@ -100,10 +130,12 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
             source.placeholderString = "Volume name"
             source.delegate = self
         }
+        source.isEnabled = isEnabled
         source.identifier = NSUserInterfaceItemIdentifier("source")
         source.widthAnchor.constraint(equalToConstant: 160).isActive = true
         let arrow = NSImageView(image: NSImage(systemSymbolName: "arrow.right", accessibilityDescription: "Mounted at")!)
         let target = DropPassthroughField(string: mount.target)
+        target.isEnabled = isEnabled
         target.identifier = NSUserInterfaceItemIdentifier("target")
         target.placeholderString = "Path in machine"
         target.delegate = self
@@ -112,6 +144,7 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         if isBind {
             let readOnly = NSButton(checkboxWithTitle: "Read-only", target: self, action: #selector(readOnlyToggled))
             readOnly.state = mount.readOnly ? .on : .off
+            readOnly.isEnabled = isEnabled
             stack.addArrangedSubview(readOnly)
         }
         stack.alignment = .centerY
@@ -119,7 +152,7 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        bar.canRemove = table.selectedRow >= 0
+        bar.canRemove = isEnabled && table.selectedRow >= 0
     }
 
     func controlTextDidChange(_ notification: Notification) {

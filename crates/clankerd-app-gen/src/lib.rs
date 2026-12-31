@@ -261,8 +261,15 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
                 )),
                 None => errors.push(unknown(name, "argument")),
             }
-            if !name.starts_with(&format!("{action}.")) {
+            if !name.starts_with(&format!("{action}.")) && !form.fixed.contains(name) {
                 errors.push(format!("form `{action}` has the foreign field `{name}`"));
+            }
+        }
+        for name in &form.fixed {
+            if !form.fields.contains(name) {
+                errors.push(format!(
+                    "form `{action}` lists `{name}` as fixed, but not as a field"
+                ));
             }
         }
         for argument in &known.arguments {

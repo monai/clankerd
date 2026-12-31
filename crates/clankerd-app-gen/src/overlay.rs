@@ -202,4 +202,7 @@ pub struct Form {
     pub confirm: String,
     pub tabs: Vec<String>,
     pub fields: Vec<String>,
+    /// Fields of another action, shown read-only in this form's order.
+    #[serde(default)]
+    pub fixed: Vec<String>,
 }

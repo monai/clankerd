@@ -28,6 +28,10 @@ final class PullPolicyPopUp: NSPopUpButton {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    func select(_ policy: PullPolicy) {
+        if let item = itemArray.first(where: { $0.representedObject as? PullPolicy == policy }) { select(item) }
+    }
+
     var policy: PullPolicy {
         selectedItem?.representedObject as? PullPolicy ?? .missing
     }

@@ -191,6 +191,31 @@ final class EngineStore {
         }
     }
 
+    /// Runs a command that answers with one outcome per target, and returns the first failure.
+    func operate(_ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) async -> Result<Void, Failure> {
+        let result: Result<Void, Failure>
+        do {
+            if let error = try await perform(call).first?.error {
+                result = .failure(Failure(message: error.message, kind: error.kind))
+            } else {
+                result = .success(())
+            }
+        } catch {
+            result = .failure(failure(error))
+        }
+        await refreshInBackground()
+        return result
+    }
+
+    func pullImage(_ reference: String) async -> Result<Void, Failure> {
+        do {
+            _ = try await perform { try $0.imagePull(args: ImagePullArgs(image: reference)) }
+            return .success(())
+        } catch {
+            return .failure(failure(error))
+        }
+    }
+
     private func singleMachine(_ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) async -> Result<String, Failure> {
         let result: Result<String, Failure>
         do {

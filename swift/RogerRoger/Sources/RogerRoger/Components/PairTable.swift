@@ -6,6 +6,14 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private let bar = AddRemoveBar(width: 420)
     private(set) var rows: [(String, String)] = []
     var onChange: (() -> Void)?
+    /// Read-only when off: rows can't be edited, added or removed.
+    var isEnabled = true {
+        didSet {
+            bar.isEnabled = isEnabled
+            table.reloadData()
+            bar.canRemove = false
+        }
+    }
 
     init(columns: [(title: String, placeholder: String)], rows: [(String, String)] = []) {
         super.init(frame: .zero)
@@ -44,6 +52,13 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
 
     func errorText() -> String? { nil }
 
+    /// Replaces the rows with an existing machine's.
+    func load(_ rows: [(String, String)]) {
+        self.rows = rows
+        table.reloadData()
+        refresh()
+    }
+
     var isValid: Bool { errorText() == nil }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
@@ -55,6 +70,7 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
         field.drawsBackground = false
         field.placeholderString = placeholders[column]
         field.delegate = self
+        field.isEnabled = isEnabled
         return field
     }
 

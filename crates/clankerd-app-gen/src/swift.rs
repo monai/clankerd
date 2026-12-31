@@ -84,7 +84,7 @@ pub fn forms(contract: &Contract, overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
     let _ = write!(
         out,
-        "\nenum FormComponent {{\n    case {}\n}}\n\nstruct FormField {{\n    let argument: Argument\n    let component: FormComponent\n    let tab: String\n    /// From the contract: the command fails without it.\n    let isRequired: Bool\n    /// The contract's effective default, as text.\n    let defaultValue: String?\n    let choices: [String]\n}}\n\nstruct FormSpec {{\n    let id: String\n    let title: String\n    let confirm: String\n    let tabs: [String]\n    let fields: [FormField]\n}}\n\nenum Forms {{\n",
+        "\nenum FormComponent {{\n    case {}\n}}\n\nstruct FormField {{\n    let argument: Argument\n    let component: FormComponent\n    let tab: String\n    /// From the contract: the command fails without it.\n    let isRequired: Bool\n    /// Shown read-only: another action's argument, fixed once the machine exists.\n    let isFixed: Bool\n    /// The contract's effective default, as text.\n    let defaultValue: String?\n    let choices: [String]\n}}\n\nstruct FormSpec {{\n    let id: String\n    let title: String\n    let confirm: String\n    let tabs: [String]\n    let fields: [FormField]\n}}\n\nenum Forms {{\n",
         components.join(", ")
     );
     for (action, form) in &overlay.forms {
@@ -100,8 +100,8 @@ pub fn forms(contract: &Contract, overlay: &Overlay) -> String {
         );
         for name in &form.fields {
             let placement = &overlay.arguments[name];
-            let (_, argument) = name.rsplit_once('.').unwrap_or_default();
-            let detail = &contract.actions[action].details[argument];
+            let (owner, argument) = name.rsplit_once('.').unwrap_or_default();
+            let detail = &contract.actions[owner].details[argument];
             let choices = if placement.choices.is_empty() {
                 &detail.values
             } else {
@@ -109,11 +109,12 @@ pub fn forms(contract: &Contract, overlay: &Overlay) -> String {
             };
             let _ = writeln!(
                 out,
-                "            FormField(\n                argument: Arguments.{}, component: .{}, tab: {},\n                isRequired: {}, defaultValue: {}, choices: [{}]),",
+                "            FormField(\n                argument: Arguments.{}, component: .{}, tab: {},\n                isRequired: {}, isFixed: {}, defaultValue: {}, choices: [{}]),",
                 camel(&name.replace('.', "_")),
                 camel(&placement.component),
                 literal(placement.tab.as_deref().unwrap_or_default()),
                 detail.required,
+                form.fixed.contains(name),
                 detail.default.as_deref().map_or("nil".to_owned(), literal),
                 choices
                     .iter()

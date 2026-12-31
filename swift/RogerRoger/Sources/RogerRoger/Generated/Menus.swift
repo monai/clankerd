@@ -93,6 +93,12 @@ extension MenuCommand {
         case ("machine", "show_logs"):
             let matching = machines.filter { ["created", "running", "exited", "dead"].contains($0.state.status) }
             return machines.count == 1 ? matching : []
+        case ("machine", "edit"):
+            let matching = machines.filter { pending[$0.name] == nil && ["created", "running", "exited", "dead"].contains($0.state.status) }
+            return machines.count == 1 ? matching : []
+        case ("machine", "reimage"):
+            let matching = machines.filter { pending[$0.name] == nil && ["created", "running", "exited", "dead"].contains($0.state.status) }
+            return machines.count == 1 ? matching : []
         default: return machines
         }
     }
@@ -193,8 +199,8 @@ enum GeneratedMenus {
             item("Run Command in Machine…", id: "\(prefix).run_command", selector: Selector(("runCommandInMachine:")), key: "e", modifiers: [.command]),
             item("Show Logs", id: "\(prefix).show_logs", selector: Selector(("showLogs:")), key: "l", modifiers: [.command]),
             NSMenuItem.separator(),
-            item("Edit…", id: "\(prefix).edit", key: "i", modifiers: [.command]),
-            item("Reimage…", id: "\(prefix).reimage"),
+            item("Edit…", id: "\(prefix).edit", selector: Selector(("editMachine:")), key: "i", modifiers: [.command]),
+            item("Reimage…", id: "\(prefix).reimage", selector: Selector(("reimageMachine:"))),
             item("Save as Template…", id: "\(prefix).save_as_template"),
             NSMenuItem.separator(),
             item("Remove", id: "\(prefix).remove", key: "\u{8}", modifiers: [.command]),

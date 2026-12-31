@@ -33,6 +33,14 @@ struct PlainError: Error {
     }
 }
 
+extension Failure {
+    /// The failure in plain words, then the engine's own text.
+    var plain: String {
+        let error = PlainError(kind: kind, detail: message)
+        return "\(error.headline). \(error.text)\n\(error.detail)"
+    }
+}
+
 extension ClankerdError {
     var kind: String {
         switch self {

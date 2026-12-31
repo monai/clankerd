@@ -178,8 +178,8 @@ items = [
     { id = "run_command", label = "Run Command in Machine…", key = "cmd+e", selector = "runCommandInMachine:", actions = ["machine.exec"], selection = { statuses = ["running"], exactly_one = true, workload_runs = true } },
     { id = "show_logs", label = "Show Logs", key = "cmd+l", selector = "showLogs:", actions = ["machine.logs"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true, allow_pending = true } },
     { separator = true },
-    { id = "edit", label = "Edit…", key = "cmd+i", actions = ["machine.update"] },
-    { id = "reimage", label = "Reimage…", actions = ["machine.reimage"] },
+    { id = "edit", label = "Edit…", key = "cmd+i", selector = "editMachine:", actions = ["machine.update"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true } },
+    { id = "reimage", label = "Reimage…", selector = "reimageMachine:", actions = ["machine.reimage"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true } },
     { id = "save_as_template", label = "Save as Template…", actions = ["machine.inspect", "network.inspect", "volume.inspect"] },
     { separator = true },
     { id = "remove", label = "Remove", key = "cmd+backspace", actions = ["machine.rm"] },
@@ -248,14 +248,11 @@ menu = "machine"
 "machine.create.socket" = { component = "socket-list", tab = "Advanced", label = "Sockets" }
 "machine.start.machines" = { component = "selection", label = "Selection" }
 "machine.update.network" = { component = "network-picker", tab = "Network", label = "Network" }
-"machine.update.cpus" = { component = "integer", tab = "Resources", label = "CPUs" }
-"machine.update.memory" = { component = "byte-size", tab = "Resources", label = "Memory" }
-"machine.update.pull" = { component = "pull-policy", tab = "General", label = "Pull policy" }
-"machine.update.mount_add" = { component = "mount-list", tab = "Storage", label = "Mounts to add" }
-"machine.update.mount_remove" = { component = "mount-list", tab = "Storage", label = "Mounts to remove" }
-"machine.update.socket_add" = { component = "socket-list", tab = "Storage", label = "Sockets to add" }
-"machine.update.socket_remove" = { component = "socket-list", tab = "Storage", label = "Sockets to remove" }
-"machine.update.machines" = { component = "selection", label = "Selection" }
+"machine.update.cpus" = { component = "integer", tab = "General", label = "CPUs" }
+"machine.update.memory" = { component = "byte-size", tab = "General", label = "Memory" }
+"machine.update.pull" = { component = "pull-policy", tab = "Advanced", label = "Pull policy" }
+"machine.update.mount_add" = { component = "mount-list", tab = "Storage", label = "Mounts" }
+"machine.update.socket_add" = { component = "socket-list", tab = "Advanced", label = "Sockets" }
 "machine.reimage.machine" = { component = "selection", label = "Selection" }
 "machine.reimage.image" = { component = "image-override", label = "Image" }
 "machine.stop.time" = { component = "integer", label = "Timeout (seconds)" }
@@ -343,6 +340,41 @@ fields = [
     "machine.exec.env",
 ]
 
+[forms."machine.update"]
+title = "Edit Machine"
+confirm = "Apply"
+tabs = ["General", "Storage", "Network", "Advanced"]
+fixed = [
+    "machine.create.name",
+    "machine.create.image",
+    "machine.create.cmd",
+    "machine.create.env",
+    "machine.create.user",
+    "machine.create.workdir",
+    "machine.create.entrypoint",
+    "machine.create.stop_signal",
+    "machine.create.tty",
+    "machine.create.interactive",
+]
+fields = [
+    "machine.create.name",
+    "machine.create.image",
+    "machine.create.cmd",
+    "machine.update.cpus",
+    "machine.update.memory",
+    "machine.create.env",
+    "machine.create.user",
+    "machine.create.workdir",
+    "machine.update.mount_add",
+    "machine.update.network",
+    "machine.create.entrypoint",
+    "machine.create.stop_signal",
+    "machine.create.tty",
+    "machine.create.interactive",
+    "machine.update.pull",
+    "machine.update.socket_add",
+]
+
 [[inspector]]
 section = "State"
 fields = [
@@ -424,6 +456,9 @@ fields = ["result.volume"]
 "machine.exec.interactive" = "The exec sheet has no input; Open Shell is the interactive way in."
 "machine.exec.tty" = "The exec sheet has no input; Open Shell is the interactive way in."
 "machine.exec.machine" = "The sheet runs in the selected machine."
+"machine.update.machines" = "The sheet edits the selected machine."
+"machine.update.mount_remove" = "The mounts list sends a deleted row as a removal."
+"machine.update.socket_remove" = "The sockets list sends a deleted row as a removal."
 helper = "The network helper is installed and checked by the app shell, with no page or menu item of its own."
 "*.output" = "Output format is a command-line choice; the app reads typed results."
 "result.machine.network_status.address_details" = "The addresses list carries the same addresses."

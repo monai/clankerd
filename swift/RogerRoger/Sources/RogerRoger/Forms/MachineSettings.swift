@@ -16,6 +16,15 @@ struct MachineFormArguments {
         stopSignal: Arguments.machineCreateStopSignal, tty: Arguments.machineCreateTty,
         interactive: Arguments.machineCreateInteractive, pull: Arguments.machineCreatePull, socket: Arguments.machineCreateSocket)
 
+    /// Fixed settings keep their creation arguments; the updatable ones take the update's.
+    static let update = MachineFormArguments(
+        detach: nil, name: Arguments.machineCreateName, image: Arguments.machineCreateImage, cmd: Arguments.machineCreateCmd,
+        cpus: Arguments.machineUpdateCpus, memory: Arguments.machineUpdateMemory, env: Arguments.machineCreateEnv,
+        user: Arguments.machineCreateUser, workdir: Arguments.machineCreateWorkdir, mount: Arguments.machineUpdateMountAdd,
+        network: Arguments.machineUpdateNetwork, entrypoint: Arguments.machineCreateEntrypoint,
+        stopSignal: Arguments.machineCreateStopSignal, tty: Arguments.machineCreateTty,
+        interactive: Arguments.machineCreateInteractive, pull: Arguments.machineUpdatePull, socket: Arguments.machineUpdateSocketAdd)
+
     static let run = MachineFormArguments(
         detach: Arguments.machineRunDetach, name: Arguments.machineRunName, image: Arguments.machineRunImage, cmd: Arguments.machineRunCmd,
         cpus: Arguments.machineRunCpus, memory: Arguments.machineRunMemory, env: Arguments.machineRunEnv,

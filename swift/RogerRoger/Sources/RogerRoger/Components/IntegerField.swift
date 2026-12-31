@@ -34,6 +34,11 @@ final class IntegerField: NSStackView, NSTextFieldDelegate {
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
 
+    func setText(_ text: String) {
+        field.stringValue = text
+        update()
+    }
+
     func controlTextDidChange(_ notification: Notification) {
         update()
     }

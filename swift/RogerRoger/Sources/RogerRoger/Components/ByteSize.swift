@@ -29,6 +29,14 @@ enum ByteSize {
         return NSDecimalNumber(decimal: bytes).uint64Value
     }
 
+    /// `bytes` in the largest unit that divides it evenly, as typed into a size field.
+    static func text(_ bytes: UInt64) -> String {
+        for (unit, power) in [("T", 40), ("G", 30), ("M", 20), ("K", 10)] where bytes >= 1 << power && bytes % (1 << power) == 0 {
+            return "\(bytes >> UInt64(power))\(unit)"
+        }
+        return String(bytes)
+    }
+
     static func describe(_ bytes: UInt64) -> String {
         let grouped = bytes.formatted(.number.locale(Locale(identifier: "en_US")))
         if bytes < 1024 * 1024 { return "\(grouped) bytes" }

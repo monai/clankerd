@@ -12,13 +12,18 @@ struct ImageDefaults {
 struct MachineCreateCatalog: Sendable {
     let images: [OciImageRecord]
     let volumes: [String]
-    let networks: [String]
+    let networks: [VirtualNetworkRecord]
 
     static func load(_ engine: ClankerdEngine) throws -> MachineCreateCatalog {
         MachineCreateCatalog(
             images: try engine.imageLs(args: ImageLsArgs(noTrunc: false)),
             volumes: try engine.volumeLs(args: VolumeLsArgs()).map(\.name),
-            networks: try engine.networkLs(args: NetworkLsArgs()).map(\.name))
+            networks: try engine.networkLs(args: NetworkLsArgs()))
+    }
+
+    /// The name of the network with `id`.
+    func networkName(id: String) -> String? {
+        networks.first { $0.id == id }?.name
     }
 
     var references: [String] {

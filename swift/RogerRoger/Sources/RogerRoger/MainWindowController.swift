@@ -92,7 +92,8 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             #selector(startMachine): machine.start, #selector(stopMachine): machine.stop,
             #selector(stopMachineWithTimeout): machine.stopWithTimeout, #selector(killMachine): machine.kill,
             #selector(showLogs): machine.showLogs, #selector(openShell): machine.shell,
-            #selector(runCommandInMachine): machine.runCommand,
+            #selector(runCommandInMachine): machine.runCommand, #selector(editMachine): machine.edit,
+            #selector(reimageMachine): machine.reimage,
         ]
         commandsByToolbarIdentifier = Dictionary(
             uniqueKeysWithValues: [machine.start, machine.stop, machine.shell, machine.kill].map { ($0.toolbarIdentifier, $0) })
@@ -106,8 +107,12 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         toolbarFactory = factory
     }
 
+    private func eligibleMachines(_ command: MenuCommand) -> [MachineSummaryRecord] {
+        command.eligible(from: content.selectedMachines, pending: store.pending, workloadExited: store.workloadExited)
+    }
+
     private func eligibleNames(_ command: MenuCommand) -> [String] {
-        command.eligible(from: content.selectedMachines, pending: store.pending, workloadExited: store.workloadExited).map(\.name)
+        eligibleMachines(command).map(\.name)
     }
 
     /// The action of the toolbar's "+" on `page`; pages without an add action leave it disabled.
@@ -154,6 +159,28 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             }
         }
         present(form)
+    }
+
+    @objc func editMachine(_ sender: Any?) {
+        guard let machine = eligibleMachines(MenuCommands.Machine.edit).first else { return }
+        let form = MachineFormSheet(store: store, spec: Forms.machineUpdate, arguments: .update, editing: machine)
+        form.onApply = { [unowned self, unowned form] args in
+            form.run(work: { await self.store.operate { try $0.machineUpdate(args: args) } }) { _ in }
+        }
+        present(form)
+    }
+
+    @objc func reimageMachine(_ sender: Any?) {
+        guard let machine = eligibleMachines(MenuCommands.Machine.reimage).first else { return }
+        guard machine.state.status != "running" else {
+            guard let window else { return }
+            let alert = AlertBuilder.stopFirst(machine: machine.name, stopTitle: "\(MenuCommands.Machine.stop.label) Machine")
+            alert.beginSheetModal(for: window) { [weak self] response in
+                if response == .alertSecondButtonReturn { self?.stop(MenuCommands.Machine.stop, timeout: nil, on: [machine.name]) }
+            }
+            return
+        }
+        present(ReimageSheet(store: store, machine: machine))
     }
 
     @objc func runCommand(_ sender: Any?) {
@@ -278,8 +305,8 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         }
     }
 
-    private func stop(_ command: MenuCommand, timeout: UInt64?) {
-        let names = eligibleNames(command)
+    private func stop(_ command: MenuCommand, timeout: UInt64?, on names: [String]? = nil) {
+        let names = names ?? eligibleNames(command)
         perform(StatusWord.stopping, on: names) { try $0.machineStop(args: MachineStopArgs(time: timeout, machines: names)) }
     }
 

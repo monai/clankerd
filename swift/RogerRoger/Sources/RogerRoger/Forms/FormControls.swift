@@ -22,6 +22,7 @@ extension EntrypointField: FormInput {}
 enum FormControls {
     static func make(_ field: FormField) -> NSView {
         let defaultValue = field.defaultValue
+        if field.isFixed { return FixedValue(label: field.argument.label, isToggle: field.component == .toggle) }
         switch field.component {
         case .text: return textField(width: 240)
         case .imageReference: return NSComboBox().sized(width: 320)
@@ -49,6 +50,7 @@ enum FormControls {
         switch view {
         case let field as ByteSizeField: field.field.setAccessibilityIdentifier(id)
         case let field as IntegerField: field.field.setAccessibilityIdentifier(id)
+        case let fixed as FixedValue: fixed.identify(id)
         case let field as EntrypointField: field.identify(id)
         case let control as RunModeControl: control.identify(id)
         case is KeyValueTable, is SocketBindingList, is MountList: view.exposeAsGroup(id)

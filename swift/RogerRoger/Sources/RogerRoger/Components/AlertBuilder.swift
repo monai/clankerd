@@ -37,6 +37,16 @@ enum AlertBuilder {
         return alert
     }
 
+    static func stopFirst(machine: String, stopTitle: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Reimage needs a stopped machine."
+        alert.informativeText = "“\(machine)” is running. Stop it, then reimage."
+        alert.window.setAccessibilityIdentifier("alert.reimage-running")
+        alert.addButton(withTitle: "Cancel").setAccessibilityIdentifier("alert.reimage-running.cancel")
+        alert.addButton(withTitle: stopTitle).setAccessibilityIdentifier("alert.reimage-running.confirm")
+        return alert
+    }
+
     static func error(_ error: PlainError, headline: String? = nil, logsTitle: String? = nil) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = headline ?? error.headline

@@ -15,6 +15,7 @@ final class FormView: NSStackView {
         }
     }
     private let spec: FormSpec
+    private let titleLabel = NSTextField(labelWithString: "")
     private let errorLabel = NSTextField.message(color: .systemRed)
     private var controls: [String: NSView] = [:]
     private var cells: [String: NSStackView] = [:]
@@ -28,7 +29,8 @@ final class FormView: NSStackView {
         spacing = 12
         edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
 
-        let title = NSTextField(labelWithString: spec.title)
+        let title = titleLabel
+        title.stringValue = spec.title
         title.font = .boldSystemFont(ofSize: NSFont.systemFontSize + 2)
         let tabs = TabbedView(
             tabs: spec.tabs.map { tab in
@@ -70,6 +72,17 @@ final class FormView: NSStackView {
 
     func attach(_ view: NSView, below argument: Argument) {
         cells[argument.id]!.addArrangedSubview(view)
+    }
+
+    var titleText: String { titleLabel.stringValue }
+
+    func setTitle(_ text: String) {
+        titleLabel.stringValue = text
+    }
+
+    /// Puts `view` between the title and the tabs.
+    func insertNote(_ view: NSView) {
+        insertArrangedSubview(view, at: 1)
     }
 
     func showError(_ text: String?) {
@@ -125,6 +138,9 @@ final class FormView: NSStackView {
         case let list as MountList: list.onChange = { [weak self] in self?.edited() }
         case let table as PairTable: table.onChange = { [weak self] in self?.edited() }
         case let field as EntrypointField: field.onChange = { [weak self] in self?.edited() }
+        case let popUp as NSPopUpButton:
+            popUp.target = self
+            popUp.action = #selector(textEdited)
         case let field as NSTextField:
             NotificationCenter.default.addObserver(self, selector: #selector(textEdited), name: NSControl.textDidChangeNotification, object: field)
         default: break
