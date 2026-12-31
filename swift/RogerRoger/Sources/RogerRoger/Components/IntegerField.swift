@@ -1,10 +1,24 @@
 import AppKit
 
-final class IntegerField: NSStackView, NSTextFieldDelegate {
+/// A text field whose state follows its text.
+@MainActor
+protocol TextEntry: NSView {
+    var field: NSTextField { get }
+    func update()
+}
+
+extension TextEntry {
+    func setText(_ text: String) {
+        field.stringValue = text
+        update()
+    }
+}
+
+final class IntegerField: NSStackView, NSTextFieldDelegate, TextEntry {
     enum State: Equatable {
         case empty
         case valid(UInt64)
-        case invalid
+        case invalid(String)
 
         var value: UInt64? {
             if case .valid(let value) = self { value } else { nil }
@@ -15,6 +29,13 @@ final class IntegerField: NSStackView, NSTextFieldDelegate {
     let label = NSTextField.message()
     var onChange: ((State) -> Void)?
     private(set) var state = State.empty
+    var maximum = UInt64.max {
+        didSet { update() }
+    }
+    /// When set, an empty field is invalid, with this message.
+    var emptyMessage: String? {
+        didSet { update() }
+    }
 
     init(text: String = "") {
         super.init(frame: .zero)
@@ -34,25 +55,22 @@ final class IntegerField: NSStackView, NSTextFieldDelegate {
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
 
-    func setText(_ text: String) {
-        field.stringValue = text
-        update()
-    }
-
     func controlTextDidChange(_ notification: Notification) {
         update()
     }
 
-    private func update() {
+    func update() {
         if field.stringValue.isEmpty {
-            state = .empty
-        } else if let value = UInt64(field.stringValue) {
+            state = emptyMessage.map(State.invalid) ?? .empty
+        } else if let value = UInt64(field.stringValue), value <= maximum {
             state = .valid(value)
         } else {
-            state = .invalid
+            state = .invalid(maximum == .max ? "Enter a whole number." : "Enter a whole number up to \(maximum).")
         }
-        let invalid = state == .invalid
-        label.stringValue = invalid ? "Enter a whole number." : ""
+        var message = ""
+        if case .invalid(let text) = state { message = text }
+        let invalid = !message.isEmpty
+        label.stringValue = message
         label.textColor = .systemRed
         label.isHidden = !invalid
         field.layer?.borderWidth = invalid ? 1 : 0

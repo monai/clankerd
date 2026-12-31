@@ -21,7 +21,6 @@ struct MachineCreateCatalog: Sendable {
             networks: try engine.networkLs(args: NetworkLsArgs()))
     }
 
-    /// The name of the network with `id`.
     func networkName(id: String) -> String? {
         networks.first { $0.id == id }?.name
     }

@@ -2,26 +2,37 @@ import AppKit
 import ClankerdFFI
 
 @MainActor
-final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
+final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     /// Called with the form's values once they are valid and the user confirms.
     var onConfirm: (MachineSettings) -> Void = { _ in }
-    /// Called with what changed once an edit is valid and the user applies it.
     var onApply: (MachineUpdateArgs) -> Void = { _ in }
+    var onStop: () -> Void = {}
+    var onReimage: () -> Void = {}
     var onClose: () -> Void = {}
+    let id: String
+    let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+    private enum Mode {
+        case create
+        case update(machine: String, baseline: UpdatableSettings)
+    }
+
     private let store: EngineStore
     private let form: FormView
     private let arguments: MachineFormArguments
-    private let id: String
-    /// The machine being edited; nil when the sheet creates one.
-    private let machine: MachineSummaryRecord?
-    private var baseline: UpdateBaseline?
-    private let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+    private let mode: Mode
     private let volumeHint = InfoLine("")
     private let commandProblemLabel = NSTextField.message(color: .systemRed)
+    private let banner = NSStackView()
+    private let reimageButton = NSButton(title: "Reimage…", target: nil, action: nil)
     private var catalog: MachineCreateCatalog?
     private var commandProblem: String?
     private var isOpen = false
-    private var isSubmitting = false
+    private var shownRunning = false
+
+    var isSubmitting: Bool {
+        get { form.isBusy }
+        set { form.isBusy = newValue }
+    }
 
     private func control<T: NSView>(_ argument: Argument, _ type: T.Type) -> T {
         form.control(argument, as: type)
@@ -36,33 +47,57 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
         control(arguments.pull, PullPolicyPopUp.self).policy
     }
 
-    init(store: EngineStore, spec: FormSpec, arguments: MachineFormArguments, editing machine: MachineSummaryRecord? = nil) {
+    private var isRunning: Bool {
+        if case .update(let machine, _) = mode { store.isRunning(machineNamed: machine) } else { false }
+    }
+
+    /// The sheet that edits `machine`, which the catalog's networks and volumes serve.
+    static func editing(machine: MachineSummaryRecord, catalog: MachineCreateCatalog, store: EngineStore) throws -> MachineFormSheet {
+        let baseline = try UpdatableSettings(of: machine, networks: catalog.networks)
+        let sheet = MachineFormSheet(
+            store: store, spec: Forms.machineUpdate, arguments: .update, mode: .update(machine: machine.name, baseline: baseline), catalog: catalog)
+        sheet.showFixedSettings(of: machine)
+        try sheet.showUpdatableSettings(baseline, catalog: catalog)
+        return sheet
+    }
+
+    convenience init(store: EngineStore, spec: FormSpec, arguments: MachineFormArguments) {
+        self.init(store: store, spec: spec, arguments: arguments, mode: .create, catalog: nil)
+    }
+
+    private init(store: EngineStore, spec: FormSpec, arguments: MachineFormArguments, mode: Mode, catalog: MachineCreateCatalog?) {
         self.store = store
         self.arguments = arguments
-        self.machine = machine
+        self.mode = mode
+        self.catalog = catalog
         id = spec.id
         form = FormView(spec: spec)
         super.init()
         volumeHint.isHidden = true
         form.attach(volumeHint, below: arguments.mount)
-        if let machine {
-            showFixedSettings(of: machine)
-            window.initialFirstResponder = control(arguments.cpus, IntegerField.self).field
-        } else {
+        switch mode {
+        case .create:
             window.initialFirstResponder = control(arguments.name, NSTextField.self)
             control(arguments.image, NSComboBox.self).delegate = self
             control(arguments.cmd, ImageOverrideField.self).delegate = self
             showImageDefaults()
             commandProblemLabel.isHidden = true
             form.attach(commandProblemLabel, below: arguments.cmd)
+        case .update(let machine, _):
+            window.initialFirstResponder = control(arguments.cpus, IntegerField.self).field
+            setUpBanner(machine)
         }
+        control(arguments.cpus, IntegerField.self).maximum = UInt64(UInt32.max)
         window.contentView = form
         window.setContentSize(form.fittingSize)
         window.setAccessibilityIdentifier("sheet.\(spec.id)")
 
         form.isValid = { [weak self] in
             guard let self else { return false }
-            return machine == nil ? catalog != nil && commandProblem == nil : catalog != nil && !isRunning && hasChanges
+            return switch self.mode {
+            case .create: self.catalog != nil && self.commandProblem == nil
+            case .update(let machine, let baseline): !self.isRunning && MachineUpdate(machine: machine, baseline: baseline, current: self.currentSettings).hasChanges
+            }
         }
         form.revalidate()
         form.onEdit = { [weak self] in self?.showVolumeHint() }
@@ -73,10 +108,18 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
     func begin(on parent: NSWindow) {
         isOpen = true
         parent.beginSheet(window) { [weak self] _ in
-            self?.isOpen = false
-            self?.onClose()
+            guard let self else { return }
+            isOpen = false
+            store.removeObserver(self)
+            onClose()
         }
-        Task { await loadCatalog() }
+        switch mode {
+        case .create: Task { await loadCatalog() }
+        case .update:
+            store.addObserver(self)
+            showRunning()
+            showVolumeHint()
+        }
     }
 
     /// Sets the image, as a template does when it fills the form.
@@ -121,12 +164,8 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
             guard isOpen else { return }
             catalog = loaded
             control(arguments.network, NetworkPopUp.self).show(networks: loaded.networks.map(\.name))
-            if let machine {
-                showUpdatableSettings(of: machine, catalog: loaded)
-            } else {
-                control(arguments.image, NSComboBox.self).addItems(withObjectValues: loaded.references)
-                showImageDefaults()
-            }
+            control(arguments.image, NSComboBox.self).addItems(withObjectValues: loaded.references)
+            showImageDefaults()
             showVolumeHint()
             form.revalidate()
         } catch {
@@ -156,10 +195,11 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
 
     private func confirm() {
         guard !isSubmitting, catalog != nil else { return }
-        if machine != nil {
-            onApply(updateArgs)
-        } else if let settings = makeSettings() {
-            onConfirm(settings)
+        switch mode {
+        case .create:
+            if let settings = makeSettings() { onConfirm(settings) }
+        case .update(let machine, let baseline):
+            onApply(MachineUpdate(machine: machine, baseline: baseline, current: currentSettings).args)
         }
     }
 
@@ -167,33 +207,15 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
         run(pulling: pullsImage ? (settings.image, settings.pull) : nil, work: work, then: then)
     }
 
-    /// Runs `work` with the form busy, behind the pull progress when it pulls `image` first. A failure stays on the
-    /// form; a success closes it and calls `then`.
+    /// Runs `work` with the form busy, behind the pull progress when it pulls `image` first.
     func run<T>(pulling image: (reference: String, policy: PullPolicy)? = nil, work: @escaping () async -> Result<T, Failure>, then: @escaping (T) -> Void) {
-        guard !isSubmitting else { return }
-        isSubmitting = true
-        form.isBusy = true
-        form.showError(nil)
-        let hideProgress: (@escaping () -> Void) -> Void =
-            image.map { catalog?.willPull(image: $0.reference, policy: $0.policy) == true } == true
-            ? ProgressSheet.present(
-                on: window, id: "\(id).pull", title: "Pulling image…",
-                note: "The image is pulled first. The pull cannot be cancelled.")
-            : { $0() }
-        Task { [weak self] in
-            let result = await work()
-            hideProgress {
-                guard let sheet = self else { return }
-                sheet.isSubmitting = false
-                sheet.form.isBusy = false
-                switch result {
-                case .failure(let failure): sheet.form.showError(sheet.machine == nil ? failure.message : failure.plain)
-                case .success(let value):
-                    sheet.close()
-                    then(value)
-                }
-            }
-        }
+        let pulls = image.map { catalog?.willPull(image: $0.reference, policy: $0.policy) == true } == true
+        runWork(
+            progress: pulls ? ("Pulling image…", "The image is pulled first. The pull cannot be cancelled.") : nil, work: work, then: then)
+    }
+
+    func showFailure(_ text: String?) {
+        form.showError(text)
     }
 
     private func isOn(_ argument: Argument) -> Bool {
@@ -205,36 +227,46 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
         window.sheetParent?.endSheet(window)
     }
 
-    private var isRunning: Bool {
-        machine?.state.status == "running"
+    private var currentSettings: UpdatableSettings {
+        UpdatableSettings(
+            cpus: cpuCount, memory: control(arguments.memory, ByteSizeField.self).state.value, pull: pullPolicy,
+            network: control(arguments.network, NetworkPopUp.self).selectedName,
+            mounts: control(arguments.mount, MountList.self).mounts,
+            sockets: control(arguments.socket, SocketBindingList.self).rows.map { SocketBinding(host: $0.0, guest: $0.1) })
     }
 
-    /// What Apply sends: only the settings that differ from the machine's.
-    private var updateArgs: MachineUpdateArgs {
-        guard let machine, let baseline else { return MachineUpdateArgs(network: nil, cpus: nil, memory: nil, pull: nil, mountAdd: [], mountRemove: [], socketAdd: [], socketRemove: [], machines: []) }
-        let changed = { (now: UInt64?, was: UInt64?) in now != was ? now : nil }
-        let cpus = control(arguments.cpus, IntegerField.self).state.value
-        let memory: UInt64? = if case .valid(let bytes) = control(arguments.memory, ByteSizeField.self).state { bytes } else { nil }
-        let network = control(arguments.network, NetworkPopUp.self).selectedName
-        let pull = pullPolicy
-        let mounts = control(arguments.mount, MountList.self).mounts
-        let sockets = control(arguments.socket, SocketBindingList.self).rows.map { SocketBinding(host: $0.0, guest: $0.1) }
-        return MachineUpdateArgs(
-            network: network == baseline.network ? nil : network,
-            cpus: changed(cpus, baseline.cpus).map { UInt32(clamping: $0) },
-            memory: changed(memory, baseline.memory),
-            pull: pull == baseline.pull ? nil : pull,
-            mountAdd: mounts.filter { !baseline.mounts.contains($0) }.map(\.spec),
-            mountRemove: baseline.mounts.filter { !mounts.contains($0) }.map(\.target),
-            socketAdd: sockets.filter { !baseline.sockets.contains($0) }.map(\.spec),
-            socketRemove: baseline.sockets.filter { !sockets.contains($0) }.map(\.guest),
-            machines: [machine.name])
+    /// The CPUs field's count; its maximum keeps it within `UInt32`.
+    private var cpuCount: UInt32? {
+        control(arguments.cpus, IntegerField.self).state.value.map { UInt32($0) }
     }
 
-    private var hasChanges: Bool {
-        let args = updateArgs
-        return args.network != nil || args.cpus != nil || args.memory != nil || args.pull != nil
-            || !(args.mountAdd + args.mountRemove + args.socketAdd + args.socketRemove).isEmpty
+    private func setUpBanner(_ machine: String) {
+        let label = NSTextField.message("“\(machine)” is running. Stop it to edit.", color: .labelColor)
+        label.setAccessibilityIdentifier("sheet.\(id).note")
+        let stop = NSButton(title: "Stop", target: self, action: #selector(stopClicked))
+        stop.setAccessibilityIdentifier("sheet.\(id).stop")
+        banner.addArrangedSubview(label)
+        banner.addArrangedSubview(stop)
+        banner.alignment = .firstBaseline
+        banner.spacing = 10
+        form.insertNote(banner)
+        reimageButton.target = self
+        reimageButton.action = #selector(reimageClicked)
+        reimageButton.setAccessibilityIdentifier("sheet.\(id).reimage")
+    }
+
+    @objc private func stopClicked() { onStop() }
+    @objc private func reimageClicked() { onReimage() }
+
+    /// Follows the machine's current status: a running machine can't be edited.
+    private func showRunning() {
+        let running = isRunning
+        form.isEditable = !running
+        banner.isHidden = !running
+        reimageButton.isEnabled = !running
+        shownRunning = running
+        window.setContentSize(form.fittingSize)
+        form.revalidate()
     }
 
     /// Shows the settings fixed at creation as they are now, resolved.
@@ -252,36 +284,28 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
         show(arguments.stopSignal, config.stopSignal)
         control(arguments.tty, FixedValue.self).checkbox.state = config.tty ? .on : .off
         control(arguments.interactive, FixedValue.self).checkbox.state = config.openStdin ? .on : .off
-        if isRunning {
-            let note = NSTextField.message("“\(machine.name)” is running. Stop it to edit.", color: .labelColor)
-            note.setAccessibilityIdentifier("sheet.\(id).note")
-            form.insertNote(note)
-        }
+        control(arguments.image, FixedValue.self).replaceNote(with: reimageButton)
     }
 
-    /// Fills the updatable settings from the machine and remembers them to find what the user changes.
-    private func showUpdatableSettings(of machine: MachineSummaryRecord, catalog: MachineCreateCatalog) {
-        let host = machine.hostConfig
-        let network = host.virtualNetwork.map { catalog.networkName(id: $0) ?? $0 } ?? NetworkPopUp.none
-        let mounts = host.mounts.map(Mount.init)
-        let sockets = host.socketBindings.map { SocketBinding(host: $0.hostPath, guest: $0.guestPath) }
-        baseline = UpdateBaseline(
-            cpus: host.cpus.map(UInt64.init), memory: host.memory, pull: PullPolicy(contractValue: host.pullPolicy) ?? .missing,
-            network: network, mounts: mounts, sockets: sockets)
-        control(arguments.cpus, IntegerField.self).setText(host.cpus.map(String.init) ?? "")
-        control(arguments.memory, ByteSizeField.self).setText(host.memory.map(ByteSize.text) ?? "")
-        control(arguments.network, NetworkPopUp.self).select(named: network)
-        control(arguments.pull, PullPolicyPopUp.self).select(baseline!.pull)
-        control(arguments.mount, MountList.self).load(mounts)
-        control(arguments.socket, SocketBindingList.self).load(sockets.map { ($0.host, $0.guest) })
-        if isRunning {
-            control(arguments.cpus, IntegerField.self).field.isEnabled = false
-            control(arguments.memory, ByteSizeField.self).field.isEnabled = false
-            control(arguments.network, NetworkPopUp.self).isEnabled = false
-            control(arguments.pull, PullPolicyPopUp.self).isEnabled = false
-            control(arguments.mount, MountList.self).isEnabled = false
-            control(arguments.socket, SocketBindingList.self).isEnabled = false
-        }
+    private func showUpdatableSettings(_ settings: UpdatableSettings, catalog: MachineCreateCatalog) throws {
+        let cpus = control(arguments.cpus, IntegerField.self)
+        let memory = control(arguments.memory, ByteSizeField.self)
+        let create = MachineFormArguments.create
+        cpus.field.placeholderString = Forms.machineCreate.defaultValue(of: create.cpus)
+        memory.field.placeholderString = FormControls.bytesPlaceholder(Forms.machineCreate.defaultValue(of: create.memory))
+        cpus.setText(settings.cpus.map(String.init) ?? "")
+        memory.setText(settings.memory.map(ByteSize.text) ?? "")
+        if settings.cpus != nil { cpus.emptyMessage = "CPUs can't be cleared. Enter a count." }
+        if settings.memory != nil { memory.emptyMessage = "Memory can't be cleared. Enter a size." }
+        let known = catalog.networks.map(\.name)
+        let network = control(arguments.network, NetworkPopUp.self)
+        network.show(networks: known, unresolved: known.contains(settings.network) || settings.network == NetworkPopUp.none ? nil : settings.network)
+        try network.select(named: settings.network)
+        try control(arguments.pull, PullPolicyPopUp.self).select(settings.pull)
+        control(arguments.mount, MountList.self).load(settings.mounts)
+        control(arguments.socket, SocketBindingList.self).load(settings.sockets.map { ($0.host, $0.guest) })
+        form.attach(NSTextField.message("CPUs above 255 are capped by clankerd."), below: arguments.cpus)
+        form.attach(NSTextField.message("clankerd does not publish ports. Reach a running machine at its own address."), below: arguments.network)
     }
 
     private func makeSettings() -> MachineSettings? {
@@ -295,8 +319,6 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
             case .custom(let command): command
             case .none: ""
             }
-        let memory: UInt64? =
-            if case .valid(let bytes) = control(arguments.memory, ByteSizeField.self).state { bytes } else { nil }
         guard let cmd = try? ShellWords.split(text(arguments.cmd) ?? "") else { return nil }
         let mode = arguments.detach.map { control($0, RunModeControl.self).mode }
         return MachineSettings(
@@ -308,27 +330,16 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, PresentedSheet {
             tty: mode.map { $0 == .terminal } ?? isOn(arguments.tty),
             stopSignal: text(arguments.stopSignal),
             network: control(arguments.network, NetworkPopUp.self).selectedNetwork,
-            cpus: control(arguments.cpus, IntegerField.self).state.value.map { UInt32(clamping: $0) },
-            memory: memory, pull: pullPolicy,
+            cpus: cpuCount,
+            memory: control(arguments.memory, ByteSizeField.self).state.value, pull: pullPolicy,
             mount: control(arguments.mount, MountList.self).mounts.map(\.spec),
             socket: control(arguments.socket, SocketBindingList.self).specs,
             image: imageText, cmd: cmd)
     }
 }
 
-private struct SocketBinding: Equatable {
-    let host: String
-    let guest: String
-
-    var spec: String { "host=\(host),guest=\(guest)" }
-}
-
-/// The updatable settings as the machine has them, to tell what the user changed.
-private struct UpdateBaseline {
-    let cpus: UInt64?
-    let memory: UInt64?
-    let pull: PullPolicy
-    let network: String
-    let mounts: [Mount]
-    let sockets: [SocketBinding]
+extension MachineFormSheet: EngineStoreObserver {
+    func storeDidChange(_ store: EngineStore) {
+        if isOpen, isRunning != shownRunning { showRunning() }
+    }
 }

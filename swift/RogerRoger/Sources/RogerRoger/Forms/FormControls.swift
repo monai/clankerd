@@ -12,7 +12,9 @@ extension ByteSizeField: FormInput {
 }
 
 extension IntegerField: FormInput {
-    var isValid: Bool { state != .invalid }
+    var isValid: Bool {
+        if case .invalid = state { false } else { true }
+    }
 }
 
 extension MountList: FormInput {}
@@ -33,7 +35,7 @@ enum FormControls {
             return control
         case .byteSize:
             let control = ByteSizeField()
-            if let bytes = defaultValue.flatMap({ UInt64($0) }) { control.field.placeholderString = Format.bytes(bytes) }
+            control.field.placeholderString = bytesPlaceholder(defaultValue)
             return control
         case .keyValue: return KeyValueTable()
         case .mountList: return MountList()
@@ -44,6 +46,10 @@ enum FormControls {
         case .pullPolicy: return PullPolicyPopUp(choices: field.choices, defaultValue: defaultValue)
         case .runMode: return RunModeControl(choices: field.choices)
         }
+    }
+
+    static func bytesPlaceholder(_ defaultValue: String?) -> String? {
+        defaultValue.flatMap { UInt64($0) }.map(Format.bytes)
     }
 
     static func identify(_ view: NSView, as id: String, label: String) {

@@ -32,6 +32,10 @@ struct StartedMachine {
     let startFailure: PlainError?
 }
 
+extension MachineSummaryRecord {
+    var isRunning: Bool { state.status == "running" }
+}
+
 struct MachineStatus {
     let word: String
     let tone: StatusTone
@@ -58,7 +62,7 @@ final class EngineStore {
     /// The running machines' inspect records: only inspect knows the workload state.
     private(set) var inspected: [String: MachineRecord] = [:] {
         didSet {
-            workloadExited = Set(inspected.values.filter { $0.summary.state.status == "running" && $0.workload.isExited }.map(\.summary.name))
+            workloadExited = Set(inspected.values.filter { $0.summary.isRunning && $0.workload.isExited }.map(\.summary.name))
         }
     }
     private(set) var workloadExited: Set<String> = []
@@ -71,7 +75,7 @@ final class EngineStore {
     private var failureReported = false
 
     var runningCount: Int {
-        machines.filter { $0.state.status == "running" }.count
+        machines.filter(\.isRunning).count
     }
 
     func addObserver(_ observer: EngineStoreObserver) {
@@ -101,6 +105,10 @@ final class EngineStore {
 
     func machines(named names: [String]) -> [MachineSummaryRecord] {
         machines.filter { names.contains($0.name) }
+    }
+
+    func isRunning(machineNamed name: String) -> Bool {
+        machines.first { $0.name == name }?.isRunning ?? false
     }
 
     func status(ofMachineNamed name: String) -> MachineStatus? {
@@ -207,13 +215,16 @@ final class EngineStore {
         return result
     }
 
-    func pullImage(_ reference: String) async -> Result<Void, Failure> {
-        do {
-            _ = try await perform { try $0.imagePull(args: ImagePullArgs(image: reference)) }
-            return .success(())
-        } catch {
-            return .failure(failure(error))
+    /// Replaces the machine's root disk with `image`'s, pulling it first when asked.
+    func reimage(machine: String, image: String, pull: Bool) async -> Result<Void, Failure> {
+        if pull {
+            do {
+                _ = try await perform { try $0.imagePull(args: ImagePullArgs(image: image)) }
+            } catch {
+                return .failure(failure(error))
+            }
         }
+        return await operate { try $0.machineReimage(args: MachineReimageArgs(machine: machine, image: image)) }
     }
 
     private func singleMachine(_ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) async -> Result<String, Failure> {
@@ -269,7 +280,7 @@ final class EngineStore {
             let (machines, inspected, rows) = try await Task.detached {
                 try engine.refresh()
                 let machines = try engine.machineLs(args: MachineLsArgs(all: true))
-                let running = machines.filter { $0.state.status == "running" }.map(\.name)
+                let running = machines.filter(\.isRunning).map(\.name)
                 return (machines, try inspectMachines(running, with: engine), try page.rows(engine: engine))
             }.value
             if page != self.page {

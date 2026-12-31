@@ -34,6 +34,12 @@ struct MachineFormArguments {
         interactive: Arguments.machineRunInteractive, pull: Arguments.machineRunPull, socket: Arguments.machineRunSocket)
 }
 
+extension FormSpec {
+    func defaultValue(of argument: Argument) -> String? {
+        fields.first { $0.argument.id == argument.id }?.defaultValue
+    }
+}
+
 struct MachineSettings {
     var detach = false
     var name: String?

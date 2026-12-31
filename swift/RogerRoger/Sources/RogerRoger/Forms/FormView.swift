@@ -14,6 +14,10 @@ final class FormView: NSStackView {
             revalidate()
         }
     }
+    /// Off, the inputs show their values but can't be changed. Fixed values stay disabled either way.
+    var isEditable = true {
+        didSet { controls.values.forEach(setEnabled) }
+    }
     private let spec: FormSpec
     private let titleLabel = NSTextField(labelWithString: "")
     private let errorLabel = NSTextField.message(color: .systemRed)
@@ -80,7 +84,6 @@ final class FormView: NSStackView {
         titleLabel.stringValue = text
     }
 
-    /// Puts `view` between the title and the tabs.
     func insertNote(_ view: NSView) {
         insertArrangedSubview(view, at: 1)
     }
@@ -97,6 +100,17 @@ final class FormView: NSStackView {
             return !text.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
         }
         confirmButton.isEnabled = !isBusy && inputsValid && required && isValid()
+    }
+
+    private func setEnabled(_ control: NSView) {
+        switch control {
+        case is FixedValue: break
+        case let field as TextEntry: field.field.isEnabled = isEditable
+        case let list as MountList: list.isEnabled = isEditable
+        case let table as PairTable: table.isEnabled = isEditable
+        case let control as NSControl: control.isEnabled = isEditable
+        default: break
+        }
     }
 
     private func edited() {

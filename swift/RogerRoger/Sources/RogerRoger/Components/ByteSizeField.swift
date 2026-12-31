@@ -1,16 +1,24 @@
 import AppKit
 
-final class ByteSizeField: NSStackView, NSTextFieldDelegate {
+final class ByteSizeField: NSStackView, NSTextFieldDelegate, TextEntry {
     enum State: Equatable {
         case empty
         case valid(UInt64)
         case invalid(String)
+
+        var value: UInt64? {
+            if case .valid(let value) = self { value } else { nil }
+        }
     }
 
     let field = NSTextField()
     let label = NSTextField.message()
     var onChange: ((State) -> Void)?
     private(set) var state = State.empty
+    /// When set, an empty field is invalid, with this message.
+    var emptyMessage: String? {
+        didSet { update() }
+    }
 
     init(text: String = "") {
         super.init(frame: .zero)
@@ -31,21 +39,16 @@ final class ByteSizeField: NSStackView, NSTextFieldDelegate {
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
 
-    func setText(_ text: String) {
-        field.stringValue = text
-        update()
-    }
-
     func controlTextDidChange(_ notification: Notification) {
         update()
     }
 
-    private func update() {
+    func update() {
         if field.stringValue.isEmpty {
-            state = .empty
-            label.stringValue = ""
-            label.textColor = .secondaryLabelColor
-            setError(false)
+            state = emptyMessage.map(State.invalid) ?? .empty
+            label.stringValue = emptyMessage ?? ""
+            label.textColor = .systemRed
+            setError(emptyMessage != nil)
         } else {
             do {
                 let bytes = try ByteSize.parse(field.stringValue)

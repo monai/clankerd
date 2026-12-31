@@ -45,7 +45,6 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         }
     }
     var onChange: (() -> Void)?
-    /// Read-only when off: rows can't be edited, added or removed.
     var isEnabled = true {
         didSet {
             bar.isEnabled = isEnabled
@@ -103,7 +102,6 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         errorLabel.isHidden = problem == nil
     }
 
-    /// Replaces the rows with an existing machine's.
     func load(_ mounts: [Mount]) {
         self.mounts = mounts
         refresh()

@@ -6,7 +6,6 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private let bar = AddRemoveBar(width: 420)
     private(set) var rows: [(String, String)] = []
     var onChange: (() -> Void)?
-    /// Read-only when off: rows can't be edited, added or removed.
     var isEnabled = true {
         didSet {
             bar.isEnabled = isEnabled
@@ -52,7 +51,6 @@ class PairTable: NSStackView, NSTableViewDataSource, NSTableViewDelegate, NSText
 
     func errorText() -> String? { nil }
 
-    /// Replaces the rows with an existing machine's.
     func load(_ rows: [(String, String)]) {
         self.rows = rows
         table.reloadData()

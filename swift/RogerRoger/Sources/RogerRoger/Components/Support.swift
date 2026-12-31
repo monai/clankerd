@@ -84,3 +84,14 @@ func verticalStack(_ views: [NSView], spacing: CGFloat = 6) -> NSStackView {
 final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
+
+extension NSPopUpButton {
+    func item<T: Equatable>(representing value: T) -> NSMenuItem? {
+        itemArray.first { $0.representedObject as? T == value }
+    }
+
+    func select<T: Equatable>(representing value: T) throws {
+        guard let item = item(representing: value) else { throw Failure(message: "“\(value)” is not one of the choices.") }
+        select(item)
+    }
+}
