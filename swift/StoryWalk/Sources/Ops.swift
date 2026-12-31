@@ -314,17 +314,19 @@ enum Ops {
         if let tableID = op["table"] as? String {
             var tableQuery = Query(op)
             tableQuery.id = tableID
-            let table = try waitFor(tableQuery, ctx)
             let wanted = (op["rows"] as? [Any])?.map { ($0 as? [String]) ?? [$0 as? String ?? ""] } ?? []
-            let chosen = try poll(ctx.timeout) {
+            ctx.activate()
+            // The page reloads its table as machines change, which invalidates a table found a moment earlier: look it up again on each try.
+            _ = try poll(ctx.timeout) { () -> Bool in
+                let table = try ctx.find(tableQuery)
                 let rows = Table.rows(table)
-                return try wanted.map { has in
+                let chosen = try wanted.map { has -> AXUIElement in
                     guard let row = Table.match(rows, has) else { throw Fail("no row of \(tableID) has \(has): \(Table.describe(rows))") }
                     return row.ref
                 }
+                try Table.table(table).set("AXSelectedRows", chosen as CFArray)
+                return true
             }
-            ctx.activate()
-            try Table.table(table).set("AXSelectedRows", chosen as CFArray)
             return
         }
         var row = try waitFor(query, ctx)
