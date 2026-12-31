@@ -33,8 +33,7 @@ enum CommandLineTools {
                         id: "cli-replace", message: "Replace the existing links?", info: "\(list)\n\nBoth links will point into this app.", confirmTitle: "Replace")
                     guard await alert.presentOnCurrentWindow() == .alertSecondButtonReturn else { return }
                 }
-                guard try await Self.write(write) else { return }
-                await show(notice: "Command line tools installed.", info: "\(names(programs)) are in \(directory).")
+                try await Self.write(write)
             }
         } catch {
             _ = await AlertBuilder.error(PlainError(error), headline: "The command line tools were not installed.").presentOnCurrentWindow()
@@ -51,22 +50,22 @@ enum CommandLineTools {
             if !plan.remove.isEmpty {
                 guard try await run(privileged: removeScript(plan.remove), unprivileged: { try CommandLineLinks.remove(plan.remove) }) else { return }
             }
-            var info = plan.remove.isEmpty ? "No links into this app were found." : "Removed \(names(plan.remove.map(\.path)))."
-            if !plan.notLinks.isEmpty {
-                info += "\n\nLeft alone, because it is not a link:\n" + plan.notLinks.map(\.path).joined(separator: "\n")
+            if plan.remove.isEmpty || !plan.notLinks.isEmpty {
+                var info = plan.remove.isEmpty ? "No links into this app were found." : "Removed \(names(plan.remove.map(\.path)))."
+                if !plan.notLinks.isEmpty {
+                    info += "\n\nLeft alone, because it is not a link:\n" + plan.notLinks.map(\.path).joined(separator: "\n")
+                }
+                await show(notice: "Command line tools uninstalled.", info: info)
             }
-            await show(notice: "Command line tools uninstalled.", info: info)
         } catch {
             _ = await AlertBuilder.error(PlainError(error), headline: "The command line tools were not removed.").presentOnCurrentWindow()
         }
     }
 
     /// Creates the links, with privileges only when the folder denies it, then reads each link back.
-    private static func write(_ links: [CommandLineLink]) async throws -> Bool {
-        let script = installScript(links)
-        guard try await run(privileged: script, unprivileged: { try CommandLineLinks.create(links, directory: directory) }) else { return false }
+    private static func write(_ links: [CommandLineLink]) async throws {
+        guard try await run(privileged: installScript(links), unprivileged: { try CommandLineLinks.create(links, directory: directory) }) else { return }
         try CommandLineLinks.verify(links)
-        return true
     }
 
     private static func run(privileged: String, unprivileged: () throws -> Void) async throws -> Bool {

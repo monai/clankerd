@@ -25,14 +25,8 @@
       ],
       "expect": [
         {
-          "op": "exists",
+          "op": "gone",
           "id": "alert.cli"
-        },
-        {
-          "op": "exists",
-          "role": "AXStaticText",
-          "contains": "Command line tools installed.",
-          "in": "alert.cli"
         },
         {
           "op": "sh",
@@ -55,10 +49,6 @@
       "title": "b. Our links: running it again says already installed, with no admin prompt, and the links are unchanged",
       "criteria": "ticket 14 case b",
       "do": [
-        {
-          "op": "press",
-          "id": "alert.cli.confirm"
-        },
         {
           "op": "sh",
           "cmd": "stat -f %i /usr/local/bin/$(basename \"$VMCTL\") > $R/inode"
@@ -107,10 +97,8 @@
       ],
       "expect": [
         {
-          "op": "exists",
-          "role": "AXStaticText",
-          "contains": "Command line tools uninstalled.",
-          "in": "alert.cli"
+          "op": "gone",
+          "id": "alert.cli"
         },
         {
           "op": "sh",

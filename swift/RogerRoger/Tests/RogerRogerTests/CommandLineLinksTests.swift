@@ -68,6 +68,25 @@ private struct Sandbox {
         #expect(try FileManager.default.contentsOfDirectory(atPath: box.bin).sorted() == ["clankerd-mcp-dev", "vmctl-dev"])
     }
 
+    @Test func aTargetThatBecameAFileLeavesBothLinksAlone() throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        let links = try CommandLineLinks.read(directory: box.bin, programs: box.programs)
+        try box.prepare("clankerd-mcp-dev") { try Data("keep".utf8).write(to: URL(filePath: $0)) }
+        #expect(throws: Failure.self) { try CommandLineLinks.create(links, directory: box.bin) }
+        #expect(try box.states() == [.missing, .file])
+    }
+
+    @Test func aFailedSecondLinkPutsTheFirstBack() throws {
+        let box = try Sandbox()
+        defer { box.remove() }
+        try box.link("vmctl-dev", to: "/usr/bin/true")
+        let links = try CommandLineLinks.read(directory: box.bin, programs: box.programs)
+        let unreachable = CommandLineLink(program: links[1].program, path: "\(box.root.path)/no-such-folder/clankerd-mcp-dev", state: .missing)
+        #expect(throws: POSIXError.self) { try CommandLineLinks.create([links[0], unreachable], directory: box.bin) }
+        #expect(try box.states() == [.working(to: "/usr/bin/true"), .missing])
+    }
+
     @Test func createsTheFolderWhenItIsMissing() throws {
         let box = try Sandbox()
         defer { box.remove() }

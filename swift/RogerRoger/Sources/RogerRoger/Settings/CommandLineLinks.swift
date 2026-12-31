@@ -74,18 +74,42 @@ enum CommandLineLinks {
         return UninstallPlan(remove: remove, notLinks: links.filter { $0.state == .file || $0.state == .folder })
     }
 
-    /// Without privileges. Throws a `POSIXError` with `EACCES` or `EPERM` when the folder is not ours to change.
+    /// Without privileges, both links or neither. Throws a `POSIXError` with `EACCES` or `EPERM` when the folder is not ours to change.
     static func create(_ links: [CommandLineLink], directory: String) throws {
+        let previous = try links.map { try classify($0.path, program: $0.program) }
+        for (link, state) in zip(links, previous) where state == .file || state == .folder {
+            throw Failure(message: "\(link.path) exists and is not a link.")
+        }
         try makeFolder(directory)
-        var staged: [(temporary: String, link: CommandLineLink)] = []
-        defer { for (temporary, _) in staged { unlink(temporary) } }
+        var staged: [String] = []
+        defer { for temporary in staged { unlink(temporary) } }
         for link in links {
             let temporary = "\(directory)/.\(URL(filePath: link.path).lastPathComponent).\(getpid())"
             try check(symlink(link.program, temporary))
-            staged.append((temporary, link))
+            staged.append(temporary)
         }
-        for (temporary, link) in staged {
-            try check(rename(temporary, link.path))
+        var renamed = 0
+        do {
+            for (temporary, link) in zip(staged, links) {
+                try check(rename(temporary, link.path))
+                renamed += 1
+            }
+        } catch {
+            for (link, state) in zip(links, previous).prefix(renamed) { restore(link, to: state, directory: directory) }
+            throw error
+        }
+    }
+
+    /// Puts back what `link` was before `create` replaced it.
+    private static func restore(_ link: CommandLineLink, to state: CommandLineLink.State, directory: String) {
+        switch state {
+        case .working(let destination), .broken(let destination):
+            let temporary = "\(directory)/.\(URL(filePath: link.path).lastPathComponent).\(getpid()).undo"
+            if symlink(destination, temporary) == 0, rename(temporary, link.path) != 0 { unlink(temporary) }
+        case .ours:
+            break
+        default:
+            unlink(link.path)
         }
     }
 
