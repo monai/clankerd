@@ -436,16 +436,18 @@ fn supervise(child: Result<Child, i32>, shared: Arc<FakeState>) {
     }
     // Like the real guestd, power off only once the host has recorded the exit.
     let deadline = std::time::Instant::now() + EXIT_RECORD_LIMIT;
+    let mut status = 0;
     while !g.exit_recorded {
         let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) else {
             eprintln!("clankerd-internal-fake-guestd: the host did not record the exit");
+            status = 1;
             break;
         };
         g = shared.cv.wait_timeout(g, left).unwrap().0;
     }
     drop(g);
     let _ = std::fs::remove_dir_all(&shared.guest_root);
-    std::process::exit(0);
+    std::process::exit(status);
 }
 
 fn serve(conn: UnixStream, shared: Arc<FakeState>) {
