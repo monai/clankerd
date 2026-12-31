@@ -1,9 +1,7 @@
 import AppKit
 
-/// A sheet over one generated form that creates or pulls a resource.
 @MainActor
 final class ResourceFormSheet: SubmittingSheet {
-    /// Called once the form is valid and the user confirms.
     var onConfirm: () -> Void = {}
     var onClose: () -> Void = {}
     let id: String
@@ -41,6 +39,14 @@ final class ResourceFormSheet: SubmittingSheet {
 
     func showFailure(_ text: String?) {
         form.showError(text)
+    }
+
+    @discardableResult
+    func hint(_ text: String, below argument: Argument, color: NSColor = .secondaryLabelColor) -> NSTextField {
+        let label = NSTextField.message(text, color: color)
+        label.preferredMaxLayoutWidth = 300
+        form.attach(label, below: argument)
+        return label
     }
 
     func text(_ argument: Argument) -> String {

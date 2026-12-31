@@ -61,10 +61,6 @@ final class ContentViewController: NSViewController {
         current.selectedRows
     }
 
-    var rows: [PageRow] {
-        current.rows
-    }
-
     var selectedMachines: [MachineSummaryRecord] {
         switch store.page {
         case .machines, .running: store.machines(named: current.selectedKeys)

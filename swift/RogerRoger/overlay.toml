@@ -74,7 +74,8 @@ list = "volume.ls"
 columns = [
     { id = "name", label = "Name", field = "name" },
     { id = "size", label = "Size", field = "disk_size", format = "bytes" },
-    { id = "users", label = "Users", derived = "users" },
+    { id = "users", label = "Used By", derived = "users" },
+    { id = "created", label = "Created", field = "created", format = "time" },
 ]
 
 [[pages]]
@@ -87,7 +88,9 @@ list = "network.ls"
 columns = [
     { id = "name", label = "Name", field = "name" },
     { id = "mode", label = "Mode", field = "mode" },
-    { id = "members", label = "Members", derived = "members" },
+    { id = "ipv4", label = "IPv4", field = "ipv4.subnets", format = "subnets" },
+    { id = "ipv6", label = "IPv6", field = "ipv6.subnets", format = "subnets" },
+    { id = "members", label = "Machines", derived = "members" },
 ]
 
 [[pages]]
@@ -103,6 +106,7 @@ columns = [
     { id = "reference", label = "Reference", field = "references", format = "list" },
     { id = "id", label = "Image ID", field = "id", format = "short_id" },
     { id = "size", label = "Size", field = "size", format = "bytes" },
+    { id = "pulled", label = "Pulled", field = "pulled", format = "time" },
 ]
 
 [[menus]]

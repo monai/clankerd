@@ -8,8 +8,8 @@ struct Root {
     name: &'static str,
     enum_name: &'static str,
     record: &'static str,
-    /// The Swift expression the root's fields hang from.
     base: &'static str,
+    drops_group: bool,
 }
 
 const ROOTS: [Root; 4] = [
@@ -18,24 +18,28 @@ const ROOTS: [Root; 4] = [
         enum_name: "MachineInspector",
         record: "MachineRecord",
         base: "record.summary",
+        drops_group: true,
     },
     Root {
         name: "network",
         enum_name: "NetworkInspector",
         record: "VirtualNetworkRecord",
         base: "record",
+        drops_group: false,
     },
     Root {
         name: "volume",
         enum_name: "VolumeInspector",
         record: "VolumeRecord",
         base: "record",
+        drops_group: false,
     },
     Root {
         name: "image",
         enum_name: "ImageInspector",
         record: "OciImageRecord",
         base: "record",
+        drops_group: false,
     },
 ];
 
@@ -55,10 +59,9 @@ fn detail(field: &InspectorField) -> Option<&InspectorDetail> {
     }
 }
 
-/// A machine's fields drop their group (`config`, `state`); the other roots' ids keep the whole path.
-fn id(path: &str) -> String {
+fn id(root: &Root, path: &str) -> String {
     let segments: Vec<&str> = path.split('.').skip(1).collect();
-    if segments.len() == 1 || !path.starts_with("machine.") {
+    if segments.len() == 1 || !root.drops_group {
         segments.join(".")
     } else {
         segments[1..].join(".")
@@ -115,13 +118,13 @@ pub fn errors(contract: &Contract, overlay: &Overlay) -> Vec<String> {
             errors.push(crate::unknown(field.path(), "result field"));
             continue;
         };
-        if root_of(path).is_none() {
+        let Some(root) = root_of(path) else {
             errors.push(format!(
                 "inspector field `{}` has no record to read from",
                 field.path()
             ));
             continue;
-        }
+        };
         let format = detail(field).and_then(|detail| detail.format);
         for status in detail(field)
             .and_then(|d| d.statuses.as_ref())
@@ -149,11 +152,11 @@ pub fn errors(contract: &Contract, overlay: &Overlay) -> Vec<String> {
                 field.path()
             ));
         }
-        if !ids.insert((root_of(path).map(|root| root.name), id(path))) {
+        if !ids.insert((root.name, id(root, path))) {
             errors.push(format!(
                 "inspector field `{}` repeats the row id `{}`",
                 field.path(),
-                id(path)
+                id(root, path)
             ));
         }
     }
@@ -246,7 +249,7 @@ fn generate_root(out: &mut String, contract: &Contract, overlay: &Overlay, root:
             let path = path(field);
             let detail = detail(field);
             let format = detail.and_then(|detail| detail.format);
-            let id = id(path);
+            let id = id(root, path);
             let label = detail
                 .and_then(|detail| detail.label.clone())
                 .unwrap_or_else(|| humanize(&id));

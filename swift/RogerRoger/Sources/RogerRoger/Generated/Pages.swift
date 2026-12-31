@@ -4,15 +4,18 @@
 import ClankerdFFI
 import Foundation
 
+enum DerivedColumn {
+    case statusWord, members, users, networkName
+}
+
 struct PageColumn {
     let id: String
     let title: String
-    let isStatus: Bool
+    let derived: DerivedColumn?
 }
 
 struct PageRow {
     let key: String
-    /// The key of the record an expanded row comes from.
     var group = ""
     let cells: [String: String]
 }
@@ -51,12 +54,12 @@ enum SidebarPage: String, CaseIterable {
 
     var columns: [PageColumn] {
         switch self {
-        case .machines: [PageColumn(id: "name", title: "Name", isStatus: false), PageColumn(id: "image", title: "Image", isStatus: false), PageColumn(id: "status", title: "Status", isStatus: true), PageColumn(id: "cpus", title: "CPUs", isStatus: false), PageColumn(id: "memory", title: "Memory", isStatus: false), PageColumn(id: "network", title: "Network", isStatus: false)]
-        case .running: [PageColumn(id: "name", title: "Name", isStatus: false), PageColumn(id: "image", title: "Image", isStatus: false), PageColumn(id: "status", title: "Status", isStatus: true), PageColumn(id: "cpus", title: "CPUs", isStatus: false), PageColumn(id: "memory", title: "Memory", isStatus: false), PageColumn(id: "network", title: "Network", isStatus: false)]
-        case .templates: [PageColumn(id: "name", title: "Name", isStatus: false), PageColumn(id: "image", title: "Image", isStatus: false), PageColumn(id: "cpus", title: "CPUs", isStatus: false), PageColumn(id: "memory", title: "Memory", isStatus: false), PageColumn(id: "network", title: "Network", isStatus: false)]
-        case .volumes: [PageColumn(id: "name", title: "Name", isStatus: false), PageColumn(id: "size", title: "Size", isStatus: false), PageColumn(id: "users", title: "Users", isStatus: false)]
-        case .networks: [PageColumn(id: "name", title: "Name", isStatus: false), PageColumn(id: "mode", title: "Mode", isStatus: false), PageColumn(id: "members", title: "Members", isStatus: false)]
-        case .images: [PageColumn(id: "reference", title: "Reference", isStatus: false), PageColumn(id: "id", title: "Image ID", isStatus: false), PageColumn(id: "size", title: "Size", isStatus: false)]
+        case .machines: [PageColumn(id: "name", title: "Name", derived: nil), PageColumn(id: "image", title: "Image", derived: nil), PageColumn(id: "status", title: "Status", derived: .statusWord), PageColumn(id: "cpus", title: "CPUs", derived: nil), PageColumn(id: "memory", title: "Memory", derived: nil), PageColumn(id: "network", title: "Network", derived: .networkName)]
+        case .running: [PageColumn(id: "name", title: "Name", derived: nil), PageColumn(id: "image", title: "Image", derived: nil), PageColumn(id: "status", title: "Status", derived: .statusWord), PageColumn(id: "cpus", title: "CPUs", derived: nil), PageColumn(id: "memory", title: "Memory", derived: nil), PageColumn(id: "network", title: "Network", derived: .networkName)]
+        case .templates: [PageColumn(id: "name", title: "Name", derived: nil), PageColumn(id: "image", title: "Image", derived: nil), PageColumn(id: "cpus", title: "CPUs", derived: nil), PageColumn(id: "memory", title: "Memory", derived: nil), PageColumn(id: "network", title: "Network", derived: nil)]
+        case .volumes: [PageColumn(id: "name", title: "Name", derived: nil), PageColumn(id: "size", title: "Size", derived: nil), PageColumn(id: "users", title: "Used By", derived: .users), PageColumn(id: "created", title: "Created", derived: nil)]
+        case .networks: [PageColumn(id: "name", title: "Name", derived: nil), PageColumn(id: "mode", title: "Mode", derived: nil), PageColumn(id: "ipv4", title: "IPv4", derived: nil), PageColumn(id: "ipv6", title: "IPv6", derived: nil), PageColumn(id: "members", title: "Machines", derived: .members)]
+        case .images: [PageColumn(id: "reference", title: "Reference", derived: nil), PageColumn(id: "id", title: "Image ID", derived: nil), PageColumn(id: "size", title: "Size", derived: nil), PageColumn(id: "pulled", title: "Pulled", derived: nil)]
         }
     }
 
@@ -92,7 +95,8 @@ enum SidebarPage: String, CaseIterable {
             return records.map { row in PageRow(key: row.name, cells: [
                 "name": row.name,
                 "size": Format.bytes(row.diskSize),
-                "users": String(machines.filter { machine in machine.hostConfig.mounts.contains { mount in if case .volume(let name, _) = mount { return name == row.name }; return false } }.count),
+                "users": Format.names(machines.filter { $0.uses(volume: row.name) }.map(\.name)),
+                "created": Format.time(row.created),
             ]) }
         case .networks:
             let machines = try engine.machineLs(args: MachineLsArgs(all: true))
@@ -100,6 +104,8 @@ enum SidebarPage: String, CaseIterable {
             return records.map { row in PageRow(key: row.name, cells: [
                 "name": row.name,
                 "mode": row.mode,
+                "ipv4": Format.subnets(row.ipv4.subnets),
+                "ipv6": Format.subnets(row.ipv6.subnets),
                 "members": String(machines.filter { $0.hostConfig.virtualNetwork == row.id }.count),
             ]) }
         case .images:
@@ -108,6 +114,7 @@ enum SidebarPage: String, CaseIterable {
                 "reference": element,
                 "id": Format.shortID(row.id),
                 "size": Format.bytes(row.size),
+                "pulled": Format.time(row.pulled),
             ]) } }
         }
     }

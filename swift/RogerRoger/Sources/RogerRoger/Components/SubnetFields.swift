@@ -7,7 +7,7 @@ enum Subnet {
 
         var addressFamily: Int32 { self == .v4 ? AF_INET : AF_INET6 }
         var prefixLimit: Int { self == .v4 ? 32 : 128 }
-        var name: String { self == .v4 ? "IPv4" : "IPv6" }
+        var name: String { "IPv\(self == .v4 ? 4 : 6)" }
     }
 
     static func error(_ text: String, family: Family) -> String? {
@@ -44,8 +44,10 @@ final class SubnetFields: NSStackView, NSTextFieldDelegate {
         }
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "IPv4 subnet:"), self.ipv4],
+            [NSGridCell.emptyContentView, NSTextField.message("Aligned private range, /8 to /30.")],
             [NSGridCell.emptyContentView, ipv4Error],
             [NSTextField(labelWithString: "IPv6 subnet:"), self.ipv6],
+            [NSGridCell.emptyContentView, NSTextField.message("Aligned /64 inside fd00::/8.")],
             [NSGridCell.emptyContentView, ipv6Error],
         ])
         grid.column(at: 0).xPlacement = .trailing
@@ -69,7 +71,7 @@ final class SubnetFields: NSStackView, NSTextFieldDelegate {
     }
 
     var isValid: Bool {
-        grid.row(at: 1).isHidden && grid.row(at: 3).isHidden
+        grid.row(at: 2).isHidden && grid.row(at: 5).isHidden
     }
 
     func identify(_ id: String) {
@@ -79,7 +81,7 @@ final class SubnetFields: NSStackView, NSTextFieldDelegate {
     }
 
     private func update() {
-        for (field, label, family, row) in [(ipv4, ipv4Error, Subnet.Family.v4, 1), (ipv6, ipv6Error, .v6, 3)] {
+        for (field, label, family, row) in [(ipv4, ipv4Error, Subnet.Family.v4, 2), (ipv6, ipv6Error, .v6, 5)] {
             let text = Subnet.error(field.stringValue, family: family)
             label.stringValue = text ?? ""
             grid.row(at: row).isHidden = text == nil

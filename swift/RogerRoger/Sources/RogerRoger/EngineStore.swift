@@ -73,6 +73,10 @@ final class EngineStore {
     }
     private(set) var workloadExited: Set<String> = []
     private(set) var pending: [String: String] = [:]
+    private(set) var resources = ResourceRecords()
+    /// The rows are the current page's, loaded after it was shown.
+    private(set) var isLoaded = false
+    private(set) var isRemoving = false
     /// A refresh has been running for a while, as when another process holds the image cache.
     private(set) var isLoadingSlowly = false
 
@@ -108,6 +112,8 @@ final class EngineStore {
     func show(_ page: SidebarPage) {
         self.page = page
         rows = []
+        resources = ResourceRecords()
+        isLoaded = false
         notify()
         Task { await refreshInBackground() }
     }
@@ -118,6 +124,26 @@ final class EngineStore {
 
     func isRunning(machineNamed name: String) -> Bool {
         machines.first { $0.name == name }?.isRunning ?? false
+    }
+
+    func network(named name: String) -> VirtualNetworkRecord? {
+        resources.networks.first { $0.name == name }
+    }
+
+    func volume(named name: String) -> VolumeRecord? {
+        resources.volumes.first { $0.name == name }
+    }
+
+    func image(withID id: String) -> OciImageRecord? {
+        resources.images.first { $0.id == id }
+    }
+
+    func machineNames(using network: VirtualNetworkRecord) -> [String] {
+        machines.filter { $0.hostConfig.virtualNetwork == network.id }.map(\.name)
+    }
+
+    func machineNames(using volume: VolumeRecord) -> [String] {
+        machines.filter { $0.uses(volume: volume.name) }.map(\.name)
     }
 
     func status(ofMachineNamed name: String) -> MachineStatus? {
@@ -163,6 +189,29 @@ final class EngineStore {
         await refreshInBackground()
         notify()
         return failures
+    }
+
+    func remove(_ resource: DeletableResource, names: [String]) async -> [Problem] {
+        isRemoving = true
+        defer { isRemoving = false }
+        return await run(nil, on: []) { try resource.remove(names, with: $0) }
+    }
+
+    func remove(_ removal: ImageRemoval, force: Bool) async throws -> ImageRemovalOutcome {
+        isRemoving = true
+        defer { isRemoving = false }
+        let operations = try await perform { try $0.imageRm(args: ImageRmArgs(force: force, images: removal.arguments)) }
+        await refreshInBackground()
+        var outcome = ImageRemovalOutcome()
+        for operation in operations {
+            guard let error = operation.error else { continue }
+            if !force, error.kind == ErrorKind.conflict.rawValue, let target = operation.target, removal.imageIDs.contains(target) {
+                outcome.refused.append(target)
+            } else {
+                outcome.failures.append(Problem(target: operation.target, error: PlainError(kind: error.kind, detail: error.message)))
+            }
+        }
+        return outcome
     }
 
     /// Runs `call` on the engine. It doesn't refresh: callers that change state do.
@@ -286,6 +335,7 @@ final class EngineStore {
         let page = page
         let slow = Task {
             try await Task.sleep(for: .seconds(Self.slowLoadDelay))
+            try Task.checkCancellation()
             isLoadingSlowly = true
             notify()
         }
@@ -298,11 +348,11 @@ final class EngineStore {
         }
         do {
             let engine = try await openEngine()
-            let (machines, inspected, rows) = try await Task.detached {
+            let (machines, inspected, rows, resources) = try await Task.detached {
                 try engine.refresh()
                 let machines = try engine.machineLs(args: MachineLsArgs(all: true))
                 let running = machines.filter(\.isRunning).map(\.name)
-                return (machines, try inspectMachines(running, with: engine), try page.rows(engine: engine))
+                return (machines, try inspectMachines(running, with: engine), try page.rows(engine: engine), try ResourceRecords(page: page, engine: engine))
             }.value
             if page != self.page {
                 refreshAgain = true
@@ -311,6 +361,8 @@ final class EngineStore {
             self.machines = machines
             self.inspected = Dictionary(uniqueKeysWithValues: inspected.map { ($0.summary.name, $0) })
             self.rows = rows
+            self.resources = resources
+            isLoaded = true
             failureReported = false
             notify()
             return nil
@@ -328,21 +380,6 @@ final class EngineStore {
         }
         await refreshInBackground()
         return result
-    }
-
-    /// The network named `name`; `nil` when it no longer exists.
-    func network(named name: String) async throws -> VirtualNetworkRecord? {
-        try await perform { try $0.networkLs(args: NetworkLsArgs()).first { $0.name == name } }
-    }
-
-    /// The volume named `name`; `nil` when it no longer exists.
-    func volume(named name: String) async throws -> VolumeRecord? {
-        try await perform { try $0.volumeLs(args: VolumeLsArgs()).first { $0.name == name } }
-    }
-
-    /// The image with `id`; `nil` when it no longer exists.
-    func image(withID id: String) async throws -> OciImageRecord? {
-        try await perform { try $0.imageLs(args: ImageLsArgs(noTrunc: false)).first { $0.id == id } }
     }
 
     /// Inspects `name`; `nil` when it no longer exists.
@@ -385,6 +422,31 @@ final class EngineStore {
     }
 }
 
+/// The current page's records, which its inspector shows in more detail than its rows.
+struct ResourceRecords: Sendable {
+    var networks: [VirtualNetworkRecord] = []
+    var volumes: [VolumeRecord] = []
+    var images: [OciImageRecord] = []
+
+    init() {}
+
+    init(page: SidebarPage, engine: ClankerdEngine) throws {
+        switch page {
+        case .networks: networks = try engine.networkLs(args: NetworkLsArgs())
+        case .volumes: volumes = try engine.volumeLs(args: VolumeLsArgs())
+        case .images: images = try engine.imageLs(args: ImageLsArgs(noTrunc: false))
+        case .machines, .running, .templates: break
+        }
+    }
+}
+
+extension OciImageRecord {
+    /// The engine stores the typed `alpine:3.20` as `docker.io/library/alpine:3.20`.
+    func reference(typedAs typed: String) -> String? {
+        references.first { $0 == typed || $0.hasSuffix("/\(typed)") } ?? references.first { $0.hasSuffix("/\(typed):latest") }
+    }
+}
+
 extension Optional where Wrapped == WorkloadRecord {
     var isExited: Bool {
         if case .exited = self { true } else { false }
@@ -396,7 +458,7 @@ private func inspectMachines(_ names: [String], with engine: ClankerdEngine) thr
     if names.isEmpty { return [] }
     do {
         let inspection = try engine.machineInspect(args: MachineInspectArgs(machines: names))
-        if let other = inspection.diagnostics.first(where: { $0.kind != "NotFound" }) {
+        if let other = inspection.diagnostics.first(where: { $0.kind != ErrorKind.notFound.rawValue }) {
             throw PlainError(kind: other.kind, detail: other.message)
         }
         return inspection.records

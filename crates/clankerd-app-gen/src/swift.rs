@@ -129,7 +129,7 @@ pub fn forms(contract: &Contract, overlay: &Overlay) -> String {
 
 pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
-    out.push_str("\nimport ClankerdFFI\nimport Foundation\n\nstruct PageColumn {\n    let id: String\n    let title: String\n    let isStatus: Bool\n}\n\nstruct PageRow {\n    let key: String\n    /// The key of the record an expanded row comes from.\n    var group = \"\"\n    let cells: [String: String]\n}\n\n");
+    out.push_str("\nimport ClankerdFFI\nimport Foundation\n\nenum DerivedColumn {\n    case statusWord, members, users, networkName\n}\n\nstruct PageColumn {\n    let id: String\n    let title: String\n    let derived: DerivedColumn?\n}\n\nstruct PageRow {\n    let key: String\n    var group = \"\"\n    let cells: [String: String]\n}\n\n");
     out.push_str("enum SidebarPage: String, CaseIterable {\n    case ");
     out.push_str(
         &overlay
@@ -168,10 +168,10 @@ pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
             .iter()
             .map(|c| {
                 format!(
-                    "PageColumn(id: {}, title: {}, isStatus: {})",
+                    "PageColumn(id: {}, title: {}, derived: {})",
                     literal(&c.id),
                     literal(&c.label),
-                    c.derived == Some(Derived::StatusWord)
+                    c.derived.map_or("nil", Derived::case)
                 )
             })
             .collect();
@@ -301,7 +301,8 @@ fn value(contract: &Contract, schema: &str, column: &Column, expand: Option<&str
             return "row.hostConfig.virtualNetwork.map { id in networks.first { $0.id == id }?.name ?? id } ?? \"\"".to_owned();
         }
         Some(Derived::Users) => {
-            return "String(machines.filter { machine in machine.hostConfig.mounts.contains { mount in if case .volume(let name, _) = mount { return name == row.name }; return false } }.count)".to_owned();
+            return "Format.names(machines.filter { $0.uses(volume: row.name) }.map(\\.name))"
+                .to_owned();
         }
         None => {}
     }
@@ -321,6 +322,8 @@ fn value(contract: &Contract, schema: &str, column: &Column, expand: Option<&str
     match (column.format, node.kind) {
         (Format::Bytes, _) => apply("Format.bytes"),
         (Format::ShortId, _) => apply("Format.shortID"),
+        (Format::Time, _) => apply("Format.time"),
+        (Format::Subnets, _) => apply("Format.subnets"),
         (Format::List, _) => format!("{access}.joined(separator: \", \")"),
         (Format::Text, Kind::String) if !node.nullable => access,
         (Format::Text, Kind::String) => format!("{access} ?? \"\""),

@@ -1,11 +1,10 @@
 import AppKit
 import ClankerdFFI
 
-/// The Networks, Volumes and Images pages: their add sheets and their deletes.
 extension MainWindowController {
     var canDeleteSelection: Bool {
         switch store.page {
-        case .volumes, .networks, .images: !content.selectedKeys.isEmpty
+        case .volumes, .networks, .images: !content.selectedKeys.isEmpty && !store.isRemoving
         default: false
         }
     }
@@ -22,15 +21,21 @@ extension MainWindowController {
     }
 
     @objc func newNetwork(_ sender: Any?) {
-        let sheet = ResourceFormSheet(spec: Forms.networkCreate, contentSize: NSSize(width: 460, height: 200), focus: Arguments.networkCreateName)
+        let sheet = ResourceFormSheet(spec: Forms.networkCreate, contentSize: NSSize(width: 460, height: 260), focus: Arguments.networkCreateName)
         let form = sheet.form
         let mode = form.control(Arguments.networkCreateMode, as: NetworkModePopUp.self)
         let interface = form.control(Arguments.networkCreateBridgeInterface, as: BridgeInterfacePopUp.self)
         let subnets = form.control(Arguments.networkCreateSubnet, as: SubnetFields.self)
+        sheet.hint("Up to 128 characters; 'none' is reserved.", below: Arguments.networkCreateName)
+        sheet.hint("Required. The interface must be active when a machine starts.", below: Arguments.networkCreateBridgeInterface)
+        let warning = sheet.hint(
+            "clankerd accepts this, but a host-only network with an IPv6 subnet always fails when a machine starts. Clear the IPv6 subnet or choose Shared.",
+            below: Arguments.networkCreateSubnet, color: .systemOrange)
         let showModeFields = {
             let bridged = mode.mode == .bridged
             form.setHidden(Arguments.networkCreateBridgeInterface, !bridged)
             form.setHidden(Arguments.networkCreateSubnet, bridged)
+            warning.isHidden = !(mode.mode == .hostOnly && !subnets.ipv6.stringValue.isEmpty)
         }
         form.isValid = { mode.mode != .bridged || interface.interface != nil }
         form.onEdit = showModeFields
@@ -46,14 +51,15 @@ extension MainWindowController {
     }
 
     @objc func pullImage(_ sender: Any?) {
-        let sheet = ResourceFormSheet(spec: Forms.imagePull, contentSize: NSSize(width: 460, height: 50), focus: Arguments.imagePullImage)
+        let sheet = ResourceFormSheet(spec: Forms.imagePull, contentSize: NSSize(width: 460, height: 70), focus: Arguments.imagePullImage)
+        sheet.hint("linux/arm64, anonymous registries. Always contacts the registry.", below: Arguments.imagePullImage)
         sheet.onConfirm = { [unowned self, unowned sheet] in
             let reference = sheet.text(Arguments.imagePullImage)
             sheet.runWork(
-                progress: ("Pulling \(reference)…", "No progress or cancel. If another process is pulling, this waits for it to finish first."),
+                progress: ("Pulling \(reference)…", "No progress or cancel. The window stays modal until the registry answers and the base disk is built."),
                 work: { await self.store.pullImage(reference) }
             ) { [weak self] pulled in
-                self?.reveal(pulled.id, on: .images)
+                self?.reveal(pulled.reference(typedAs: reference) ?? reference, on: .images)
             }
         }
         present(sheet)
@@ -61,24 +67,10 @@ extension MainWindowController {
 
     @objc func deleteSelection(_ sender: Any?) {
         guard canDeleteSelection, window?.attachedSheet == nil else { return }
-        let keys = content.selectedKeys
         switch store.page {
-        case .volumes:
-            let many = keys.count > 1
-            confirm(
-                AlertBuilder.destructive(
-                    id: "delete-volume", message: many ? "Delete \(keys.count) volumes?" : "Delete the volume “\(keys[0])”?",
-                    info: "All data on \(many ? "them is" : "it is") permanently deleted. You can’t undo this.",
-                    confirmTitle: MenuCommands.Edit.delete.label)
-            ) { [self] in remove(headline: { "“\($0)” cannot be deleted." }) { try $0.volumeRm(args: VolumeRmArgs(names: keys)) } }
-        case .networks:
-            let many = keys.count > 1
-            confirm(
-                AlertBuilder.destructive(
-                    id: "delete-network", message: many ? "Delete \(keys.count) networks?" : "Delete the network “\(keys[0])”?",
-                    info: "You can’t undo this.", confirmTitle: MenuCommands.Edit.delete.label)
-            ) { [self] in remove(headline: { "“\($0)” cannot be deleted." }) { try $0.networkRm(args: NetworkRmArgs(names: keys)) } }
-        case .images: removeImages(content.selectedRows)
+        case .volumes: delete(.volume, named: content.selectedKeys)
+        case .networks: delete(.network, named: content.selectedKeys)
+        case .images: removeImages(ImageRemoval(selecting: content.selectedRows, among: store.rows))
         default: break
         }
     }
@@ -89,78 +81,75 @@ extension MainWindowController {
         }
     }
 
-    private func remove(headline: @escaping (String) -> String, _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) {
-        Task {
-            for problem in await store.run(nil, on: [], call) {
-                var failed = PendingError(error: problem.error)
-                failed.headline = problem.target.map(headline)
-                showError(failed)
+    private func delete(_ resource: DeletableResource, named names: [String]) {
+        let many = names.count > 1
+        let alert = AlertBuilder.destructive(
+            id: "delete-\(resource.noun)", message: many ? "Delete \(names.count) \(resource.noun)s?" : "Delete the \(resource.noun) “\(names[0])”?",
+            info: resource.confirmationInfo(many: many), confirmTitle: MenuCommands.Edit.delete.label)
+        confirm(alert) { [self] in
+            Task {
+                for problem in await store.remove(resource, names: names) { showDeleteFailure(problem, of: resource) }
             }
         }
     }
 
-    /// A reference goes alone unless every reference of its image is selected: then the image goes by its ID.
-    private func removeImages(_ selected: [PageRow]) {
-        let all = content.rows
-        var arguments: [String] = []
-        var imageIDs: [String] = []
-        for id in Set(selected.map(\.group)).sorted() {
-            let chosen = selected.filter { $0.group == id }.map(\.key)
-            if chosen.count == all.filter({ $0.group == id }).count {
-                arguments.append(id)
-                imageIDs.append(id)
-            } else {
-                arguments += chosen
-            }
-        }
-        let partial = arguments.count > imageIDs.count
-        let label = { (argument: String) -> String in
-            let references = all.filter { $0.group == argument }.map(\.key)
-            if references.isEmpty { return argument }
-            return references.count == 1 ? references[0] : Format.shortID(argument)
-        }
-        let confirmation = AlertBuilder.destructive(
-            id: "remove-image", message: arguments.count == 1 ? "Remove “\(label(arguments[0]))”?" : "Remove \(arguments.count) images or references?",
-            info: partial
-                ? "Only a reference is removed where an image stays under another reference. Existing machines are not affected."
-                : "Existing machines are not affected.",
-            confirmTitle: "Remove Image")
-        confirm(confirmation) { [self] in
-            performImageRemoval(arguments, force: false, imageIDs: imageIDs, references: { id in all.filter { $0.group == id }.count })
+    private func machineNames(using resource: DeletableResource, named name: String) -> [String] {
+        switch resource {
+        case .volume: store.volume(named: name).map(store.machineNames(using:)) ?? []
+        case .network: store.network(named: name).map(store.machineNames(using:)) ?? []
         }
     }
 
-    private func performImageRemoval(_ arguments: [String], force: Bool, imageIDs: [String], references: @escaping (String) -> Int) {
+    private func showDeleteFailure(_ problem: Problem, of resource: DeletableResource) {
+        var failed = PendingError(error: problem.error)
+        failed.headline = problem.target.map { "“\($0)” cannot be deleted." }
+        if problem.error.kind == .conflict, let target = problem.target {
+            let machines = machineNames(using: resource, named: target)
+            if !machines.isEmpty { failed.info = resource.inUseInfo(by: machines) }
+        }
+        showError(failed)
+    }
+
+    private func removeImages(_ removal: ImageRemoval) {
+        guard !removal.isRefusedWithoutForce else {
+            removeImages(removal, force: false)
+            return
+        }
+        let single = removal.arguments.count == 1
+        let alert = AlertBuilder.destructive(
+            id: "remove-image", message: single ? "Remove “\(removal.label(of: removal.arguments[0]))”?" : "Remove \(removal.arguments.count) images or references?",
+            info: removalInfo(removal), confirmTitle: MenuCommands.Machine.remove.label)
+        confirm(alert) { [self] in removeImages(removal, force: false) }
+    }
+
+    private func removalInfo(_ removal: ImageRemoval) -> String {
+        let machines = "Existing machines are not affected."
+        if removal.arguments.count == 1, removal.imageIDs.isEmpty { return "Only this reference is removed; the image stays under its other reference. \(machines)" }
+        return removal.isPartial ? "Only a reference is removed where an image stays under another reference. \(machines)" : machines
+    }
+
+    private func removeImages(_ removal: ImageRemoval, force: Bool) {
         Task {
             do {
-                let operations = try await store.perform { try $0.imageRm(args: ImageRmArgs(force: force, images: arguments)) }
-                await store.refreshInBackground()
-                var refused: [String] = []
-                for operation in operations {
-                    guard let error = operation.error else { continue }
-                    if !force, error.kind == "Conflict", let target = operation.target, imageIDs.contains(target) {
-                        refused.append(target)
-                    } else {
-                        var failed = PendingError(error: PlainError(kind: error.kind, detail: error.message))
-                        failed.headline = operation.target.map { "“\($0)” cannot be removed." }
-                        showError(failed)
-                    }
+                let outcome = try await store.remove(removal, force: force)
+                for problem in outcome.failures {
+                    var failed = PendingError(error: problem.error)
+                    failed.headline = problem.target.map { "“\($0)” cannot be removed." }
+                    showError(failed)
                 }
-                if !refused.isEmpty { askForce(refused, references: references) }
+                if !outcome.refused.isEmpty { askForce(outcome.refused, in: removal) }
             } catch {
                 showError(PendingError(error: PlainError(error)))
             }
         }
     }
 
-    private func askForce(_ ids: [String], references: @escaping (String) -> Int) {
+    private func askForce(_ ids: [String], in removal: ImageRemoval) {
         let alert = AlertBuilder.destructive(
             id: "force-remove-image", message: ids.count == 1 ? "The image has several references." : "\(ids.count) images have several references.",
-            info: ids.map { "\(Format.shortID($0)) is tagged \(references($0)) times." }.joined(separator: " ")
+            info: ids.map { "\(Format.shortID($0)) is tagged \(removal.referenceCount(of: $0)) times." }.joined(separator: " ")
                 + " Force removes \(ids.count == 1 ? "the image" : "each image") with all its references.",
             confirmTitle: "Force Remove")
-        confirm(alert) { [self] in
-            performImageRemoval(ids, force: true, imageIDs: ids, references: references)
-        }
+        confirm(alert) { [self] in removeImages(removal.forcing(ids), force: true) }
     }
 }

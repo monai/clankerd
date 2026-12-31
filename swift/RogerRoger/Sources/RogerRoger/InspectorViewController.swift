@@ -1,7 +1,6 @@
 import AppKit
 import ClankerdFFI
 
-/// What the inspector shows details of; the case name is the id and message word.
 enum InspectorKind: CaseIterable {
     case machine, network, volume, image
 }
@@ -18,9 +17,17 @@ extension SidebarPage {
     }
 }
 
+extension SidebarPage {
+    func column(_ derived: DerivedColumn) -> PageColumn {
+        guard let column = columns.first(where: { $0.derived == derived }) else { preconditionFailure("\(self) has no \(derived) column") }
+        return column
+    }
+}
+
 final class InspectorViewController: NSViewController {
     private let store: EngineStore
     private var generation = 0
+    private var shown: (kind: InspectorKind, key: String)?
     private let message = NSTextField.message()
     private let views = Dictionary(
         uniqueKeysWithValues: InspectorKind.allCases.map { ($0, InspectorView(idPrefix: "inspector.\($0)", copyTitle: MenuCommands.Edit.copy.label)) })
@@ -56,7 +63,6 @@ final class InspectorViewController: NSViewController {
         view = scroll
     }
 
-    /// Shows the details of the rows with `keys` on `page`.
     func display(_ page: SidebarPage, keys: [String]) {
         _ = view
         generation += 1
@@ -68,16 +74,27 @@ final class InspectorViewController: NSViewController {
             show(message: keys.isEmpty ? "No \(kind) selected." : "\(keys.count) \(kind)s selected.", of: kind)
             return
         }
-        if kind == .machine, let record = store.inspected[key] {
-            show(machineSections(record), of: kind)
+        if let cached = cachedSections(of: kind, key) {
+            show(cached, of: kind)
+            shown = (kind, key)
             return
         }
+        guard kind == .machine else {
+            show(message: "No \(kind) selected.", of: kind)
+            return
+        }
+        if shown?.kind != kind || shown?.key != key { hideDetails() }
         let current = generation
         Task {
             do {
-                let found = try await sections(of: kind, key)
+                let found = try await store.inspect(key)
                 guard current == generation else { return }
-                if let found { show(found, of: kind) } else { show(message: "No \(kind) selected.", of: kind) }
+                if let found {
+                    show(machineSections(found), of: kind)
+                    shown = (kind, key)
+                } else {
+                    show(message: "No \(kind) selected.", of: kind)
+                }
             } catch {
                 guard current == generation else { return }
                 let plain = PlainError(error)
@@ -86,23 +103,18 @@ final class InspectorViewController: NSViewController {
         }
     }
 
-    /// `nil` when the row's record is gone.
-    private func sections(of kind: InspectorKind, _ key: String) async throws -> [InspectorSection]? {
+    private func cachedSections(of kind: InspectorKind, _ key: String) -> [InspectorSection]? {
         switch kind {
-        case .machine: try await store.inspect(key).map(machineSections)
+        case .machine: store.inspected[key].map(machineSections)
         case .network:
-            try await store.network(named: key).map { record in
-                NetworkInspector.sections(for: record) + [
-                    Self.usage(of: SidebarPage.networks, column: "members", machines: store.machines.filter { $0.hostConfig.virtualNetwork == record.id })
-                ]
+            store.network(named: key).map {
+                NetworkInspector.sections(for: $0) + [Self.usage(of: .networks, derived: .members, machines: store.machineNames(using: $0))]
             }
         case .volume:
-            try await store.volume(named: key).map { record in
-                VolumeInspector.sections(for: record) + [
-                    Self.usage(of: SidebarPage.volumes, column: "users", machines: store.machines.filter { $0.uses(volume: record.name) })
-                ]
+            store.volume(named: key).map {
+                VolumeInspector.sections(for: $0) + [Self.usage(of: .volumes, derived: .users, machines: store.machineNames(using: $0))]
             }
-        case .image: try await store.image(withID: key).map(ImageInspector.sections(for:))
+        case .image: store.image(withID: key).map(ImageInspector.sections(for:))
         }
     }
 
@@ -110,13 +122,19 @@ final class InspectorViewController: NSViewController {
         [MachineDiagnosis.section(for: record)].compactMap { $0 } + MachineInspector.sections(for: record)
     }
 
-    /// The machines that belong to the resource, under the page column that counts them.
-    private static func usage(of page: SidebarPage, column: String, machines: [MachineSummaryRecord]) -> InspectorSection {
-        let title = page.columns.first { $0.id == column }!.title
-        return InspectorSection(id: "usage", title: title, rows: InspectorRow.rows(id: "member", label: "", values: machines.map(\.name), indexed: true, empty: "No machines"))
+    private static func usage(of page: SidebarPage, derived: DerivedColumn, machines: [String]) -> InspectorSection {
+        InspectorSection(
+            id: "usage", title: page.column(derived).title,
+            rows: InspectorRow.rows(id: "member", label: "", values: machines, indexed: true, empty: "No machines"))
+    }
+
+    private func hideDetails() {
+        message.isHidden = true
+        views.values.forEach { $0.isHidden = true }
     }
 
     private func show(message text: String, of kind: InspectorKind?) {
+        shown = nil
         message.stringValue = text
         message.setAccessibilityIdentifier("inspector.\(kind.map { "\($0)" } ?? "none").empty")
         message.isHidden = false

@@ -9,7 +9,6 @@ private final class RowTable: NSTableView {
         return super.menu(for: event)
     }
 
-    /// The Delete key deletes the selection, as Edit ▸ Delete does.
     override func keyDown(with event: NSEvent) {
         let isDelete = event.keyCode == Self.deleteKey || event.keyCode == Self.forwardDeleteKey
         if !(isDelete && NSApp.sendAction(#selector(MainWindowController.deleteSelection), to: nil, from: self)) { super.keyDown(with: event) }
@@ -19,14 +18,26 @@ private final class RowTable: NSTableView {
     private static let forwardDeleteKey: UInt16 = 117
 }
 
+private final class PageTableColumn: NSTableColumn {
+    let column: PageColumn
+
+    init(_ column: PageColumn) {
+        self.column = column
+        super.init(identifier: NSUserInterfaceItemIdentifier(column.id))
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+}
+
 final class PageViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     let page: SidebarPage
     var onSelectionChange: () -> Void = {}
     private let store: EngineStore
     private let table = RowTable()
-    private(set) var rows: [PageRow] = []
+    private var rows: [PageRow] = []
     private let waiting = NSTextField.message("Waiting for another image operation to finish (an agent or the CLI may be pulling)…")
-    /// The key (or group) of the row to select once it appears; dropped after the next render or when the user selects.
+    /// The key of the row to select once it appears; dropped when found, when the user selects or once the page has loaded.
     private var revealKey: String?
     private var isRendering = false
 
@@ -40,11 +51,12 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
+        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         for column in page.columns {
-            let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
+            let tableColumn = PageTableColumn(column)
             tableColumn.title = column.title
-            if column.isStatus { tableColumn.width = 190 }
-            if page == .images, column.id == "reference" { tableColumn.width = 300 }
+            tableColumn.minWidth = 80
+            if column.derived == .statusWord { tableColumn.width = 190 }
             tableColumn.headerCell.setAccessibilityIdentifier("table.\(page.rawValue).column.\(column.id)")
             table.addTableColumn(tableColumn)
         }
@@ -75,6 +87,11 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         view = content
     }
 
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        table.sizeToFit()
+    }
+
     var selectedKeys: [String] {
         selectedRows.map(\.key)
     }
@@ -88,11 +105,11 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         defer { isRendering = false }
         let selected = Set(selectedKeys)
         rows = store.rows
-        waiting.isHidden = !(page == .images && rows.isEmpty && store.isLoadingSlowly)
+        waiting.isHidden = !(rows.isEmpty && store.isLoadingSlowly)
         table.reloadData()
         table.selectRowIndexes(IndexSet(rows.indices.filter { selected.contains(rows[$0].key) }), byExtendingSelection: false)
         revealPending()
-        revealKey = nil
+        if store.isLoaded { revealKey = nil }
         onSelectionChange()
     }
 
@@ -102,7 +119,7 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     private func revealPending() {
-        guard let key = revealKey, let row = rows.firstIndex(where: { $0.key == key || $0.group == key }) else { return }
+        guard let key = revealKey, let row = rows.firstIndex(where: { $0.key == key }) else { return }
         revealKey = nil
         table.selectRowIndexes([row], byExtendingSelection: false)
         table.scrollRowToVisible(row)
@@ -113,14 +130,14 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let id = tableColumn!.identifier.rawValue
-        let column = page.columns.first { $0.id == id }!
+        let column = (tableColumn as! PageTableColumn).column
+        let text = rows[row].cells[column.id]!
         let content: NSView
-        if column.isStatus {
+        if column.derived == .statusWord {
             let status = store.status(ofMachineNamed: rows[row].key)
-            content = StatusCell(word: status?.word ?? rows[row].cells[id]!, tone: status?.tone ?? .stopped)
+            content = StatusCell(word: status?.word ?? text, tone: status?.tone ?? .stopped)
         } else {
-            content = NSTextField(labelWithString: rows[row].cells[id]!)
+            content = NSTextField(labelWithString: text)
         }
         let cell = NSTableCellView()
         cell.addSubview(content)

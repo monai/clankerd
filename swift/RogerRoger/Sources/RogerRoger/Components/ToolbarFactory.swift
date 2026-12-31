@@ -108,7 +108,6 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         window.toolbar = toolbar
     }
 
-    /// The "+" item's name, its tooltip's text.
     var addLabel: String {
         didSet {
             guard let addItem else { return }

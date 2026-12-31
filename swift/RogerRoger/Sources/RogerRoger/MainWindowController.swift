@@ -31,7 +31,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         sidebar.onSelect = { [unowned self] page in
             content.show(page)
             window.title = page.title
-            if let add = addCommand(for: page) { toolbarFactory?.addLabel = add.command.label }
+            toolbarFactory?.addLabel = addCommand(for: page).command.label
         }
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
         sidebarItem.minimumThickness = 180
@@ -102,7 +102,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             groupLabel: "Machine", center: [start, stop, shell], extras: [kill],
             add: ToolbarAdd(
                 id: Self.addIdentifier, label: MenuCommands.File.newMachine.label,
-                primary: { [unowned self] in if let add = addCommand(for: store.page) { _ = perform(add.action, with: nil) } }, menu: nil),
+                primary: { [unowned self] in if let action = addCommand(for: store.page).action { _ = perform(action, with: nil) } }, menu: nil),
             validator: self)
         factory.install(on: window, identifier: "main", title: SidebarPage.machines.title, subtitle: "")
         toolbarFactory = factory
@@ -116,21 +116,20 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         eligibleMachines(command).map(\.name)
     }
 
-    /// The command the toolbar's "+" runs on `page`; pages without one leave it disabled.
-    private func addCommand(for page: SidebarPage) -> (command: MenuCommand, action: Selector)? {
+    private func addCommand(for page: SidebarPage) -> (command: MenuCommand, action: Selector?) {
         switch page {
         case .machines, .running: (MenuCommands.File.newMachine, #selector(newMachine))
         case .volumes: (MenuCommands.File.newVolume, #selector(newVolume))
         case .networks: (MenuCommands.File.newNetwork, #selector(newNetwork))
         case .images: (MenuCommands.File.pullImage, #selector(pullImage))
-        case .templates: nil
+        case .templates: (MenuCommands.File.newTemplate, nil)
         }
     }
 
     /// No command runs under a sheet.
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         guard window?.attachedSheet == nil else { return false }
-        if item.itemIdentifier.rawValue == Self.addIdentifier { return addCommand(for: store.page) != nil }
+        if item.itemIdentifier.rawValue == Self.addIdentifier { return addCommand(for: store.page).action != nil }
         return commandsByToolbarIdentifier[item.itemIdentifier.rawValue].map { !eligibleNames($0).isEmpty } ?? true
     }
 
@@ -252,7 +251,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
                         id: Forms.machineExec.id, heading: "\(Forms.machineExec.title) “\(name)”", combined: false, notes: nil, handle: handle
                     ) { [store] in await store.exec(args) }
                     presentCommand(sheet, handle)
-                case .failure(let failure) where failure.kind == "Conflict":
+                case .failure(let failure) where failure.kind == ErrorKind.conflict.rawValue:
                     form.close()
                     var failed = PendingError(error: PlainError(kind: failure.kind, detail: failure.message))
                     failed.startOf = name
@@ -365,7 +364,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             }
             return
         }
-        let alert = AlertBuilder.error(failed.error, headline: failed.headline, logsTitle: failed.logsOf == nil ? nil : MenuCommands.Machine.showLogs.label)
+        let alert = AlertBuilder.error(failed.error, headline: failed.headline, info: failed.info, logsTitle: failed.logsOf == nil ? nil : MenuCommands.Machine.showLogs.label)
         alert.beginSheetModal(for: window) { [weak self] response in
             // The alert's sheet is still attached while this runs.
             if response == .alertSecondButtonReturn, let name = failed.logsOf { Task { self?.presentLogs(of: name) } }
@@ -376,6 +375,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
 struct PendingError {
     let error: PlainError
     var headline: String?
+    var info: String?
     var logsOf: String?
     var startOf: String?
 }

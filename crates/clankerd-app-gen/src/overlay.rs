@@ -41,7 +41,6 @@ pub struct Page {
     pub key: Option<String>,
     #[serde(default)]
     pub args: BTreeMap<String, bool>,
-    /// A list field of the record that gets one row per element: the element is the row's key, the page `key` its group.
     pub expand: Option<String>,
     pub columns: Vec<Column>,
 }
@@ -67,6 +66,17 @@ pub enum Derived {
     NetworkName,
 }
 
+impl Derived {
+    pub fn case(self) -> &'static str {
+        match self {
+            Self::StatusWord => ".statusWord",
+            Self::Members => ".members",
+            Self::Users => ".users",
+            Self::NetworkName => ".networkName",
+        }
+    }
+}
+
 #[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Format {
@@ -75,6 +85,8 @@ pub enum Format {
     Bytes,
     List,
     ShortId,
+    Time,
+    Subnets,
 }
 
 #[derive(Deserialize)]

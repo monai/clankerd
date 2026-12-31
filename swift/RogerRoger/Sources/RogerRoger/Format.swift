@@ -39,6 +39,14 @@ enum Format {
         "\(subnet.address)/\(subnet.prefixLen)"
     }
 
+    static func subnets(_ subnets: [SubnetRecord]) -> String {
+        subnets.isEmpty ? "automatic" : subnets.map(subnet).joined(separator: ", ")
+    }
+
+    static func names(_ names: [String]) -> String {
+        names.isEmpty ? "—" : names.joined(separator: ", ")
+    }
+
     static func route(_ route: RouteRecord) -> String {
         "\(route.destination)/\(route.prefixLen)" + (route.gateway.map { " via \($0)" } ?? "") + " on \(route.interface)"
     }

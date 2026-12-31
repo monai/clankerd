@@ -47,10 +47,10 @@ enum AlertBuilder {
         return alert
     }
 
-    static func error(_ error: PlainError, headline: String? = nil, logsTitle: String? = nil) -> NSAlert {
+    static func error(_ error: PlainError, headline: String? = nil, info: String? = nil, logsTitle: String? = nil) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = headline ?? error.headline
-        alert.informativeText = error.detail.isEmpty ? error.text : "\(error.text)\n\n\(error.detail)"
+        alert.informativeText = info ?? (error.detail.isEmpty ? error.text : "\(error.text)\n\n\(error.detail)")
         alert.window.setAccessibilityIdentifier("alert.error")
         alert.addButton(withTitle: "OK").setAccessibilityIdentifier("alert.error.confirm")
         if let logsTitle { alert.addButton(withTitle: logsTitle).setAccessibilityIdentifier("alert.error.logs") }
