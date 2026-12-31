@@ -215,7 +215,7 @@
           "has": [
             "m3",
             "Failed",
-            "~removed"
+            "No machine named m3 (removed elsewhere)."
           ]
         }
       ],

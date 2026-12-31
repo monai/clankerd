@@ -35,6 +35,8 @@ pub struct Texts {
     pub image_tagged_twice: String,
     /// `{id}` is the image ID, `{count}` the number of references.
     pub image_tagged_many: String,
+    /// `{name}` is the machine a batch could not find.
+    pub machine_removed_elsewhere: String,
 }
 
 /// How an error of `kind` on `argument`'s value reads in the app. `{value}` is the value the error names.

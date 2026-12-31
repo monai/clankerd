@@ -11,6 +11,7 @@ min_memory = 134217728
 memory_raised = "⚠ clankerd raises this to {size}."
 image_tagged_twice = "{id} is tagged twice. Force removes the image with both references."
 image_tagged_many = "{id} is tagged {count} times. Force removes the image with all its references."
+machine_removed_elsewhere = "No machine named {name} (removed elsewhere)."
 
 [[diagnostics]]
 argument = "machine.create.name"

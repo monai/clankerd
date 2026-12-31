@@ -397,7 +397,10 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             let results = outcomes.map { outcome in
                 BatchResult(
                     target: outcome.target!, result: outcome.error == nil ? report.done : "Failed",
-                    error: outcome.error.map { report.runningInfo(of: outcome.target!, $0) ?? "\($0.headline). \($0.text)" } ?? "")
+                    error: outcome.error.map { error in
+                        if error.kind == .notFound { return Texts.machineRemovedElsewhere.replacingOccurrences(of: "{name}", with: outcome.target!) }
+                        return report.runningInfo(of: outcome.target!, error) ?? "\(error.headline). \(error.text)"
+                    } ?? "")
             }
             let title = "\(report.done) \(outcomes.count - failures.count) of \(outcomes.count) machines"
             BatchResultSheet.present(on: window!, id: "batch-result", title: title, results: results)

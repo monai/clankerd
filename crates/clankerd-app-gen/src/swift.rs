@@ -349,10 +349,11 @@ fn texts(overlay: &Overlay) -> String {
     let mut out = String::from("enum Texts {\n");
     let _ = writeln!(
         out,
-        "    static let memoryRaised = {}\n    static let imageTaggedTwice = {}\n    static let imageTaggedMany = {}\n}}\n",
+        "    static let memoryRaised = {}\n    static let imageTaggedTwice = {}\n    static let imageTaggedMany = {}\n    static let machineRemovedElsewhere = {}\n}}\n",
         literal(&overlay.texts.memory_raised),
         literal(&overlay.texts.image_tagged_twice),
-        literal(&overlay.texts.image_tagged_many)
+        literal(&overlay.texts.image_tagged_many),
+        literal(&overlay.texts.machine_removed_elsewhere)
     );
     out.push_str("struct DiagnosticText {\n    let argument: Argument\n    /// The engine's error kind.\n    let kind: String\n    /// `{value}` is the value the error names.\n    let text: String\n    /// The same finding, worded for while the user types.\n    let live: String?\n}\n\nenum DiagnosticTexts {\n    static let all = [\n");
     for rule in &overlay.diagnostics {

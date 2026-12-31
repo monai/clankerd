@@ -131,6 +131,7 @@ enum Texts {
     static let memoryRaised = "⚠ clankerd raises this to {size}."
     static let imageTaggedTwice = "{id} is tagged twice. Force removes the image with both references."
     static let imageTaggedMany = "{id} is tagged {count} times. Force removes the image with all its references."
+    static let machineRemovedElsewhere = "No machine named {name} (removed elsewhere)."
 }
 
 struct DiagnosticText {
