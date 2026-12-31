@@ -390,6 +390,65 @@
       "timeout": 20
     },
     {
+      "id": "s16-step-3-internal",
+      "title": "Advanced offers no control for the internal options: the hypervisor helper, the guest management environment and the test guest",
+      "criteria": "a/coverage global options --vmspawn, --guest-management-environment-source, --dev-guestd",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.app.settings"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Advanced",
+          "in": "settings"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "settings.advanced.state_dir"
+        },
+        {
+          "op": "gone",
+          "role": "AXStaticText",
+          "contains": "vmspawn"
+        },
+        {
+          "op": "gone",
+          "role": "AXStaticText",
+          "contains": "guest-management"
+        },
+        {
+          "op": "gone",
+          "role": "AXStaticText",
+          "contains": "guestd"
+        },
+        {
+          "op": "gone",
+          "role": "AXTextField",
+          "contains": "vmspawn"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "key",
+              "keys": "cmd+w"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "settings"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "s16-step-4",
       "title": "Network Helper pane: status, installed version and app version (helper not installed)",
       "criteria": "a/s16 step 4; ticket 13 Network helper pane",
