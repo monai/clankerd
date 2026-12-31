@@ -11,8 +11,8 @@ struct TemplateNetwork: Codable, Equatable {
     }
 
     var description: String {
-        if mode == .bridged { return "bridged on \(bridgeInterface ?? "an interface")" }
-        return "\(mode.contractValue), \(subnets.isEmpty ? "automatic subnet" : "subnet \(subnets.joined(separator: ", "))")"
+        if mode == .bridged { return "Bridged on \(bridgeInterface ?? "an interface")" }
+        return "\(mode.contractValue.prefix(1).uppercased() + mode.contractValue.dropFirst()), \(subnets.isEmpty ? "automatic subnet" : "subnet \(subnets.joined(separator: ", "))")"
     }
 }
 
