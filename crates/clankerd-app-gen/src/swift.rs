@@ -355,15 +355,13 @@ fn texts(overlay: &Overlay) -> String {
         literal(&overlay.texts.image_tagged_many),
         literal(&overlay.texts.machine_removed_elsewhere)
     );
-    out.push_str("struct DiagnosticText {\n    let argument: Argument\n    /// The engine's error kind.\n    let kind: String\n    /// `{value}` is the value the error names.\n    let text: String\n    /// The same finding, worded for while the user types.\n    let live: String?\n}\n\nenum DiagnosticTexts {\n    static let all = [\n");
+    out.push_str("struct DiagnosticText {\n    let argument: Argument\n    /// `{value}` is the value the finding names.\n    let live: String\n}\n\nenum DiagnosticTexts {\n    static let all = [\n");
     for rule in &overlay.diagnostics {
         let _ = writeln!(
             out,
-            "        DiagnosticText(argument: Arguments.{}, kind: {}, text: {}, live: {}),",
+            "        DiagnosticText(argument: Arguments.{}, live: {}),",
             camel(&rule.argument.replace('.', "_")),
-            literal(&rule.kind),
-            literal(&rule.text),
-            rule.live.as_deref().map_or("nil".to_owned(), literal)
+            literal(&rule.live)
         );
     }
     out.push_str("    ]\n}\n\n");

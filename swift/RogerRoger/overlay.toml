@@ -15,14 +15,7 @@ machine_removed_elsewhere = "No machine named {name} (removed elsewhere)."
 
 [[diagnostics]]
 argument = "machine.create.name"
-kind = "Conflict"
-text = "A machine named “{value}” already exists. Choose another name."
 live = "Another machine is named “{value}”."
-
-[[diagnostics]]
-argument = "machine.create.mount"
-kind = "InvalidParameter"
-text = "“{value}” is not a folder. It must exist at create and at every start."
 
 [status_words]
 workload_exited = "Running — workload exited"

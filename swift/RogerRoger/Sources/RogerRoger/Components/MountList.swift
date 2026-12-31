@@ -212,12 +212,6 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         mounts += urls.map { Mount(kind: .bind, source: $0.path, target: "/mnt/" + $0.lastPathComponent) }
         refresh()
     }
-
-    /// Selects the bind of folder `source`.
-    func selectBind(of source: String) {
-        guard let row = mounts.firstIndex(where: { $0.kind == .bind && $0.source == source }) else { return }
-        table.selectRowIndexes([row], byExtendingSelection: false)
-    }
 }
 
 /// A bordered list that accepts dropped folders anywhere on it and highlights while a drag is over it.

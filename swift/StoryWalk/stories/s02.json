@@ -865,22 +865,6 @@
       ]
     },
     {
-      "id": "s02-step-9-words",
-      "title": "The conflict reads in plain words: A machine named “clankerd” already exists. Choose another name.",
-      "criteria": "a/s02 step 9",
-      "expect": [
-        {
-          "op": "value",
-          "id": "sheet.machine.create.error",
-          "contains": "already exists. Choose another name."
-        }
-      ],
-      "continue": true,
-      "show": [
-        "sheet.machine.create"
-      ]
-    },
-    {
       "id": "s02-step-10",
       "title": "Variant: a source folder is missing; Create stays on the sheet with a plain rejection",
       "criteria": "a/s02 step 10",
@@ -930,44 +914,12 @@
       ],
       "expect": [
         {
-          "op": "value",
-          "id": "sheet.machine.create.error",
-          "contains": "is not a folder"
+          "op": "exists",
+          "id": "sheet.machine.create.error"
         }
       ],
       "show": [
         "sheet.machine.create"
-      ]
-    },
-    {
-      "id": "s02-step-10-words",
-      "title": "The error names the folder: “…/gone” is not a folder. It must exist at create and at every start.",
-      "criteria": "a/s02 step 10",
-      "expect": [
-        {
-          "op": "value",
-          "id": "sheet.machine.create.error",
-          "contains": "is not a folder"
-        }
-      ],
-      "continue": true,
-      "show": [
-        "sheet.machine.create"
-      ]
-    },
-    {
-      "id": "s02-step-10-row",
-      "title": "The offending mount row is selected; nothing was created",
-      "criteria": "a/s02 step 10",
-      "do": [],
-      "expect": [
-        {
-          "op": "rows",
-          "table": "machine.create.mount",
-          "selected": [
-            "/private$R/src/gone"
-          ]
-        }
       ],
       "cli": [
         {
@@ -979,10 +931,6 @@
           "jq": "length",
           "equals": "1"
         }
-      ],
-      "continue": true,
-      "show": [
-        "machine.create.mount"
       ]
     },
     {

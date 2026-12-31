@@ -436,27 +436,6 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
         form.showError(text)
     }
 
-    /// Words a failure with the overlay's text for the input it names, and selects that mount row; any other failure reads in plain words.
-    func show(_ failure: Failure) {
-        for rule in DiagnosticTexts.all where rule.kind == failure.kind {
-            guard let value = values(of: rule.argument).first(where: { !$0.isEmpty && failure.message.contains($0) }) else { continue }
-            showFailure(rule.text.replacingOccurrences(of: "{value}", with: value))
-            if rule.argument.id == arguments.mount.id { control(arguments.mount, MountList.self).selectBind(of: value) }
-            return
-        }
-        showFailure(failure.plain)
-    }
-
-    /// What the form holds for `argument`, as the engine's messages quote it; nothing for another form's argument.
-    private func values(of argument: Argument) -> [String] {
-        if case .update = mode { return [] }
-        switch argument.id {
-        case arguments.name.id: return [control(arguments.name, NSTextField.self).stringValue.trimmingCharacters(in: .whitespaces)]
-        case arguments.mount.id: return mounts.filter { $0.kind == .bind }.map(\.source)
-        default: return []
-        }
-    }
-
     private func isOn(_ argument: Argument) -> Bool {
         control(argument, NSButton.self).state == .on
     }

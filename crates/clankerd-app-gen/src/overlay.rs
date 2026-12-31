@@ -39,15 +39,12 @@ pub struct Texts {
     pub machine_removed_elsewhere: String,
 }
 
-/// How an error of `kind` on `argument`'s value reads in the app. `{value}` is the value the error names.
+/// How a finding on `argument`'s value reads while the user types. `{value}` is the value it names.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DiagnosticText {
     pub argument: String,
-    pub kind: String,
-    pub text: String,
-    /// The same finding shown while the user types, when the app can know it before the call.
-    pub live: Option<String>,
+    pub live: String,
 }
 
 #[derive(Deserialize)]

@@ -136,18 +136,13 @@ enum Texts {
 
 struct DiagnosticText {
     let argument: Argument
-    /// The engine's error kind.
-    let kind: String
-    /// `{value}` is the value the error names.
-    let text: String
-    /// The same finding, worded for while the user types.
-    let live: String?
+    /// `{value}` is the value the finding names.
+    let live: String
 }
 
 enum DiagnosticTexts {
     static let all = [
-        DiagnosticText(argument: Arguments.machineCreateName, kind: "Conflict", text: "A machine named “{value}” already exists. Choose another name.", live: "Another machine is named “{value}”."),
-        DiagnosticText(argument: Arguments.machineCreateMount, kind: "InvalidParameter", text: "“{value}” is not a folder. It must exist at create and at every start.", live: nil),
+        DiagnosticText(argument: Arguments.machineCreateName, live: "Another machine is named “{value}”."),
     ]
 }
 
