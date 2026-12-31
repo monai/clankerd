@@ -316,10 +316,12 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
             if isFirstLoad, let name = savedNetwork, name != NetworkPopUp.none, !names.contains(name) { networkFields?.newName.stringValue = name }
             network.show(networks: names, new: savedNetwork)
             if isFirstLoad, let name = savedNetwork { try network.select(named: name) }
-            let images = control(arguments.image, NSComboBox.self)
-            images.removeAllItems()
-            images.addItems(withObjectValues: loaded.references)
-            showImageDefaults()
+            if case .update = mode {} else {
+                let images = control(arguments.image, NSComboBox.self)
+                images.removeAllItems()
+                images.addItems(withObjectValues: loaded.references)
+                showImageDefaults()
+            }
             showHints()
             form.revalidate()
         } catch {
