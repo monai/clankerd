@@ -105,5 +105,8 @@ fn an_inspector_field_the_contract_lacks_fails_naming_it() {
 fn two_inspector_sections_with_one_id_fail_naming_it() {
     let overlay = OVERLAY.replace("id = \"virtual-network\"\n", "");
     let error = generate_with(&overlay).unwrap_err();
-    assert!(error.contains("repeats the section id `network`"), "{error}");
+    assert!(
+        error.contains("repeats the section id `network`"),
+        "{error}"
+    );
 }
