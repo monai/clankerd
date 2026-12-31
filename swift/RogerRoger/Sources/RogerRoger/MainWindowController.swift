@@ -89,17 +89,18 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         let stop = button(machine.stop, "stop.fill", #selector(stopMachine))
         let shell = button(machine.shell, "terminal", #selector(openShell))
         let kill = button(machine.kill, "xmark.octagon", #selector(killMachine))
+        let remove = button(machine.remove, "trash", #selector(removeMachine))
         commandsBySelector = [
             #selector(startMachine): machine.start, #selector(stopMachine): machine.stop,
             #selector(stopMachineWithTimeout): machine.stopWithTimeout, #selector(killMachine): machine.kill,
             #selector(showLogs): machine.showLogs, #selector(openShell): machine.shell,
             #selector(runCommandInMachine): machine.runCommand, #selector(editMachine): machine.edit,
-            #selector(reimageMachine): machine.reimage,
+            #selector(reimageMachine): machine.reimage, #selector(removeMachine): machine.remove,
         ]
         commandsByToolbarIdentifier = Dictionary(
-            uniqueKeysWithValues: [machine.start, machine.stop, machine.shell, machine.kill].map { ($0.toolbarIdentifier, $0) })
+            uniqueKeysWithValues: [machine.start, machine.stop, machine.shell, machine.kill, machine.remove].map { ($0.toolbarIdentifier, $0) })
         let factory = ToolbarFactory(
-            groupLabel: "Machine", center: [start, stop, shell], extras: [kill],
+            groupLabel: "Machine", center: [start, stop, shell], extras: [kill, remove], centerOnly: [remove.id],
             add: ToolbarAdd(
                 id: Self.addIdentifier, label: MenuCommands.File.newMachine.label,
                 primary: { [unowned self] in if let action = addCommand(for: store.page).action { _ = perform(action, with: nil) } }, menu: nil),
@@ -130,12 +131,14 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         guard window?.attachedSheet == nil else { return false }
         if item.itemIdentifier.rawValue == Self.addIdentifier { return addCommand(for: store.page).action != nil }
+        if item.itemIdentifier.rawValue == MenuCommands.Machine.remove.toolbarIdentifier, store.isRemoving { return false }
         return commandsByToolbarIdentifier[item.itemIdentifier.rawValue].map { !eligibleNames($0).isEmpty } ?? true
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard window?.attachedSheet == nil else { return false }
         if item.action == #selector(deleteSelection) { return canDeleteSelection }
+        if item.action == #selector(removeMachine), store.isRemoving { return false }
         return item.action.flatMap { commandsBySelector[$0] }.map { !eligibleNames($0).isEmpty } ?? true
     }
 
@@ -328,12 +331,63 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
 
     private func stop(_ command: MenuCommand, timeout: UInt64?, on names: [String]? = nil) {
         let names = names ?? eligibleNames(command)
-        perform(StatusWord.stopping, on: names) { try $0.machineStop(args: MachineStopArgs(time: timeout, machines: names)) }
+        Task {
+            let outcomes = await store.run(StatusWord.stopping, on: names) { try $0.machineStop(args: MachineStopArgs(time: timeout, machines: names)) }
+            report(outcomes, title: "Stopped \(outcomes.count - outcomes.failures.count) of \(outcomes.count) machines", failuresOnly: true)
+        }
+    }
+
+    @objc func removeMachine(_ sender: Any?) {
+        let machines = eligibleMachines(MenuCommands.Machine.remove)
+        guard !machines.isEmpty, window?.attachedSheet == nil, !store.isRemoving else { return }
+        let names = machines.map(\.name)
+        let running = machines.filter(\.isRunning).map(\.name)
+        let force = NSButton(checkboxWithTitle: "\(Arguments.machineRmForce.label): stop running machines first", target: nil, action: nil)
+        force.setAccessibilityIdentifier("alert.remove-machine.force")
+        var info = "\(names.count == 1 ? "Its root disk is" : "Their root disks are") deleted. Named volumes and host folders are kept."
+        if names.count > 1 { info = "\(names.joined(separator: ", ")). \(info)" }
+        if !running.isEmpty { info += " \(running.joined(separator: ", ")) \(running.count == 1 ? "is" : "are") running." }
+        let alert = AlertBuilder.destructive(
+            id: "remove-machine", message: names.count == 1 ? "Remove “\(names[0])”?" : "Remove \(names.count) machines?",
+            info: info, confirmTitle: MenuCommands.Machine.remove.label, accessory: running.isEmpty ? nil : force)
+        alert.beginSheetModal(for: window!) { [self] response in
+            guard response == .alertSecondButtonReturn else { return }
+            let forced = force.state == .on
+            Task {
+                let outcomes = await store.removeMachines(names, force: forced)
+                report(outcomes, title: "Removed \(outcomes.count - outcomes.failures.count) of \(outcomes.count) machines", failuresOnly: false, removing: true)
+            }
+        }
+    }
+
+    /// A batch of several targets gets the result sheet; one target's failure is an alert.
+    private func report(_ outcomes: [Outcome], title: String, failuresOnly: Bool, removing: Bool = false) {
+        guard let window else { return }
+        let failures = outcomes.failures
+        if outcomes.count > 1, outcomes.allSatisfy({ $0.target != nil }), !(failuresOnly && failures.isEmpty) {
+            let results = outcomes.map { BatchResult(target: $0.target!, error: $0.error.map { Self.resultText($0, removing: removing) }) }
+            BatchResultSheet.present(on: window, id: "batch-result", title: title, results: results)
+            return
+        }
+        for problem in failures {
+            var failed = PendingError(error: problem.error)
+            if removing, let target = problem.target {
+                failed.headline = "“\(target)” cannot be removed."
+                if problem.error.kind == .conflict { failed.info = Self.runningText }
+            }
+            showError(failed)
+        }
+    }
+
+    private static let runningText = "Not stopped: it is running. Stop it, or remove with Force."
+
+    private static func resultText(_ error: PlainError, removing: Bool) -> String {
+        removing && error.kind == .conflict ? runningText : "\(error.headline). \(error.text)"
     }
 
     private func perform(_ word: String?, on names: [String], startFailed: Bool = false, _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) {
         Task {
-            for problem in await store.run(word, on: names, call) {
+            for problem in await store.run(word, on: names, call).failures {
                 var failed = PendingError(error: problem.error)
                 if startFailed, let name = problem.target {
                     failed.headline = "“\(name)” did not start."

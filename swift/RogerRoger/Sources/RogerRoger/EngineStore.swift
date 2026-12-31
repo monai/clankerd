@@ -21,6 +21,18 @@ struct Problem {
     let error: PlainError
 }
 
+/// One target's result of a batch; a call that failed as a whole has no target.
+struct Outcome {
+    let target: String?
+    let error: PlainError?
+}
+
+extension Array where Element == Outcome {
+    var failures: [Problem] {
+        compactMap { outcome in outcome.error.map { Problem(target: outcome.target, error: $0) } }
+    }
+}
+
 struct CommandHandle: Sendable {
     let chunks: AsyncThrowingStream<OutputChunk, any Error>
     let interrupt: (@Sendable () throws -> Void)?
@@ -171,30 +183,34 @@ final class EngineStore {
         reportInBackground(failure)
     }
 
-    func run(_ word: String?, on names: [String], _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) async -> [Problem] {
+    func run(_ word: String?, on names: [String], _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) async -> [Outcome] {
         let owned = word == nil ? [] : names
         if let word { owned.forEach { pending[$0] = word } }
         notify()
-        var failures: [Problem]
+        let outcomes: [Outcome]
         do {
-            let operations = try await perform(call)
-            failures = operations.compactMap { operation in
-                guard let error = operation.error else { return nil }
-                return Problem(target: operation.target, error: PlainError(kind: error.kind, detail: error.message))
+            outcomes = try await perform(call).map { operation in
+                Outcome(target: operation.target, error: operation.error.map { PlainError(kind: $0.kind, detail: $0.message) })
             }
         } catch {
-            failures = [Problem(target: nil, error: PlainError(error))]
+            outcomes = [Outcome(target: nil, error: PlainError(error))]
         }
         owned.forEach { pending[$0] = nil }
         await refreshInBackground()
         notify()
-        return failures
+        return outcomes
     }
 
     func remove(_ resource: DeletableResource, names: [String]) async -> [Problem] {
         isRemoving = true
         defer { isRemoving = false }
-        return await run(nil, on: []) { try resource.remove(names, with: $0) }
+        return await run(nil, on: []) { try resource.remove(names, with: $0) }.failures
+    }
+
+    func removeMachines(_ names: [String], force: Bool) async -> [Outcome] {
+        isRemoving = true
+        defer { isRemoving = false }
+        return await run(nil, on: []) { try $0.machineRm(args: MachineRmArgs(force: force, machines: names)) }
     }
 
     func remove(_ removal: ImageRemoval, force: Bool) async throws -> ImageRemovalOutcome {
@@ -229,8 +245,8 @@ final class EngineStore {
         switch await createMachine(args) {
         case .failure(let failure): return .failure(failure)
         case .success(let name):
-            let problems = await run(StatusWord.starting, on: [name]) { try $0.machineStart(args: MachineStartArgs(machines: [name])) }
-            return .success(StartedMachine(name: name, startFailure: problems.first?.error))
+            let outcomes = await run(StatusWord.starting, on: [name]) { try $0.machineStart(args: MachineStartArgs(machines: [name])) }
+            return .success(StartedMachine(name: name, startFailure: outcomes.failures.first?.error))
         }
     }
 

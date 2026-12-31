@@ -1,11 +1,12 @@
 import AppKit
 
 enum AlertBuilder {
-    static func destructive(id: String, message: String, info: String, confirmTitle: String) -> NSAlert {
+    static func destructive(id: String, message: String, info: String, confirmTitle: String, accessory: NSView? = nil) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = message
         alert.informativeText = info
+        alert.accessoryView = accessory
         alert.window.setAccessibilityIdentifier("alert.\(id)")
         let cancel = alert.addButton(withTitle: "Cancel")
         cancel.keyEquivalent = "\r"

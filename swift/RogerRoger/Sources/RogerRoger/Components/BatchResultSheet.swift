@@ -27,8 +27,10 @@ final class BatchResultSheet: NSObject, NSTableViewDataSource, NSTableViewDelega
         for (column, title) in [("target", "Target"), ("result", "Result")] {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column))
             tableColumn.title = title
+            tableColumn.width = column == "target" ? 110 : 440
             table.addTableColumn(tableColumn)
         }
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.setAccessibilityIdentifier("sheet.\(id).table")
         table.dataSource = sheet
         table.delegate = sheet
@@ -42,7 +44,7 @@ final class BatchResultSheet: NSObject, NSTableViewDataSource, NSTableViewDelega
         let content = verticalStack([heading, scroll, done], spacing: 12)
         content.alignment = .trailing
         content.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
-        scroll.widthAnchor.constraint(equalToConstant: 380).isActive = true
+        scroll.widthAnchor.constraint(equalToConstant: 560).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 140).isActive = true
         heading.widthAnchor.constraint(equalTo: scroll.widthAnchor).isActive = true
         window.contentView = content

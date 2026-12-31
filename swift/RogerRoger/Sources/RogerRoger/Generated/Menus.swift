@@ -99,6 +99,9 @@ extension MenuCommand {
         case ("machine", "reimage"):
             let matching = machines.filter { pending[$0.name] == nil && ["created", "running", "exited", "dead"].contains($0.state.status) }
             return machines.count == 1 ? matching : []
+        case ("machine", "remove"):
+            let matching = machines.filter { pending[$0.name] == nil && ["created", "running", "exited", "dead"].contains($0.state.status) }
+            return matching
         default: return machines
         }
     }
@@ -203,7 +206,7 @@ enum GeneratedMenus {
             item("Reimage…", id: "\(prefix).reimage", selector: Selector(("reimageMachine:"))),
             item("Save as Template…", id: "\(prefix).save_as_template"),
             NSMenuItem.separator(),
-            item("Remove", id: "\(prefix).remove", key: "\u{8}", modifiers: [.command]),
+            item("Remove", id: "\(prefix).remove", selector: Selector(("removeMachine:")), key: "\u{8}", modifiers: [.command]),
         ]
     }
 

@@ -77,6 +77,7 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
 
     private let center: [ToolbarButton]
     private let extras: [ToolbarButton]
+    private let centerOnly: Set<String>
     private let addSpec: ToolbarAdd
     private let groupLabel: String
     private weak var validator: NSToolbarItemValidation?
@@ -84,10 +85,11 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
     private weak var addControl: NSView?
     private weak var window: NSWindow?
 
-    init(groupLabel: String, center: [ToolbarButton], extras: [ToolbarButton], add: ToolbarAdd, validator: NSToolbarItemValidation) {
+    init(groupLabel: String, center: [ToolbarButton], extras: [ToolbarButton], centerOnly: Set<String>, add: ToolbarAdd, validator: NSToolbarItemValidation) {
         self.groupLabel = groupLabel
         self.center = center
         self.extras = extras
+        self.centerOnly = centerOnly
         addSpec = add
         addLabel = add.label
         addMenu = add.menu
@@ -141,8 +143,17 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         case .toggleSidebar: item.view?.setAccessibilityIdentifier(Self.sidebar)
         case .toggleInspector: item.view?.setAccessibilityIdentifier(Self.inspector)
         case NSToolbarItem.Identifier(addSpec.id): DispatchQueue.main.async { [weak self] in self?.identifyAdd() }
+        case let id where centerOnly.contains(id.rawValue): DispatchQueue.main.async { [weak self] in self?.keepCentered(id) }
         default: break
         }
+    }
+
+    private func keepCentered(_ id: NSToolbarItem.Identifier) {
+        guard let toolbar = window?.toolbar else { return }
+        let ids = toolbar.items.map(\.itemIdentifier)
+        guard let index = ids.firstIndex(of: id), let space = ids.firstIndex(of: .flexibleSpace), index > space else { return }
+        toolbar.removeItem(at: index)
+        toolbar.insertItem(withItemIdentifier: id, at: space)
     }
 
     /// NSMenuToolbarItem has no view of its own: its control is the toolbar's only one that is no button, no field and has no id yet.

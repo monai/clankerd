@@ -187,7 +187,7 @@ items = [
     { id = "reimage", label = "Reimage…", selector = "reimageMachine:", actions = ["machine.reimage"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true } },
     { id = "save_as_template", label = "Save as Template…", actions = ["machine.inspect", "network.inspect", "volume.inspect"] },
     { separator = true },
-    { id = "remove", label = "Remove", key = "cmd+backspace", actions = ["machine.rm"] },
+    { id = "remove", label = "Remove", key = "cmd+backspace", selector = "removeMachine:", actions = ["machine.rm"], selection = { statuses = ["created", "running", "exited", "dead"] } },
 ]
 
 [[menus]]
