@@ -1,8 +1,29 @@
 import AppKit
 
+final class SettingsTabs: NSTabViewController {
+    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: tabViewItem)
+        fitWindow()
+    }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        fitWindow()
+    }
+
+    private func fitWindow() {
+        guard let window = view.window, tabViewItems.indices.contains(selectedTabViewItemIndex),
+            let pane = tabViewItems[selectedTabViewItemIndex].viewController else { return }
+        pane.view.layoutSubtreeIfNeeded()
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: pane.view.fittingSize))
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        window.setFrame(frame, display: true, animate: window.isVisible)
+    }
+}
+
 final class SettingsWindowController: NSWindowController {
     init(store: EngineStore) {
-        let tabs = NSTabViewController()
+        let tabs = SettingsTabs()
         tabs.tabStyle = .toolbar
         let panes: [(String, String, String, NSViewController)] = [
             ("general", "General", "gearshape", GeneralPane(store: store)),
@@ -34,7 +55,6 @@ final class SettingsWindowController: NSWindowController {
     }
 }
 
-/// A pane lays its rows out in a grid under a fixed width.
 class SettingsPane: NSViewController {
     let store: EngineStore
     let grid = NSGridView()
@@ -64,7 +84,14 @@ class SettingsPane: NSViewController {
         build()
     }
 
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        reload()
+    }
+
     func build() {}
+
+    func reload() {}
 
     func row(_ title: String, _ views: [NSView]) {
         let label = NSTextField(labelWithString: title)
@@ -75,10 +102,11 @@ class SettingsPane: NSViewController {
         row.rowAlignment = .firstBaseline
     }
 
-    func note(_ field: NSTextField) {
+    @discardableResult
+    func note(_ field: NSTextField) -> NSGridRow {
+        field.preferredMaxLayoutWidth = 400
         field.setContentCompressionResistancePriority(.required, for: .vertical)
-        let row = grid.addRow(with: [NSGridCell.emptyContentView, field])
-        row.cell(at: 1).row?.topPadding = 0
+        return grid.addRow(with: [NSGridCell.emptyContentView, field])
     }
 }
 
@@ -91,18 +119,33 @@ final class GeneralPane: SettingsPane {
             item.representedObject = seconds
             popUp.menu?.addItem(item)
         }
-        popUp.select(popUp.item(representing: AppSettings.refreshInterval) ?? popUp.item(representing: Constants.refreshInterval))
         popUp.target = self
         popUp.action = #selector(changed)
         popUp.setAccessibilityIdentifier("settings.general.refresh_interval")
         popUp.setAccessibilityLabel("Refresh every")
         row("Refresh every:", [popUp])
         note(NSTextField.message("Machine changes made by the CLI or an agent show up within this time. View ▸ Reload refreshes now."))
+        let restore = NSButton(title: "Restore Defaults", target: self, action: #selector(restoreDefaults))
+        restore.setAccessibilityIdentifier("settings.general.restore")
+        row("", [restore])
+        note(NSTextField.message("Restores every setting, including registries and folders."))
+        reload()
+    }
+
+    override func reload() {
+        popUp.select(popUp.item(representing: AppSettings.refreshInterval))
     }
 
     @objc private func changed() {
         AppSettings.refreshInterval = popUp.selectedItem?.representedObject as! TimeInterval
         store.scheduleRefreshes()
+    }
+
+    @objc private func restoreDefaults() {
+        AppSettings.restoreDefaults()
+        store.scheduleRefreshes()
+        store.reopenEngine()
+        reload()
     }
 }
 
@@ -117,24 +160,43 @@ final class RegistryList: PairTable {
     var hosts: [String] {
         rows.map { $0.0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
+
+    override func errorText() -> String? {
+        let invalid = hosts.first { !Self.isHostAndPort($0) }
+        return invalid.map { "“\($0)” is not a host or host:port." }
+    }
+
+    private static let pattern = try! NSRegularExpression(pattern: "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:([0-9]{1,5}))?$")
+
+    private static func isHostAndPort(_ text: String) -> Bool {
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = pattern.firstMatch(in: text, range: range) else { return false }
+        guard let portRange = Range(match.range(at: 3), in: text) else { return true }
+        return (1...65535).contains(Int(text[portRange])!)
+    }
 }
 
 final class RegistriesPane: SettingsPane {
     private var reopen: Task<Void, Never>?
+    private let list = RegistryList(hosts: AppSettings.insecureRegistries)
 
     override func build() {
-        let list = RegistryList(hosts: AppSettings.insecureRegistries)
         list.exposeAsGroup("settings.registries.list")
-        list.onChange = { [unowned self, unowned list] in
+        list.onChange = { [weak self, weak list] in
+            guard let self, let list, list.isValid, list.hosts != AppSettings.insecureRegistries else { return }
             AppSettings.insecureRegistries = list.hosts
             reopen?.cancel()
             reopen = Task {
                 try? await Task.sleep(for: .seconds(1))
-                if !Task.isCancelled { store.reopenEngine() }
+                if !Task.isCancelled { self.store.reopenEngine() }
             }
         }
         row("Plain HTTP:", [list])
         note(NSTextField.message("Pulls from these registries use HTTP instead of HTTPS."))
+    }
+
+    override func reload() {
+        list.load(AppSettings.insecureRegistries.map { ($0, "") })
     }
 }
 
@@ -152,10 +214,11 @@ final class AdvancedPane: SettingsPane, NSTextFieldDelegate {
         Folder(id: "cache_dir", title: "Cache folder:", get: { AppSettings.cacheDir }, set: { AppSettings.cacheDir = $0 }),
         Folder(id: "runtime_dir", title: "Runtime folder:", get: { AppSettings.runtimeDir }, set: { AppSettings.runtimeDir = $0 }),
     ]
+    private let errorLabel = NSTextField.message(color: .systemRed)
+    private var errorRow: NSGridRow?
 
     override func build() {
         for (index, folder) in folders.enumerated() {
-            folder.field.stringValue = folder.get() ?? ""
             folder.field.placeholderString = "Default"
             folder.field.delegate = self
             folder.field.tag = index
@@ -166,10 +229,15 @@ final class AdvancedPane: SettingsPane, NSTextFieldDelegate {
             choose.setAccessibilityIdentifier("settings.advanced.\(folder.id).choose")
             row(folder.title, [folder.field, choose])
         }
-        let restore = NSButton(title: "Restore Defaults", target: self, action: #selector(restoreDefaults))
-        restore.setAccessibilityIdentifier("settings.advanced.restore")
-        row("", [restore])
+        errorLabel.setAccessibilityIdentifier("settings.advanced.error")
+        errorRow = note(errorLabel)
         note(NSTextField.message("An empty field uses the default. These apply to this app only; the command line tools keep their own. Keep the runtime path short: it holds Unix sockets."))
+        reload()
+    }
+
+    override func reload() {
+        for folder in folders { folder.field.stringValue = folder.get() ?? "" }
+        show(error: nil)
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
@@ -177,12 +245,22 @@ final class AdvancedPane: SettingsPane, NSTextFieldDelegate {
         apply(folders[field.tag], field.stringValue)
     }
 
+    private func show(error: String?) {
+        errorLabel.stringValue = error ?? ""
+        errorRow?.isHidden = error == nil
+    }
+
     private func apply(_ folder: Folder, _ text: String) {
-        let path = text.trimmingCharacters(in: .whitespaces)
-        let value = path.isEmpty ? nil : path
-        guard value != folder.get() else { return }
-        folder.set(value)
-        store.reopenEngine()
+        do {
+            let value = try AppSettings.folder(from: text)
+            show(error: nil)
+            guard value != folder.get() else { return }
+            folder.set(value)
+            folder.field.stringValue = value ?? ""
+            store.reopenEngine()
+        } catch {
+            show(error: "\(folder.title) \(store.describe(error))")
+        }
     }
 
     @objc private func choose(_ sender: NSButton) {
@@ -195,13 +273,6 @@ final class AdvancedPane: SettingsPane, NSTextFieldDelegate {
         folder.field.stringValue = url.path
         apply(folder, url.path)
     }
-
-    @objc private func restoreDefaults() {
-        for folder in folders {
-            folder.field.stringValue = ""
-            apply(folder, "")
-        }
-    }
 }
 
 final class HelperPane: SettingsPane, EngineStoreObserver {
@@ -211,7 +282,7 @@ final class HelperPane: SettingsPane, EngineStoreObserver {
     private let explanation = NSTextField.message()
     private let reinstall = NSButton(title: "Reinstall", target: nil, action: nil)
     private let restart = NSButton(title: "Restart…", target: nil, action: nil)
-    private let uninstall = NSButton(title: "Uninstall", target: nil, action: nil)
+    private let uninstall = NSButton(title: "Uninstall…", target: nil, action: nil)
 
     override func build() {
         for (field, id) in [(status, "helper.status"), (installed, "helper.installed_version"), (appVersion, "helper.app_version")] {
@@ -228,13 +299,12 @@ final class HelperPane: SettingsPane, EngineStoreObserver {
         row("App version:", [appVersion])
         row("", [NSStackView(views: [reinstall, restart, uninstall])])
         note(explanation)
-        render()
+        reload()
     }
 
     override func viewWillAppear() {
         super.viewWillAppear()
         store.addObserver(self)
-        render()
         Task { _ = await store.refresh() }
     }
 
@@ -244,36 +314,40 @@ final class HelperPane: SettingsPane, EngineStoreObserver {
     }
 
     func storeDidChange(_ store: EngineStore) {
-        render()
+        reload()
     }
 
-    private func render() {
+    override func reload() {
         let record = store.helper
-        status.stringValue = NetworkHelper.status(record)
+        let state = record?.state
+        let idle = !store.isHelperBusy
+        status.stringValue = store.helperFailure == nil ? NetworkHelper.title(of: state) : "Unavailable"
         installed.stringValue = record?.installedVersion ?? "—"
         appVersion.stringValue = record?.version ?? "—"
-        reinstall.title = record?.installed == false ? "Install" : "Reinstall"
-        restart.isEnabled = record?.installed == true
-        uninstall.isEnabled = record?.installed == true
-        switch record {
-        case .none: explanation.stringValue = ""
-        case .some(let record) where !record.installed:
+        reinstall.title = state == .notInstalled ? "Install…" : "Reinstall…"
+        reinstall.isEnabled = state != nil && idle
+        restart.isEnabled = state != nil && state != .notInstalled && idle
+        uninstall.isEnabled = restart.isEnabled
+        switch (state, record) {
+        case (.notInstalled, _):
             explanation.stringValue = "The helper connects machines to virtual networks. Without it, machines with a network cannot start."
-        case .some(let record) where !record.matches:
+        case (.mismatch, let record?):
             explanation.stringValue = "The installed helper (\(record.installedVersion ?? "unknown version")) is not this app's version (\(record.version)). Reinstall to update it."
-        case .some(let record) where !record.running:
+        case (.notRunning, _):
             explanation.stringValue = "The helper is installed but not running. Restart it, or reinstall."
-        default:
+        case (.ready, _):
             explanation.stringValue = "Restarting, reinstalling or removing the helper cuts the networking of running machines until each is stopped and started."
+        default:
+            explanation.stringValue = store.helperFailure?.text ?? ""
         }
     }
 
     private func perform(_ action: NetworkHelper.Action) {
-        Task { await NetworkHelper.perform(action, store: store, window: view.window) }
+        Task { await NetworkHelper.perform(action, store: store) }
     }
 
     @objc private func reinstallClicked() {
-        perform(.install)
+        perform(store.helper?.state == .notInstalled ? .install : .reinstall)
     }
 
     @objc private func uninstallClicked() {
@@ -281,12 +355,6 @@ final class HelperPane: SettingsPane, EngineStoreObserver {
     }
 
     @objc private func restartClicked() {
-        guard let window = view.window else { return }
-        let alert = AlertBuilder.destructive(
-            id: "helper-restart", message: "Restart the network helper?",
-            info: "Running machines lose networking until each is stopped and started.", confirmTitle: "Restart")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            if response == .alertSecondButtonReturn { self?.perform(.restart) }
-        }
+        perform(.restart)
     }
 }

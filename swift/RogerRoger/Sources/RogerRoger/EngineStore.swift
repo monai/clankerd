@@ -94,8 +94,10 @@ final class EngineStore {
     private(set) var isRemoving = false
     /// A refresh has been running for a while, as when another process holds the image cache.
     private(set) var isLoadingSlowly = false
-    /// The network helper's state, read on each refresh.
     private(set) var helper: HelperStatusRecord?
+    private(set) var helperFailure: PlainError?
+    /// An admin prompt for the helper is open.
+    private(set) var isHelperBusy = false
 
     private static let slowLoadDelay = 1.5
     private var observers: [EngineStoreObserver] = []
@@ -105,6 +107,7 @@ final class EngineStore {
     private var failureReported = false
     private var timer: Task<Void, Never>?
     private var follower: Task<Void, Never>?
+    private var generation = 0
 
     var runningCount: Int {
         machines.filter(\.isRunning).count
@@ -112,6 +115,15 @@ final class EngineStore {
 
     func addObserver(_ observer: EngineStoreObserver) {
         observers.append(observer)
+    }
+
+    var libkrunMissing: Bool {
+        !FileManager.default.fileExists(atPath: "/opt/homebrew/opt/libkrun")
+    }
+
+    func setHelperBusy(_ busy: Bool) {
+        isHelperBusy = busy
+        notify()
     }
 
     func removeObserver(_ observer: EngineStoreObserver) {
@@ -123,7 +135,6 @@ final class EngineStore {
         Task { await refreshInBackground() }
     }
 
-    /// Restarts the refresh timer with the Settings interval.
     func scheduleRefreshes() {
         timer?.cancel()
         timer = Task {
@@ -134,10 +145,13 @@ final class EngineStore {
         }
     }
 
-    /// Opens the engine again with the current Settings options and reloads the page.
     func reopenEngine() {
+        generation += 1
         follower?.cancel()
+        follower = nil
         engine = nil
+        helper = nil
+        helperFailure = nil
         machines = []
         inspected = [:]
         rows = []
@@ -265,7 +279,7 @@ final class EngineStore {
 
     /// Runs `call` on the engine. It doesn't refresh: callers that change state do.
     func perform<T: Sendable>(_ call: @escaping @Sendable (ClankerdEngine) throws -> T) async throws -> T {
-        let engine = try await openEngine()
+        guard let engine = try await openEngine() else { throw Failure(message: "The engine was reopened. Try again.") }
         return try await Task.detached { try call(engine) }.value
     }
 
@@ -424,6 +438,7 @@ final class EngineStore {
 
     private func loadOnce() async -> PlainError? {
         let page = page
+        let generation = generation
         let slow = Task {
             try await Task.sleep(for: .seconds(Self.slowLoadDelay))
             try Task.checkCancellation()
@@ -438,24 +453,25 @@ final class EngineStore {
             }
         }
         do {
-            let engine = try await openEngine()
+            guard let engine = try await openEngine(), generation == self.generation else { return nil }
+            await loadHelper(with: engine, generation: generation)
             let templates = templates
-            let (machines, inspected, rows, resources, helper) = try await Task.detached {
+            let loaded = try await Task.detached {
                 try engine.refresh()
                 let machines = try engine.machineLs(args: MachineLsArgs(all: true))
                 let running = machines.filter(\.isRunning).map(\.name)
                 let rows = page == .templates ? try templates.rows() : try page.rows(engine: engine)
-                return (machines, try inspectMachines(running, with: engine), rows, try ResourceRecords(page: page, engine: engine), try engine.helperStatus(args: HelperStatusArgs()))
+                return LoadedPage(machines: machines, inspected: try inspectMachines(running, with: engine), rows: rows, resources: try ResourceRecords(page: page, engine: engine))
             }.value
+            guard generation == self.generation else { return nil }
             if page != self.page {
                 refreshAgain = true
                 return nil
             }
-            self.machines = machines
-            self.inspected = Dictionary(uniqueKeysWithValues: inspected.map { ($0.summary.name, $0) })
-            self.rows = rows
-            self.resources = resources
-            self.helper = helper
+            machines = loaded.machines
+            inspected = Dictionary(uniqueKeysWithValues: loaded.inspected.map { ($0.summary.name, $0) })
+            rows = loaded.rows
+            resources = loaded.resources
             isLoaded = true
             failureReported = false
             notify()
@@ -481,11 +497,25 @@ final class EngineStore {
         try await perform { try inspectMachines([name], with: $0).first }
     }
 
-    private func openEngine() async throws -> ClankerdEngine {
+    /// A failing helper status shows in the helper notice and never stops the page from loading.
+    private func loadHelper(with engine: ClankerdEngine, generation: Int) async {
+        let result = await Task.detached { Result { try engine.helperStatus(args: HelperStatusArgs()) } }.value
+        guard generation == self.generation else { return }
+        switch result {
+        case .success(let record): (helper, helperFailure) = (record, nil)
+        case .failure(let error): (helper, helperFailure) = (nil, PlainError(error))
+        }
+        notify()
+    }
+
+    /// `nil` when the engine was reopened while this one was opening.
+    private func openEngine() async throws -> ClankerdEngine? {
         if let engine { return engine }
+        let generation = generation
         let opened = try await Task.detached {
             try engineOpen(options: AppSettings.engineOptions)
         }.value
+        guard generation == self.generation else { return nil }
         if let engine { return engine }
         engine = opened
         follower = Task { await follow(opened) }
@@ -563,4 +593,11 @@ private func inspectMachines(_ names: [String], with engine: ClankerdEngine) thr
     } catch ClankerdError.NotFound {
         return []
     }
+}
+
+private struct LoadedPage: Sendable {
+    let machines: [MachineSummaryRecord]
+    let inspected: [MachineRecord]
+    let rows: [PageRow]
+    let resources: ResourceRecords
 }

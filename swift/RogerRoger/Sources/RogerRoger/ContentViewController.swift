@@ -13,7 +13,7 @@ final class ContentViewController: NSViewController {
         pages = SidebarPage.allCases.map { PageViewController(page: $0, store: store) }
         super.init(nibName: nil, bundle: nil)
         for page in pages {
-            page.onSelectionChange = { [unowned self] in if page.page == store.page { onSelectionChange() } }
+            page.onSelectionChange = { [weak self] in if page.page == store.page { self?.onSelectionChange() } }
         }
     }
 
@@ -22,21 +22,21 @@ final class ContentViewController: NSViewController {
 
     override func loadView() {
         view = NSView()
-        for subview in [pageArea, notices] {
+        for subview in [notices, pageArea] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(subview)
         }
         NSLayoutConstraint.activate([
-            pageArea.topAnchor.constraint(equalTo: view.topAnchor),
-            pageArea.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            pageArea.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            pageArea.bottomAnchor.constraint(equalTo: notices.topAnchor),
+            notices.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             notices.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             notices.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            notices.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            pageArea.topAnchor.constraint(equalTo: notices.bottomAnchor),
+            pageArea.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            pageArea.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            pageArea.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
-        notices.onInstallHelper = { [unowned self] in
-            Task { await NetworkHelper.perform(.install, store: store, window: view.window) }
+        notices.onInstallHelper = { [store] in
+            Task { await NetworkHelper.installOrReinstall(store: store) }
         }
         for page in pages {
             addChild(page)
@@ -61,7 +61,7 @@ final class ContentViewController: NSViewController {
     }
 
     func render() {
-        notices.update(helper: store.helper)
+        notices.update(store: store)
         current.render()
     }
 

@@ -11,7 +11,7 @@ enum Terminal {
     static func run(_ arguments: [String], subject: String) async -> Result<Void, Failure> {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).command")
         do {
-            let program = programURL()
+            let program = Channel.cliProgram
             let title = "\(program.lastPathComponent) \(subject)"
             let script = script(for: [program.path] + arguments, title: title, environment: ProcessInfo.processInfo.environment)
             try script.write(to: file, atomically: true, encoding: .utf8)
@@ -23,11 +23,6 @@ enum Terminal {
             try? FileManager.default.removeItem(at: file)
             return .failure(Failure(message: error.localizedDescription))
         }
-    }
-
-    private static func programURL() -> URL {
-        let channel = Bundle.main.object(forInfoDictionaryKey: "ClankerdChannel") as! [String: Any]
-        return Bundle.main.bundleURL.appending(path: "Contents/Helpers").appending(path: channel["cli_program"] as! String)
     }
 
     private static func script(for words: [String], title: String, environment: [String: String]) -> String {

@@ -18,6 +18,16 @@ enum AlertBuilder {
         return alert
     }
 
+    static func confirm(id: String, message: String, info: String, confirmTitle: String, cancelTitle: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = info
+        alert.window.setAccessibilityIdentifier("alert.\(id)")
+        alert.addButton(withTitle: confirmTitle).setAccessibilityIdentifier("alert.\(id).confirm")
+        alert.addButton(withTitle: cancelTitle).setAccessibilityIdentifier("alert.\(id).cancel")
+        return alert
+    }
+
     static func prompt(id: String, message: String, field: NSView, confirmTitle: String) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = message

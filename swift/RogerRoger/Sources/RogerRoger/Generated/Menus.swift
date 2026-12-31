@@ -16,6 +16,7 @@ struct MenuCommand {
 enum MenuCommands {
     enum App {
         static let settings = MenuCommand(menu: "app", id: "settings", label: "Settings…")
+        static let installNetworkHelper = MenuCommand(menu: "app", id: "install_network_helper", label: "Install Network Helper…")
     }
     enum File {
         static let newMachine = MenuCommand(menu: "file", id: "new_machine", label: "New Machine…")
@@ -153,6 +154,7 @@ enum GeneratedMenus {
             item("About \(appName)", id: "\(prefix).about", selector: Selector(("orderFrontStandardAboutPanel:"))),
             NSMenuItem.separator(),
             item("Settings…", id: "\(prefix).settings", selector: Selector(("showSettings:")), key: ",", modifiers: [.command]),
+            item("Install Network Helper…", id: "\(prefix).install_network_helper", selector: Selector(("installNetworkHelper:"))),
             NSMenuItem.separator(),
             item("Hide \(appName)", id: "\(prefix).hide", selector: Selector(("hide:")), key: "h", modifiers: [.command]),
             NSMenuItem.separator(),

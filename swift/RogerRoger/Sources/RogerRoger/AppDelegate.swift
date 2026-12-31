@@ -25,6 +25,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsController.showWindow(nil)
     }
 
+    @objc func installNetworkHelper(_ sender: Any?) {
+        Task { await NetworkHelper.installOrReinstall(store: store) }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action != #selector(installNetworkHelper) || !store.isHelperBusy
+    }
+
     func applicationDidBecomeActive(_ notification: Notification) {
         Task { await store.refresh() }
     }

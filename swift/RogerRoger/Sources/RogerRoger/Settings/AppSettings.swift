@@ -1,15 +1,14 @@
 import ClankerdFFI
 import Foundation
 
-/// The app's own overrides. Unset values leave the engine's environment and channel defaults.
 enum AppSettings {
     static let refreshChoices: [TimeInterval] = [1, 2, 5, 10, 30, 60]
 
     private static let defaults = UserDefaults.standard
 
     static var refreshInterval: TimeInterval {
-        get { defaults.object(forKey: "refreshInterval") as? TimeInterval ?? Constants.refreshInterval }
-        set { defaults.set(newValue, forKey: "refreshInterval") }
+        get { (defaults.object(forKey: "refreshInterval") as? TimeInterval).flatMap { refreshChoices.contains($0) ? $0 : nil } ?? Constants.refreshInterval }
+        set { if refreshChoices.contains(newValue) { defaults.set(newValue, forKey: "refreshInterval") } }
     }
 
     static var stateDir: String? {
@@ -36,6 +35,15 @@ enum AppSettings {
         ClankerdEngineOptions(
             stateDir: stateDir, cacheDir: cacheDir, runtimeDir: runtimeDir,
             insecureRegistries: insecureRegistries.isEmpty ? nil : insecureRegistries)
+    }
+
+    /// A folder field's value: `nil` when empty, else an absolute path with `~` expanded.
+    static func folder(from text: String) throws -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return nil }
+        let path = (trimmed as NSString).expandingTildeInPath
+        guard path.hasPrefix("/") else { throw Failure(message: "Enter an absolute path, starting with / or ~.") }
+        return path
     }
 
     static func restoreDefaults() {

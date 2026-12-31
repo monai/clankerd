@@ -120,6 +120,7 @@ items = [
     { id = "about", label = "About {app}", selector = "orderFrontStandardAboutPanel:" },
     { separator = true },
     { id = "settings", label = "Settings…", key = "cmd+,", selector = "showSettings:" },
+    { id = "install_network_helper", label = "Install Network Helper…", selector = "installNetworkHelper:" },
     { separator = true },
     { id = "hide", label = "Hide {app}", key = "cmd+h", selector = "hide:" },
     { separator = true },

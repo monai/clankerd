@@ -1,14 +1,12 @@
 import AppKit
 import ClankerdFFI
 
-/// The first-launch notices at the foot of the window: the network helper and Homebrew's libkrun.
 final class SetupNotices: NSStackView {
-    private static let libkrunPath = "/opt/homebrew/opt/libkrun"
     private static let libkrunCommand = "brew install libkrun libkrunfw"
 
     var onInstallHelper: () -> Void = {}
     private let helperStatus = NSTextField.message()
-    private let helperButton = NSButton(title: "Install Network Helper", target: nil, action: nil)
+    private let helperButton = NSButton(title: "", target: nil, action: nil)
     private let libkrunStatus = NSTextField.message()
     private let helperRow: NSStackView
     private let libkrunRow: NSStackView
@@ -35,21 +33,37 @@ final class SetupNotices: NSStackView {
         copy.setAccessibilityIdentifier("libkrun.copy")
         copy.target = self
         copy.action = #selector(copyCommand)
-        update(helper: nil)
+        update(store: nil)
     }
 
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
 
-    func update(helper: HelperStatusRecord?) {
-        libkrunRow.isHidden = FileManager.default.fileExists(atPath: Self.libkrunPath)
-        helperRow.isHidden = helper.map(NetworkHelper.isReady) ?? true
-        guard let helper else { return }
-        if !helper.installed {
+    func update(store: EngineStore?) {
+        libkrunRow.isHidden = !(store?.libkrunMissing ?? false)
+        helperButton.isEnabled = !(store?.isHelperBusy ?? false)
+        helperButton.isHidden = false
+        helperRow.isHidden = false
+        if let failure = store?.helperFailure {
+            helperStatus.stringValue = "The network helper's status is unavailable: \(failure.text)"
+            helperButton.isHidden = true
+            return
+        }
+        guard let record = store?.helper else {
+            helperRow.isHidden = true
+            return
+        }
+        switch record.state {
+        case .ready:
+            helperRow.isHidden = true
+        case .notInstalled:
             helperStatus.stringValue = "Network helper not installed. It connects machines to virtual networks, so machines with a network cannot start without it."
             helperButton.title = "Install Network Helper"
-        } else {
-            helperStatus.stringValue = "Network helper \(NetworkHelper.status(helper).lowercased()). Reinstall it to match this app."
+        case .notRunning:
+            helperStatus.stringValue = "Network helper installed but not running, so machines with a network cannot start. Restart it in Settings ▸ Network Helper."
+            helperButton.isHidden = true
+        case .mismatch:
+            helperStatus.stringValue = "Network helper \(record.installedVersion ?? "unknown version") is not this app's version (\(record.version)). Reinstall it to match this app."
             helperButton.title = "Reinstall Network Helper"
         }
     }
