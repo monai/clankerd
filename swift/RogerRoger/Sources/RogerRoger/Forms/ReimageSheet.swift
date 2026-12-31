@@ -46,8 +46,8 @@ final class ReimageSheet: NSObject, SubmittingSheet {
             ["Volumes and their contents", "Folder mounts, socket bindings", "Your command, environment, user and other overrides", "CPUs, memory, network, name, ID"])
         let replaced = Self.section(
             "Replaced", ["The root disk: everything installed or written outside a volume or folder is lost. Image defaults are merged again."])
-        kept.setAccessibilityIdentifier("sheet.\(id).kept")
-        replaced.setAccessibilityIdentifier("sheet.\(id).replaced")
+        kept.exposeAsGroup("sheet.\(id).kept")
+        replaced.exposeAsGroup("sheet.\(id).replaced")
 
         runningNote.stringValue = "“\(machine.name)” is running. Stop it to reimage."
         runningNote.preferredMaxLayoutWidth = 420
