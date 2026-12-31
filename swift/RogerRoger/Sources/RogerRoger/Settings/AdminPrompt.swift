@@ -2,23 +2,16 @@ import Foundation
 
 /// One `do shell script … with administrator privileges` prompt, shared by the network helper and the command line tools.
 enum AdminPrompt {
-    /// `osascript` runs off the main thread, since NSAppleScript is main-thread only. It exits with -128 when the user cancels the prompt.
-    /// Returns false when the user cancelled.
+    /// Runs in this process, so the system prompt names the app (an `osascript` child would be named instead). NSAppleScript is main-thread
+    /// only and the call returns when the prompt is answered. Returns false when the user cancelled (error -128).
+    @MainActor
     static func run(_ command: String) async throws -> Bool {
-        try await Task.detached {
-            let process = Process()
-            process.executableURL = URL(filePath: "/usr/bin/osascript")
-            process.arguments = ["-e", "on run argv", "-e", "do shell script (item 1 of argv) with administrator privileges", "-e", "end run", command]
-            let errors = Pipe()
-            process.standardError = errors
-            process.standardOutput = FileHandle.nullDevice
-            try process.run()
-            let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            process.waitUntilExit()
-            if process.terminationStatus == 0 { return true }
-            if message.hasSuffix("(-128)") { return false }
-            throw Failure(message: message)
-        }.value
+        let literal = command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        var info: NSDictionary?
+        NSAppleScript(source: "do shell script \"\(literal)\" with administrator privileges")!.executeAndReturnError(&info)
+        guard let info else { return true }
+        if info[NSAppleScript.errorNumber] as? Int == -128 { return false }
+        throw Failure(message: info[NSAppleScript.errorMessage] as! String)
     }
 
     /// Same quoting as AppleScript's `quoted form of`: safe for an apostrophe in a path.
