@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 pub struct Overlay {
     pub constants: Constants,
     pub status_words: StatusWords,
+    pub texts: Texts,
+    #[serde(default)]
+    pub diagnostics: Vec<DiagnosticText>,
     pub pages: Vec<Page>,
     pub menus: Vec<Menu>,
     pub context_menus: Vec<ContextMenu>,
@@ -19,6 +22,26 @@ pub struct Overlay {
 #[serde(deny_unknown_fields)]
 pub struct Constants {
     pub refresh_interval: u32,
+    /// The guest memory clankerd raises smaller values to; the contract does not say.
+    pub min_memory: u64,
+}
+
+/// GUI wording the contract does not carry. `{size}` is the minimum memory.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Texts {
+    pub memory_raised: String,
+}
+
+/// How an error of `kind` on `argument`'s value reads in the app. `{value}` is the value the error names.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiagnosticText {
+    pub argument: String,
+    pub kind: String,
+    pub text: String,
+    /// The same finding shown while the user types, when the app can know it before the call.
+    pub live: Option<String>,
 }
 
 #[derive(Deserialize)]

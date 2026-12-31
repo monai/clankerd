@@ -169,8 +169,9 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     @objc func newMachine(_ sender: Any?) {
         let form = MachineFormSheet(store: store, spec: Forms.machineCreate, arguments: .create)
         form.onConfirm = { [unowned self, unowned form] settings in
-            form.submit(settings, pullsImage: true, work: { await self.store.createMachine(settings.createArgs) }) { [weak self] name in
-                self?.reveal(name, on: .machines)
+            let start = form.startsAfterCreating
+            form.submit(settings, pullsImage: true, work: { await self.store.createMachine(settings.createArgs, after: [], start: start) }) {
+                [weak self] started in self?.revealStarted(started)
             }
         }
         present(form)

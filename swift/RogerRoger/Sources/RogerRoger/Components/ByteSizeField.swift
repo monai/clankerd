@@ -15,6 +15,10 @@ final class ByteSizeField: NSStackView, NSTextFieldDelegate, TextEntry {
     let label = NSTextField.message()
     var onChange: ((State) -> Void)?
     private(set) var state = State.empty
+    /// A size below `bytes` still counts, but the engine raises it; `note` says so under the size.
+    var floor: (bytes: UInt64, note: String)? {
+        didSet { update() }
+    }
     /// When set, an empty field is invalid, with this message.
     var emptyMessage: String? {
         didSet { update() }
@@ -54,6 +58,7 @@ final class ByteSizeField: NSStackView, NSTextFieldDelegate, TextEntry {
                 let bytes = try ByteSize.parse(field.stringValue)
                 state = .valid(bytes)
                 label.stringValue = ByteSize.describe(bytes)
+                if let floor, bytes < floor.bytes { label.stringValue += "\n" + floor.note }
                 label.textColor = .secondaryLabelColor
                 setError(false)
             } catch {

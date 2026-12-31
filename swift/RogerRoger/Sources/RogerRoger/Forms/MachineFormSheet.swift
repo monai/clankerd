@@ -28,6 +28,7 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     private let volumeHint = InfoLine("")
     private let networkHint = InfoLine("")
     private let volumeWarning = NSTextField.message(color: .systemOrange)
+    private let nameWarning = NSTextField.message(color: .systemOrange)
     private let source: MachineTemplate?
     private let templateName = NSTextField()
     private let pattern = NSTextField()
@@ -130,17 +131,21 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
         volumeHint.isHidden = true
         networkHint.isHidden = true
         volumeWarning.isHidden = true
+        nameWarning.isHidden = true
+        control(arguments.memory, ByteSizeField.self).floor = (Constants.minMemory, Texts.memoryRaised.replacingOccurrences(of: "{size}", with: Format.bytes(Constants.minMemory)))
         form.attach(volumeHint, below: arguments.mount)
         form.attach(volumeWarning, below: arguments.mount)
         form.attach(networkHint, below: arguments.network)
         switch mode {
         case .create, .template:
             window.initialFirstResponder = control(arguments.name, NSTextField.self)
+            form.attach(nameWarning, below: arguments.name)
             control(arguments.image, NSComboBox.self).delegate = self
             control(arguments.cmd, ImageOverrideField.self).delegate = self
             showImageDefaults()
             commandProblemLabel.isHidden = true
             form.attach(commandProblemLabel, below: arguments.cmd)
+            if arguments.detach == nil { setUpStartBox() }
             if source != nil || mode.isTemplate { setUpTemplateControls() }
         case .update(let machine, _):
             window.initialFirstResponder = control(arguments.cpus, IntegerField.self).field
@@ -170,9 +175,12 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     private var templateText: String { templateName.stringValue.trimmingCharacters(in: .whitespaces) }
     private var patternText: String { pattern.stringValue.trimmingCharacters(in: .whitespaces) }
 
-    private func setUpTemplateControls() {
+    private func setUpStartBox() {
         startBox.setAccessibilityIdentifier(mode.isTemplate ? "template.edit.start" : "machine.create.start")
         form.addRow(startBox, label: "", id: startBox.accessibilityIdentifier(), above: false, argument: arguments.workdir)
+    }
+
+    private func setUpTemplateControls() {
         guard mode.isTemplate else { return }
         for (field, label, id) in [(templateName, "Template name", "template.edit.name"), (pattern, "Name pattern", "template.edit.pattern")] {
             field.widthAnchor.constraint(equalToConstant: 240).isActive = true
@@ -355,6 +363,7 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
 
     private func showHints() {
         showVolumeHint()
+        showNameWarning()
         networkFields?.isHidden = control(arguments.network, NetworkPopUp.self).selectedNetwork == NetworkPopUp.none
         guard source != nil, case .create = mode else { return }
         let network = creations.compactMap { if case .network(let name, let settings) = $0 { (name, settings) } else { nil } }.first
@@ -366,6 +375,15 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
         }
         volumeWarning.isHidden = busy.isEmpty
         volumeWarning.stringValue = busy.joined(separator: "\n")
+    }
+
+    /// The overlay's wording for a name another machine already has, shown while the user types.
+    private func showNameWarning() {
+        guard case .create = mode, let live = DiagnosticTexts.all.first(where: { $0.argument.id == arguments.name.id })?.live else { return }
+        let name = control(arguments.name, NSTextField.self).stringValue.trimmingCharacters(in: .whitespaces)
+        let taken = store.machines.contains { $0.name == name }
+        nameWarning.isHidden = !taken
+        nameWarning.stringValue = live.replacingOccurrences(of: "{value}", with: name)
     }
 
     private func showVolumeHint() {
@@ -416,6 +434,27 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
 
     func showFailure(_ text: String?) {
         form.showError(text)
+    }
+
+    /// Words a failure with the overlay's text for the input it names, and selects that mount row; any other failure reads in plain words.
+    func show(_ failure: Failure) {
+        for rule in DiagnosticTexts.all where rule.kind == failure.kind {
+            guard let value = values(of: rule.argument).first(where: { !$0.isEmpty && failure.message.contains($0) }) else { continue }
+            showFailure(rule.text.replacingOccurrences(of: "{value}", with: value))
+            if rule.argument.id == arguments.mount.id { control(arguments.mount, MountList.self).selectBind(of: value) }
+            return
+        }
+        showFailure(failure.plain)
+    }
+
+    /// What the form holds for `argument`, as the engine's messages quote it; nothing for another form's argument.
+    private func values(of argument: Argument) -> [String] {
+        if case .update = mode { return [] }
+        switch argument.id {
+        case arguments.name.id: return [control(arguments.name, NSTextField.self).stringValue.trimmingCharacters(in: .whitespaces)]
+        case arguments.mount.id: return mounts.filter { $0.kind == .bind }.map(\.source)
+        default: return []
+        }
     }
 
     private func isOn(_ argument: Argument) -> Bool {

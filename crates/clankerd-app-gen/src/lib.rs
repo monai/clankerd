@@ -6,6 +6,7 @@ mod swift;
 mod tests;
 
 use contract::Contract;
+use libclankerd::ErrorKind;
 use overlay::{ContextItem, Derived, Overlay};
 use serde_json::Value;
 
@@ -202,6 +203,23 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
                 &format!("status_words.state.{status}"),
                 "machine status",
             ));
+        }
+    }
+    for rule in &overlay.diagnostics {
+        if !argument(&rule.argument) {
+            errors.push(unknown(&rule.argument, "argument"));
+        }
+        if ![
+            ErrorKind::NotFound,
+            ErrorKind::Conflict,
+            ErrorKind::InvalidParameter,
+            ErrorKind::Unavailable,
+            ErrorKind::System,
+        ]
+        .iter()
+        .any(|known| format!("{known:?}") == rule.kind)
+        {
+            errors.push(unknown(&rule.kind, "error kind"));
         }
     }
     for menu in &overlay.menus {

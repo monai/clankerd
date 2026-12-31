@@ -22,9 +22,13 @@ protocol SubmittingSheet: PresentedSheet {
     var window: NSWindow { get }
     var isSubmitting: Bool { get set }
     func showFailure(_ text: String?)
+    /// Shows `failure` on the sheet; the default is its plain words.
+    func show(_ failure: Failure)
 }
 
 extension SubmittingSheet {
+    func show(_ failure: Failure) { showFailure(failure.plain) }
+
     /// Runs `work`, behind the progress sheet when `progress` is given.
     func runWork<T>(progress: (title: String, note: String)? = nil, work: @escaping () async -> Result<T, Failure>, then: @escaping (T) -> Void) {
         guard !isSubmitting else { return }
@@ -38,7 +42,7 @@ extension SubmittingSheet {
                 guard let sheet = self else { return }
                 sheet.isSubmitting = false
                 switch result {
-                case .failure(let failure): sheet.showFailure(failure.plain)
+                case .failure(let failure): sheet.show(failure)
                 case .success(let value):
                     sheet.close()
                     then(value)

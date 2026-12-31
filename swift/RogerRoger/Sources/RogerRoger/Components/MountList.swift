@@ -209,8 +209,14 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
     }
 
     private func addBinds(_ urls: [URL]) {
-        mounts += urls.map { Mount(kind: .bind, source: $0.path) }
+        mounts += urls.map { Mount(kind: .bind, source: $0.path, target: "/mnt/" + $0.lastPathComponent) }
         refresh()
+    }
+
+    /// Selects the bind of folder `source`.
+    func selectBind(of source: String) {
+        guard let row = mounts.firstIndex(where: { $0.kind == .bind && $0.source == source }) else { return }
+        table.selectRowIndexes([row], byExtendingSelection: false)
     }
 }
 

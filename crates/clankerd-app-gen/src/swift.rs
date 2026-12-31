@@ -190,10 +190,12 @@ pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
     out.push_str("        }\n    }\n}\n\n");
     let _ = write!(
         out,
-        "enum Constants {{\n    static let refreshInterval: TimeInterval = {}\n    static let defaultVolumeSize: UInt64 = {}\n}}\n\n",
+        "enum Constants {{\n    static let refreshInterval: TimeInterval = {}\n    static let defaultVolumeSize: UInt64 = {}\n    static let minMemory: UInt64 = {}\n}}\n\n",
         overlay.constants.refresh_interval,
-        libclankerd::DEFAULT_VOLUME_SIZE
+        libclankerd::DEFAULT_VOLUME_SIZE,
+        overlay.constants.min_memory
     );
+    out.push_str(&texts(overlay));
     out.push_str(&status_words(overlay));
     out
 }
@@ -337,6 +339,28 @@ fn value(contract: &Contract, schema: &str, column: &Column, expand: Option<&str
         (Format::Text, _) if node.nullable => format!("{access}.map {{ \"\\($0)\" }} ?? \"\""),
         (Format::Text, _) => format!("String({access})"),
     }
+}
+
+fn texts(overlay: &Overlay) -> String {
+    let mut out = String::from("enum Texts {\n");
+    let _ = writeln!(
+        out,
+        "    static let memoryRaised = {}\n}}\n",
+        literal(&overlay.texts.memory_raised)
+    );
+    out.push_str("struct DiagnosticText {\n    let argument: Argument\n    /// The engine's error kind.\n    let kind: String\n    /// `{value}` is the value the error names.\n    let text: String\n    /// The same finding, worded for while the user types.\n    let live: String?\n}\n\nenum DiagnosticTexts {\n    static let all = [\n");
+    for rule in &overlay.diagnostics {
+        let _ = writeln!(
+            out,
+            "        DiagnosticText(argument: Arguments.{}, kind: {}, text: {}, live: {}),",
+            camel(&rule.argument.replace('.', "_")),
+            literal(&rule.kind),
+            literal(&rule.text),
+            rule.live.as_deref().map_or("nil".to_owned(), literal)
+        );
+    }
+    out.push_str("    ]\n}\n\n");
+    out
 }
 
 fn status_words(overlay: &Overlay) -> String {

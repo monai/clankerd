@@ -842,7 +842,7 @@
         {
           "op": "value",
           "id": "sheet.machine.create.error",
-          "contains": "conflict"
+          "contains": "already exists"
         },
         {
           "op": "value",
@@ -932,7 +932,7 @@
         {
           "op": "value",
           "id": "sheet.machine.create.error",
-          "contains": "Not accepted"
+          "contains": "is not a folder"
         }
       ],
       "show": [

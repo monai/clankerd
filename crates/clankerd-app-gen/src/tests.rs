@@ -110,3 +110,18 @@ fn two_inspector_sections_with_one_id_fail_naming_it() {
         "{error}"
     );
 }
+
+#[test]
+fn a_diagnostic_text_for_an_unknown_argument_or_error_kind_fails_naming_it() {
+    for (find, replace, name) in [
+        (
+            "argument = \"machine.create.name\"",
+            "argument = \"machine.create.colour\"",
+            "machine.create.colour",
+        ),
+        ("kind = \"Conflict\"", "kind = \"Teapot\"", "Teapot"),
+    ] {
+        let error = generate_with(&OVERLAY.replace(find, replace)).unwrap_err();
+        assert!(error.contains(name), "{error}");
+    }
+}
