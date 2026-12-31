@@ -6,6 +6,7 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     /// Called with the form's values once they are valid and the user confirms.
     var onConfirm: (MachineSettings) -> Void = { _ in }
     var onApply: (MachineUpdateArgs) -> Void = { _ in }
+    var onSave: (MachineTemplate) -> Void = { _ in }
     var onStop: () -> Void = {}
     var onReimage: () -> Void = {}
     var onClose: () -> Void = {}
@@ -14,6 +15,10 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     private enum Mode {
         case create
         case update(machine: String, baseline: UpdatableSettings)
+        /// Edits a template, or makes a new one when `replacing` is nil.
+        case template(replacing: String?)
+
+        var isTemplate: Bool { if case .template = self { true } else { false } }
     }
 
     private let store: EngineStore
@@ -21,6 +26,16 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     private let arguments: MachineFormArguments
     private let mode: Mode
     private let volumeHint = InfoLine("")
+    private let networkHint = InfoLine("")
+    private let volumeWarning = NSTextField.message(color: .systemOrange)
+    /// The template a machine is created from.
+    private let source: MachineTemplate?
+    private let templateName = NSTextField()
+    private let pattern = NSTextField()
+    private let startBox = NSButton(checkboxWithTitle: "Start after creating", target: nil, action: nil)
+    private var networkFields: TemplateNetworkFields?
+    /// The network the filled-in template names, which may not exist yet.
+    private var savedNetwork: String?
     private let commandProblemLabel = NSTextField.message(color: .systemRed)
     private let banner = NSStackView()
     private let reimageButton = NSButton(title: MenuCommands.Machine.reimage.label, target: nil, action: nil)
@@ -55,34 +70,79 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     static func editing(machine: MachineSummaryRecord, catalog: MachineCreateCatalog, store: EngineStore) throws -> MachineFormSheet {
         let baseline = try UpdatableSettings(of: machine, networks: catalog.networks)
         let sheet = MachineFormSheet(
-            store: store, spec: Forms.machineUpdate, arguments: .update, mode: .update(machine: machine.name, baseline: baseline), catalog: catalog)
+            store: store, spec: Forms.machineUpdate, arguments: .update, mode: .update(machine: machine.name, baseline: baseline), catalog: catalog, source: nil)
         sheet.showFixedSettings(of: machine)
         try sheet.showUpdatableSettings(baseline, catalog: catalog)
         return sheet
     }
 
-    convenience init(store: EngineStore, spec: FormSpec, arguments: MachineFormArguments) {
-        self.init(store: store, spec: spec, arguments: arguments, mode: .create, catalog: nil)
+    /// The New Machine sheet filled from `template`, named `name`; a `nameProblem` shows on the sheet.
+    static func creating(from template: MachineTemplate, name: String, nameProblem: String?, store: EngineStore) throws -> MachineFormSheet {
+        let sheet = MachineFormSheet(
+            store: store, spec: Forms.machineCreate, arguments: .create, mode: .create, catalog: nil, source: template, contentSize: templateSize)
+        try sheet.fill(template)
+        sheet.control(sheet.arguments.name, NSTextField.self).stringValue = name
+        sheet.startBox.state = template.startAfterCreating ? .on : .off
+        sheet.showFailure(nameProblem)
+        let note = NSTextField.message("From template “\(template.name)”. Change anything, then \(Forms.machineCreate.confirm).", color: .labelColor)
+        note.setAccessibilityIdentifier("sheet.\(sheet.id).note")
+        sheet.form.insertNote(note)
+        return sheet
     }
 
-    private init(store: EngineStore, spec: FormSpec, arguments: MachineFormArguments, mode: Mode, catalog: MachineCreateCatalog?) {
+    /// The template editor: the New Machine sheet with a template name, a name pattern and the network's settings.
+    static func editing(template: MachineTemplate?, store: EngineStore) throws -> MachineFormSheet {
+        let create = Forms.machineCreate
+        let spec = FormSpec(
+            id: "template.edit", title: template.map { "Edit Template “\($0.name)”" } ?? "New Template", confirm: "Save", tabs: create.tabs,
+            fields: create.fields)
+        let sheet = MachineFormSheet(
+            store: store, spec: spec, arguments: .create, mode: .template(replacing: template?.name), catalog: nil, source: nil,
+            contentSize: templateSize)
+        if let template {
+            try sheet.fill(template)
+            sheet.templateName.stringValue = template.name
+            sheet.pattern.stringValue = template.pattern
+            sheet.startBox.state = template.startAfterCreating ? .on : .off
+            sheet.networkFields?.settings = template.networkSettings
+        }
+        sheet.form.revalidate()
+        return sheet
+    }
+
+    private static let templateSize = NSSize(width: 680, height: 500)
+
+    convenience init(store: EngineStore, spec: FormSpec, arguments: MachineFormArguments) {
+        self.init(store: store, spec: spec, arguments: arguments, mode: .create, catalog: nil, source: nil)
+    }
+
+    private init(
+        store: EngineStore, spec: FormSpec, arguments: MachineFormArguments, mode: Mode, catalog: MachineCreateCatalog?, source: MachineTemplate?,
+        contentSize: NSSize = NSSize(width: 680, height: 440)
+    ) {
         self.store = store
         self.arguments = arguments
         self.mode = mode
         self.catalog = catalog
+        self.source = source
         id = spec.id
-        form = FormView(spec: spec)
+        form = FormView(spec: spec, contentSize: contentSize)
         super.init()
         volumeHint.isHidden = true
+        networkHint.isHidden = true
+        volumeWarning.isHidden = true
         form.attach(volumeHint, below: arguments.mount)
+        form.attach(volumeWarning, below: arguments.mount)
+        form.attach(networkHint, below: arguments.network)
         switch mode {
-        case .create:
+        case .create, .template:
             window.initialFirstResponder = control(arguments.name, NSTextField.self)
             control(arguments.image, NSComboBox.self).delegate = self
             control(arguments.cmd, ImageOverrideField.self).delegate = self
             showImageDefaults()
             commandProblemLabel.isHidden = true
             form.attach(commandProblemLabel, below: arguments.cmd)
+            if source != nil || mode.isTemplate { setUpTemplateControls() }
         case .update(let machine, _):
             window.initialFirstResponder = control(arguments.cpus, IntegerField.self).field
             setUpBanner(machine)
@@ -96,13 +156,90 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
             guard let self else { return false }
             return switch self.mode {
             case .create: self.catalog != nil && self.commandProblem == nil
+            case .template: self.catalog != nil && self.commandProblem == nil && !self.templateText.isEmpty && !self.patternText.isEmpty && self.networkFields!.isValid
             case .update(let machine, let baseline): !self.isRunning && MachineUpdate(machine: machine, baseline: baseline, current: self.currentSettings).hasChanges
             }
         }
         form.revalidate()
-        form.onEdit = { [weak self] in self?.showVolumeHint() }
+        form.onEdit = { [weak self] in self?.showHints() }
         form.onConfirm = { [weak self] in self?.confirm() }
         form.onCancel = { [weak self] in self?.close() }
+    }
+
+    private var templateText: String { templateName.stringValue.trimmingCharacters(in: .whitespaces) }
+    private var patternText: String { pattern.stringValue.trimmingCharacters(in: .whitespaces) }
+
+    private func setUpTemplateControls() {
+        startBox.setAccessibilityIdentifier(mode.isTemplate ? "template.edit.start" : "machine.create.start")
+        form.addRow(startBox, label: "", id: startBox.accessibilityIdentifier(), above: false, argument: arguments.workdir)
+        guard mode.isTemplate else { return }
+        for (field, label, id) in [(templateName, "Template name", "template.edit.name"), (pattern, "Name pattern", "template.edit.pattern")] {
+            field.widthAnchor.constraint(equalToConstant: 240).isActive = true
+            field.delegate = self
+            field.setAccessibilityIdentifier(id)
+            field.setAccessibilityLabel(label)
+            form.addRow(field, label: label, id: id, above: true, argument: arguments.name)
+        }
+        pattern.placeholderString = "sandbox-\(NamePattern.token)"
+        form.setHidden(arguments.name, true)
+        window.initialFirstResponder = templateName
+        control(arguments.mount, MountList.self).showsSize = true
+        let modes = Forms.networkCreate.fields.first { $0.argument.id == Arguments.networkCreateMode.id }!.choices
+        let fields = TemplateNetworkFields(modeChoices: modes)
+        fields.onChange = { [weak self] in self?.networkEdited() }
+        form.attach(fields, below: arguments.network)
+        networkFields = fields
+    }
+
+    private func networkEdited() {
+        guard let catalog, let fields = networkFields else { return }
+        let name = fields.newName.stringValue.trimmingCharacters(in: .whitespaces)
+        let network = control(arguments.network, NetworkPopUp.self)
+        network.show(networks: catalog.networks.map(\.name), new: name.isEmpty ? nil : name)
+        if !name.isEmpty { try? network.select(named: name) }
+        form.revalidate()
+    }
+
+    /// Puts the template's settings in the controls.
+    private func fill(_ template: MachineTemplate) throws {
+        setImage(template.image)
+        control(arguments.cmd, ImageOverrideField.self).stringValue = ShellWords.join(template.cmd)
+        commandChanged()
+        control(arguments.entrypoint, EntrypointField.self).choice =
+            switch template.entrypoint {
+            case nil: .imageDefault
+            case "": EntrypointChoice.none
+            case let command?: .custom(command)
+            }
+        control(arguments.cpus, IntegerField.self).setText(template.cpus.map(String.init) ?? "")
+        control(arguments.memory, ByteSizeField.self).setText(template.memory.map(ByteSize.text) ?? "")
+        control(arguments.env, KeyValueTable.self).load(
+            template.env.map { entry in
+                let parts = entry.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                return (String(parts[0]), parts.count > 1 ? String(parts[1]) : "")
+            })
+        control(arguments.user, NSTextField.self).stringValue = template.user ?? ""
+        control(arguments.workdir, NSTextField.self).stringValue = template.workdir ?? ""
+        control(arguments.stopSignal, NSTextField.self).stringValue = template.stopSignal ?? ""
+        control(arguments.tty, NSButton.self).state = template.tty ? .on : .off
+        control(arguments.interactive, NSButton.self).state = template.interactive ? .on : .off
+        guard let policy = PullPolicy(contractValue: template.pull) else {
+            throw Failure(message: "The template “\(template.name)” has an unknown pull policy, “\(template.pull)”.")
+        }
+        try control(arguments.pull, PullPolicyPopUp.self).select(policy)
+        control(arguments.mount, MountList.self).load(template.mounts.map(Mount.init))
+        control(arguments.socket, SocketBindingList.self).load(template.sockets.map { ($0.host, $0.guest) })
+        savedNetwork = template.network
+    }
+
+    private func makeTemplate() -> MachineTemplate? {
+        guard let settings = makeSettings(), let fields = networkFields else { return nil }
+        return MachineTemplate(
+            name: templateText, pattern: patternText, startAfterCreating: startsAfterCreating, image: settings.image, cmd: settings.cmd,
+            entrypoint: settings.entrypoint, env: settings.env, user: settings.user, workdir: settings.workdir, tty: settings.tty,
+            interactive: settings.interactive, stopSignal: settings.stopSignal, cpus: settings.cpus, memory: settings.memory,
+            pull: settings.pull.contractValue, network: settings.network, networkSettings: fields.settings, mounts: mounts.map(TemplateMount.init),
+            sockets: control(arguments.socket, SocketBindingList.self).rows.map { SocketBinding(host: $0.0, guest: $0.1) })
     }
 
     func begin(on parent: NSWindow) {
@@ -114,11 +251,11 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
             onClose()
         }
         switch mode {
-        case .create: Task { await loadCatalog() }
+        case .create, .template: Task { await loadCatalog() }
         case .update:
             store.addObserver(self)
             showRunning()
-            showVolumeHint()
+            showHints()
         }
     }
 
@@ -163,10 +300,12 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
             let loaded = try await store.perform { try MachineCreateCatalog.load($0) }
             guard isOpen else { return }
             catalog = loaded
-            control(arguments.network, NetworkPopUp.self).show(networks: loaded.networks.map(\.name))
+            let network = control(arguments.network, NetworkPopUp.self)
+            network.show(networks: loaded.networks.map(\.name), new: savedNetwork)
+            if let name = savedNetwork { try network.select(named: name) }
             control(arguments.image, NSComboBox.self).addItems(withObjectValues: loaded.references)
             showImageDefaults()
-            showVolumeHint()
+            showHints()
             form.revalidate()
         } catch {
             if isOpen { form.showError(store.describe(error)) }
@@ -184,7 +323,44 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
         control(arguments.stopSignal, ImageOverrideField.self).imageValue = value(defaults?.stopSignal)
     }
 
+    private var mounts: [Mount] {
+        control(arguments.mount, MountList.self).mounts
+    }
+
+    /// What Create makes before the machine, from the template: a network and volumes that don't exist.
+    var creations: [PlannedCreation] {
+        guard let catalog, let source else { return [] }
+        return PlannedCreation.missing(
+            network: control(arguments.network, NetworkPopUp.self).selectedNetwork, settings: source.networkSettings, mounts: mounts,
+            networks: catalog.networks.map(\.name), volumes: catalog.volumes)
+    }
+
+    var startsAfterCreating: Bool { startBox.state == .on }
+
+    private func showHints() {
+        showVolumeHint()
+        guard case .create = mode else { return }
+        let network = creations.compactMap { if case .network(let name, let settings) = $0 { (name, settings) } else { nil } }.first
+        networkHint.isHidden = network == nil
+        if let network { networkHint.label.stringValue = "\"\(network.0)\" doesn't exist. It will be created as \(network.1.description)." }
+        let busy = Set(mounts.filter { $0.kind == .volume }.map(\.source)).sorted().compactMap { volume -> String? in
+            let users = store.machines.filter { $0.isRunning && $0.uses(volume: volume) }.map(\.name)
+            return users.isEmpty ? nil : "⚠ \"\(volume)\" is in use by \(users.joined(separator: ", ")) (running). Only one machine can run with a volume."
+        }
+        volumeWarning.isHidden = busy.isEmpty
+        volumeWarning.stringValue = busy.joined(separator: "\n")
+    }
+
     private func showVolumeHint() {
+        if mode.isTemplate { return }
+        if source != nil {
+            let lines = creations.compactMap { step -> String? in
+                if case .volume(let name, let size) = step { "\"\(name)\" doesn't exist. It will be created with \(Format.bytes(size))." } else { nil }
+            }
+            volumeHint.isHidden = lines.isEmpty
+            volumeHint.label.stringValue = lines.joined(separator: "\n")
+            return
+        }
         let missing = catalog?.missingVolumes(in: control(arguments.mount, MountList.self).mounts) ?? []
         volumeHint.isHidden = missing.isEmpty
         let size = Format.bytes(Constants.defaultVolumeSize)
@@ -198,6 +374,8 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
         switch mode {
         case .create:
             if let settings = makeSettings() { onConfirm(settings) }
+        case .template:
+            if let template = makeTemplate() { onSave(template) }
         case .update(let machine, let baseline):
             onApply(MachineUpdate(machine: machine, baseline: baseline, current: currentSettings).args)
         }

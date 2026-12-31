@@ -99,6 +99,9 @@ extension MenuCommand {
         case ("machine", "reimage"):
             let matching = machines.filter { pending[$0.name] == nil && ["created", "running", "exited", "dead"].contains($0.state.status) }
             return machines.count == 1 ? matching : []
+        case ("machine", "save_as_template"):
+            let matching = machines.filter { ["created", "running", "exited", "dead"].contains($0.state.status) }
+            return machines.count == 1 ? matching : []
         case ("machine", "remove"):
             let matching = machines.filter { pending[$0.name] == nil && ["created", "running", "exited", "dead"].contains($0.state.status) }
             return matching
@@ -152,7 +155,7 @@ enum GeneratedMenus {
             item("New from Template", id: "\(prefix).new_from_template", submenu: true),
             item("Run Command…", id: "\(prefix).run_command", selector: Selector(("runCommand:")), key: "r", modifiers: [.command, .shift]),
             NSMenuItem.separator(),
-            item("New Template…", id: "\(prefix).new_template"),
+            item("New Template…", id: "\(prefix).new_template", selector: Selector(("newTemplate:"))),
             item("New Volume…", id: "\(prefix).new_volume", selector: Selector(("newVolume:"))),
             item("New Network…", id: "\(prefix).new_network", selector: Selector(("newNetwork:"))),
             item("Pull Image…", id: "\(prefix).pull_image", selector: Selector(("pullImage:"))),
@@ -173,9 +176,9 @@ enum GeneratedMenus {
             NSMenuItem.separator(),
             item("Find", id: "\(prefix).find", key: "f", modifiers: [.command]),
             NSMenuItem.separator(),
-            item("Edit Template…", id: "\(prefix).edit_template"),
-            item("Rename", id: "\(prefix).rename"),
-            item("Duplicate", id: "\(prefix).duplicate", key: "d", modifiers: [.command]),
+            item("Edit Template…", id: "\(prefix).edit_template", selector: Selector(("editTemplate:"))),
+            item("Rename", id: "\(prefix).rename", selector: Selector(("renameTemplate:"))),
+            item("Duplicate", id: "\(prefix).duplicate", selector: Selector(("duplicateTemplate:")), key: "d", modifiers: [.command]),
             item("Delete", id: "\(prefix).delete", selector: Selector(("deleteSelection:")), key: "\u{8}", modifiers: [.command]),
         ]
     }
@@ -204,7 +207,7 @@ enum GeneratedMenus {
             NSMenuItem.separator(),
             item("Edit…", id: "\(prefix).edit", selector: Selector(("editMachine:")), key: "i", modifiers: [.command]),
             item("Reimage…", id: "\(prefix).reimage", selector: Selector(("reimageMachine:"))),
-            item("Save as Template…", id: "\(prefix).save_as_template"),
+            item("Save as Template…", id: "\(prefix).save_as_template", selector: Selector(("saveAsTemplate:"))),
             NSMenuItem.separator(),
             item("Remove", id: "\(prefix).remove", selector: Selector(("removeMachine:"))),
         ]

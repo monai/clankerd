@@ -16,6 +16,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     private let inspectorItem: NSSplitViewItem
     private var inspectorObservation: NSKeyValueObservation?
     private var sheet: PresentedSheet?
+    lazy var templateMenus = TemplateMenus(store: store)
 
     init(store: EngineStore) {
         self.store = store
@@ -32,6 +33,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             content.show(page)
             window.title = page.title
             toolbarFactory?.addLabel = addCommand(for: page).command.label
+            toolbarFactory?.addMenu = templateMenus.addMenu(for: page)
         }
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
         sidebarItem.minimumThickness = 180
@@ -53,6 +55,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             MainActor.assumeIsolated { self?.renderInspector() }
         }
         store.addObserver(self)
+        installTemplateMenus()
     }
 
     func storeDidChange(_ store: EngineStore) {
@@ -97,6 +100,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             #selector(showLogs): machine.showLogs, #selector(openShell): machine.shell,
             #selector(runCommandInMachine): machine.runCommand, #selector(editMachine): machine.edit,
             #selector(reimageMachine): machine.reimage, #selector(removeMachine): machine.remove,
+            #selector(saveAsTemplate): machine.saveAsTemplate,
         ]
         commandsByToolbarIdentifier = Dictionary(
             uniqueKeysWithValues: [machine.start, machine.stop, machine.shell, machine.kill, machine.remove].map { ($0.toolbarIdentifier, $0) })
@@ -104,13 +108,14 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             groupLabel: "Machine", center: [start, stop, shell], extras: [kill, remove],
             add: ToolbarAdd(
                 id: Self.addIdentifier, label: MenuCommands.File.newMachine.label,
-                primary: { [unowned self] in if let action = addCommand(for: store.page).action { _ = perform(action, with: nil) } }, menu: nil),
+                primary: { [unowned self] in if let action = addCommand(for: store.page).action { _ = perform(action, with: nil) } },
+                menu: templateMenus.addMenu(for: .machines)),
             validator: self)
         factory.install(on: window, identifier: "main", title: SidebarPage.machines.title, subtitle: "")
         toolbarFactory = factory
     }
 
-    private func eligibleMachines(_ command: MenuCommand) -> [MachineSummaryRecord] {
+    func eligibleMachines(_ command: MenuCommand) -> [MachineSummaryRecord] {
         command.eligible(from: content.selectedMachines, pending: store.pending, workloadExited: store.workloadExited)
     }
 
@@ -124,7 +129,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         case .volumes: (MenuCommands.File.newVolume, #selector(newVolume))
         case .networks: (MenuCommands.File.newNetwork, #selector(newNetwork))
         case .images: (MenuCommands.File.pullImage, #selector(pullImage))
-        case .templates: (MenuCommands.File.newTemplate, nil)
+        case .templates: (MenuCommands.File.newTemplate, #selector(newTemplate))
         }
     }
 
@@ -138,6 +143,9 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard window?.attachedSheet == nil else { return false }
         if item.action == #selector(deleteSelection) { return canDeleteSelection }
+        if item.action == #selector(editTemplate) || item.action == #selector(renameTemplate) || item.action == #selector(duplicateTemplate) {
+            return selectedTemplateName != nil
+        }
         return item.action.flatMap { commandsBySelector[$0] }.map { !eligibleNames($0).isEmpty } ?? true
     }
 
@@ -212,13 +220,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             switch settings.runMode {
             case .detached:
                 form.submit(settings, pullsImage: true, work: { await self.store.runDetached(settings.createArgs) }) { [weak self] started in
-                    self?.reveal(started.name, on: .machines)
-                    if let problem = started.startFailure {
-                        var failed = PendingError(error: problem)
-                        failed.headline = "“\(started.name)” was created but did not start."
-                        failed.logsOf = started.name
-                        self?.showError(failed)
-                    }
+                    self?.revealStarted(started)
                 }
             case .terminal:
                 let words = Commands.machineRun + settings.commandLine(using: .run)
@@ -230,6 +232,16 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             }
         }
         present(form)
+    }
+
+    func revealStarted(_ started: StartedMachine) {
+        reveal(started.name, on: .machines)
+        if let problem = started.startFailure {
+            var failed = PendingError(error: problem)
+            failed.headline = "“\(started.name)” was created but did not start."
+            failed.logsOf = started.name
+            showError(failed)
+        }
     }
 
     private func presentRun(of settings: MachineSettings, _ handle: CommandHandle) {

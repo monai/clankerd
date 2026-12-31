@@ -87,6 +87,7 @@ final class EngineStore {
     private(set) var workloadExited: Set<String> = []
     private(set) var pending: [String: String] = [:]
     private(set) var resources = ResourceRecords()
+    let templates = TemplateStore()
     /// The rows are the current page's, loaded after it was shown.
     private(set) var isLoaded = false
     /// A volume, network or image removal is running.
@@ -250,6 +251,47 @@ final class EngineStore {
         await singleMachine { try $0.machineCreate(args: args) }
     }
 
+    /// Creates the template's missing network and volumes, then the machine, and starts it when asked.
+    func createMachine(_ args: MachineCreateArgs, after creations: [PlannedCreation], start: Bool) async -> Result<StartedMachine, Failure> {
+        for creation in creations {
+            let result: Result<Void, Failure> =
+                switch creation {
+                case .network(let name, let settings): await operate { try $0.networkCreate(args: settings.createArgs(named: name)) }
+                case .volume(let name, let size): await operate { try $0.volumeCreate(args: VolumeCreateArgs(size: size, name: name)) }
+                }
+            if case .failure(let failure) = result { return .failure(failure) }
+        }
+        if start { return await runDetached(args) }
+        return await createMachine(args).map { StartedMachine(name: $0, startFailure: nil) }
+    }
+
+    /// Saves `template`, or replaces `name`'s, and shows it on the Templates page.
+    func saveTemplate(_ template: MachineTemplate, replacing name: String? = nil) async -> Result<String, Failure> {
+        let result: Result<String, Failure>
+        do {
+            try templates.save(template, replacing: name)
+            result = .success(template.name)
+        } catch {
+            result = .failure(failure(error))
+        }
+        await refreshInBackground()
+        return result
+    }
+
+    /// Reads the machine's network and volumes the way a template keeps them.
+    func template(saving machine: MachineSummaryRecord, as name: String) async throws -> MachineTemplate {
+        let host = machine.hostConfig
+        let (network, volumes) = try await perform { engine -> (VirtualNetworkRecord?, [VolumeRecord]) in
+            let networks = try engine.networkLs(args: NetworkLsArgs())
+            let network = try host.virtualNetwork.flatMap { id in networks.first { $0.id == id } }.map {
+                try engine.networkInspect(args: NetworkInspectArgs(names: [$0.name])).records.first
+            } ?? nil
+            let names = machine.volumeNames
+            return (network, names.isEmpty ? [] : try engine.volumeInspect(args: VolumeInspectArgs(names: names)).records)
+        }
+        return try MachineTemplate(saving: machine, as: name, network: network, volumes: volumes)
+    }
+
     func runDetached(_ args: MachineCreateArgs) async -> Result<StartedMachine, Failure> {
         switch await createMachine(args) {
         case .failure(let failure): return .failure(failure)
@@ -373,11 +415,13 @@ final class EngineStore {
         }
         do {
             let engine = try await openEngine()
+            let templates = templates
             let (machines, inspected, rows, resources) = try await Task.detached {
                 try engine.refresh()
                 let machines = try engine.machineLs(args: MachineLsArgs(all: true))
                 let running = machines.filter(\.isRunning).map(\.name)
-                return (machines, try inspectMachines(running, with: engine), try page.rows(engine: engine), try ResourceRecords(page: page, engine: engine))
+                let rows = page == .templates ? try templates.rows() : try page.rows(engine: engine)
+                return (machines, try inspectMachines(running, with: engine), rows, try ResourceRecords(page: page, engine: engine))
             }.value
             if page != self.page {
                 refreshAgain = true
@@ -439,7 +483,7 @@ final class EngineStore {
     }
 
     private func failure(_ error: Error) -> Failure {
-        Failure(message: describe(error), kind: (error as? ClankerdError)?.kind ?? "")
+        Failure(message: describe(error), kind: (error as? ClankerdError)?.kind ?? (error as? Failure)?.kind ?? "")
     }
 
     func describe(_ error: Error) -> String {

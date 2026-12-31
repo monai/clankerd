@@ -6,6 +6,7 @@ extension MainWindowController {
         switch store.page {
         case .volumes, .networks, .images: !content.selectedKeys.isEmpty && !store.isRemoving
         case .machines, .running: !eligibleNames(MenuCommands.Machine.remove).isEmpty
+        case .templates: !content.selectedKeys.isEmpty
         default: false
         }
     }
@@ -74,6 +75,7 @@ extension MainWindowController {
         case .volumes: delete(.volume, named: content.selectedKeys)
         case .networks: delete(.network, named: content.selectedKeys)
         case .images: removeImages(ImageRemoval(selecting: content.selectedRows, among: store.rows))
+        case .templates: deleteTemplates(named: content.selectedKeys)
         default: break
         }
     }

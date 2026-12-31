@@ -9,6 +9,8 @@ struct Mount: Equatable {
     var readOnly = false
     /// A bind with ownership and mode kept in the host's extended attributes.
     var keepsOwnership = false
+    /// A volume's size as typed, in a template. Empty means the default.
+    var sizeText = ""
 
     init(kind: Kind, source: String, target: String = "", readOnly: Bool = false, keepsOwnership: Bool = false) {
         (self.kind, self.source, self.target, self.readOnly, self.keepsOwnership) = (kind, source, target, readOnly, keepsOwnership)
@@ -33,6 +35,7 @@ struct Mount: Equatable {
     var problem: String? {
         if source.isEmpty || target.isEmpty { return "Each mount needs a source and a path in the machine." }
         if source.contains(",") || target.contains(",") { return "A comma in a mount path isn't supported." }
+        if kind == .volume, !sizeText.isEmpty, size == nil { return "A volume size is a number with k, m, g or t, such as 16G." }
         return nil
     }
 }
@@ -50,6 +53,10 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
             bar.isEnabled = isEnabled
             refresh()
         }
+    }
+    /// Volume rows carry the size the volume is created with when it does not exist.
+    var showsSize = false {
+        didSet { refresh() }
     }
     private let table = NSTableView()
     private let list = DropScrollView()
@@ -139,6 +146,15 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         target.delegate = self
         target.widthAnchor.constraint(equalToConstant: 160).isActive = true
         let stack = NSStackView(views: [icon, source, arrow, target])
+        if showsSize, !isBind {
+            let size = DropPassthroughField(string: mount.sizeText)
+            size.isEnabled = isEnabled
+            size.identifier = NSUserInterfaceItemIdentifier("volume-size")
+            size.placeholderString = Format.bytes(Constants.defaultVolumeSize).replacingOccurrences(of: " GiB", with: "G")
+            size.delegate = self
+            size.widthAnchor.constraint(equalToConstant: 60).isActive = true
+            stack.addArrangedSubview(size)
+        }
         if isBind {
             let readOnly = NSButton(checkboxWithTitle: "Read-only", target: self, action: #selector(readOnlyToggled))
             readOnly.state = mount.readOnly ? .on : .off
@@ -157,7 +173,11 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         guard let field = notification.object as? NSTextField else { return }
         let row = table.row(for: field)
         guard mounts.indices.contains(row) else { return }
-        if field.identifier?.rawValue == "source" { mounts[row].source = field.stringValue } else { mounts[row].target = field.stringValue }
+        switch field.identifier?.rawValue {
+        case "source": mounts[row].source = field.stringValue
+        case "volume-size": mounts[row].sizeText = field.stringValue
+        default: mounts[row].target = field.stringValue
+        }
     }
 
     @objc private func readOnlyToggled(_ sender: NSButton) {

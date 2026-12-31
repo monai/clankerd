@@ -13,6 +13,16 @@ extension PullPolicy {
     }
 }
 
+extension PullPolicy {
+    var contractValue: String {
+        switch self {
+        case .missing: "missing"
+        case .always: "always"
+        case .never: "never"
+        }
+    }
+}
+
 /// Offers the contract's pull policies in the contract's order; each item carries its `PullPolicy`.
 final class PullPolicyPopUp: NSPopUpButton {
     init(choices: [String], defaultValue: String?) {

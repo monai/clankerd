@@ -81,6 +81,14 @@ final class FormView: NSStackView {
         revalidate()
     }
 
+    /// Adds a labelled row to `argument`'s tab, above or below its row.
+    func addRow(_ control: NSView, label: String, id: String, above: Bool, argument: Argument) {
+        let anchor = rows[argument.id]!
+        let grid = anchor.gridView!
+        let text = NSTextField(labelWithString: label.isEmpty ? "" : "\(label):")
+        rows[id] = grid.insertRow(at: grid.index(of: anchor) + (above ? 0 : 1), with: [text, control])
+    }
+
     func attach(_ view: NSView, below argument: Argument) {
         cells[argument.id]!.addArrangedSubview(view)
     }

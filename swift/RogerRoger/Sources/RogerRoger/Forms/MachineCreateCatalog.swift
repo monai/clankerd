@@ -95,6 +95,14 @@ struct MachineCreateCatalog: Sendable {
 }
 
 enum ShellWords {
+    /// The words as one line that `split` reads back.
+    static func join(_ words: [String]) -> String {
+        words.map { word in
+            guard word.isEmpty || word.contains(where: { $0.isWhitespace || "'\"\\".contains($0) }) else { return word }
+            return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }.joined(separator: " ")
+    }
+
     enum Problem: Error {
         case unterminatedQuote
         case trailingBackslash

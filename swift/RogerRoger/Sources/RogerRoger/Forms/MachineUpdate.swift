@@ -1,6 +1,6 @@
 import ClankerdFFI
 
-struct SocketBinding: Equatable {
+struct SocketBinding: Codable, Equatable {
     let host: String
     let guest: String
 

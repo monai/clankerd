@@ -12,6 +12,16 @@ extension NetworkMode {
     }
 }
 
+extension NetworkMode {
+    var contractValue: String {
+        switch self {
+        case .shared: "shared"
+        case .hostOnly: "host-only"
+        case .bridged: "bridged"
+        }
+    }
+}
+
 final class NetworkModePopUp: NSPopUpButton {
     init(choices: [String], defaultValue: String?) {
         super.init(frame: .zero, pullsDown: false)

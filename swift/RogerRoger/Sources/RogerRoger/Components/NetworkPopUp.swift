@@ -17,13 +17,18 @@ final class NetworkPopUp: NSPopUpButton {
     required init?(coder: NSCoder) { fatalError() }
 
     /// Keeps the selected item when it is still offered. `unresolved` is a network that has no name: it shows as its own disabled item.
-    func show(networks: [String], unresolved: String? = nil) {
+    /// `new` is a name that doesn't exist yet and is created with the machine.
+    func show(networks: [String], unresolved: String? = nil, new: String? = nil) {
         let selected = selectedNetwork
         removeAllItems()
         if let defaultName { addItem(withTitle: defaultName.capitalized) }
         for name in networks where name != defaultName {
             addItem(withTitle: name)
             lastItem?.representedObject = name
+        }
+        if let new, !networks.contains(new), new != defaultName, new != Self.none {
+            addItem(withTitle: "\(new) (new)")
+            lastItem?.representedObject = new
         }
         if let unresolved {
             addItem(withTitle: "Unknown network \(unresolved)")

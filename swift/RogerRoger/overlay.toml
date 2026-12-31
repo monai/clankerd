@@ -60,9 +60,11 @@ symbol = "doc.on.doc"
 columns = [
     { id = "name", label = "Name", argument = "machine.create.name" },
     { id = "image", label = "Image", argument = "machine.create.image" },
+    { id = "pattern", label = "Name Pattern", argument = "machine.create.name" },
     { id = "cpus", label = "CPUs", argument = "machine.create.cpus" },
     { id = "memory", label = "Memory", argument = "machine.create.memory" },
     { id = "network", label = "Network", argument = "machine.create.network" },
+    { id = "mounts", label = "Mounts", argument = "machine.create.mount" },
 ]
 
 [[pages]]
@@ -131,7 +133,7 @@ items = [
     { id = "new_from_template", label = "New from Template", submenu = true },
     { id = "run_command", label = "Run Command…", key = "cmd+shift+r", selector = "runCommand:", actions = ["machine.run"] },
     { separator = true },
-    { id = "new_template", label = "New Template…" },
+    { id = "new_template", label = "New Template…", selector = "newTemplate:" },
     { id = "new_volume", label = "New Volume…", selector = "newVolume:", actions = ["volume.create"] },
     { id = "new_network", label = "New Network…", selector = "newNetwork:", actions = ["network.create"] },
     { id = "pull_image", label = "Pull Image…", selector = "pullImage:", actions = ["image.pull"] },
@@ -153,9 +155,9 @@ items = [
     { separator = true },
     { id = "find", label = "Find", key = "cmd+f" },
     { separator = true },
-    { id = "edit_template", label = "Edit Template…" },
-    { id = "rename", label = "Rename" },
-    { id = "duplicate", label = "Duplicate", key = "cmd+d" },
+    { id = "edit_template", label = "Edit Template…", selector = "editTemplate:" },
+    { id = "rename", label = "Rename", selector = "renameTemplate:" },
+    { id = "duplicate", label = "Duplicate", key = "cmd+d", selector = "duplicateTemplate:" },
     { id = "delete", label = "Delete", key = "cmd+backspace", selector = "deleteSelection:", actions = ["image.rm", "network.rm", "volume.rm"] },
 ]
 
@@ -186,7 +188,7 @@ items = [
     { separator = true },
     { id = "edit", label = "Edit…", key = "cmd+i", selector = "editMachine:", actions = ["machine.update"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true } },
     { id = "reimage", label = "Reimage…", selector = "reimageMachine:", actions = ["machine.reimage"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true } },
-    { id = "save_as_template", label = "Save as Template…", actions = ["machine.inspect", "network.inspect", "volume.inspect"] },
+    { id = "save_as_template", label = "Save as Template…", selector = "saveAsTemplate:", actions = ["machine.inspect", "network.inspect", "volume.inspect"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true, allow_pending = true } },
     { separator = true },
     { id = "remove", label = "Remove", selector = "removeMachine:", actions = ["machine.rm"], selection = { statuses = ["created", "running", "exited", "dead"] } },
 ]

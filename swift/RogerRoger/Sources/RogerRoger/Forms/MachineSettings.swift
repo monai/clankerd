@@ -98,13 +98,7 @@ extension MachineSettings {
         option(form.network, network)
         option(form.cpus, cpus.map(String.init))
         option(form.memory, memory.map(String.init))
-        let policy: String =
-            switch pull {
-            case .missing: "missing"
-            case .always: "always"
-            case .never: "never"
-            }
-        option(form.pull, policy)
+        option(form.pull, pull.contractValue)
         mount.forEach { option(form.mount, $0) }
         socket.forEach { option(form.socket, $0) }
         return words + [image] + cmd
