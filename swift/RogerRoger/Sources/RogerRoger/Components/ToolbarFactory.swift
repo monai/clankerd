@@ -141,8 +141,18 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         case .toggleSidebar: item.view?.setAccessibilityIdentifier(Self.sidebar)
         case .toggleInspector: item.view?.setAccessibilityIdentifier(Self.inspector)
         case NSToolbarItem.Identifier(addSpec.id): DispatchQueue.main.async { [weak self] in self?.identifyAdd() }
+        case let id where extras.contains { $0.id == id.rawValue }: DispatchQueue.main.async { [weak self] in self?.keepCentered(id) }
         default: break
         }
+    }
+
+    /// Machine actions belong to the center area: a drop after the inspector separator moves back before it.
+    private func keepCentered(_ id: NSToolbarItem.Identifier) {
+        guard let toolbar = window?.toolbar else { return }
+        let ids = toolbar.items.map(\.itemIdentifier)
+        guard let index = ids.firstIndex(of: id), let separator = ids.firstIndex(of: .inspectorTrackingSeparator), index > separator else { return }
+        toolbar.removeItem(at: index)
+        toolbar.insertItem(withItemIdentifier: id, at: separator)
     }
 
     /// NSMenuToolbarItem has no view of its own: its control is the toolbar's only one that is no button, no field and has no id yet.
