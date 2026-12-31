@@ -1,10 +1,10 @@
 {
   "title": "S01 readiness: Homebrew libkrun missing shows the install command",
   "setup": [
-    {"op": "sh", "cmd": "mv /opt/homebrew/opt/libkrun $R/libkrun.aside"}
+    {"op": "sh", "cmd": "if [ -L /opt/homebrew/opt/libkrun.storywalk-aside ] && [ ! -e /opt/homebrew/opt/libkrun ]; then mv /opt/homebrew/opt/libkrun.storywalk-aside /opt/homebrew/opt/libkrun; fi; mv /opt/homebrew/opt/libkrun /opt/homebrew/opt/libkrun.storywalk-aside"}
   ],
   "cleanup": [
-    {"op": "sh", "cmd": "if [ -e $R/libkrun.aside ]; then mv $R/libkrun.aside /opt/homebrew/opt/libkrun; fi"}
+    {"op": "sh", "cmd": "if [ -L /opt/homebrew/opt/libkrun.storywalk-aside ]; then mv /opt/homebrew/opt/libkrun.storywalk-aside /opt/homebrew/opt/libkrun; fi"}
   ],
   "steps": [
     {
@@ -29,7 +29,7 @@
       "title": "With libkrun back and the app relaunched, the notice is gone",
       "criteria": "ticket 13 libkrun",
       "do": [
-        {"op": "sh", "cmd": "mv $R/libkrun.aside /opt/homebrew/opt/libkrun"},
+        {"op": "sh", "cmd": "mv /opt/homebrew/opt/libkrun.storywalk-aside /opt/homebrew/opt/libkrun"},
         {"op": "relaunch"}
       ],
       "expect": [{"op": "exists", "id": "table.machines"}, {"op": "gone", "id": "libkrun.status"}]
