@@ -1053,32 +1053,32 @@
         },
         {
           "op": "sh",
-          "cmd": "jq -r '.[0].image' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "cmd": "jq -r '.[0].image' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
           "equals": "busybox:1.36"
         },
         {
           "op": "sh",
-          "cmd": "jq -r '.[0].memory' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "cmd": "jq -r '.[0].memory' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
           "equals": "8589934592"
         },
         {
           "op": "sh",
-          "cmd": "jq -r '.[0].mounts|length' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "cmd": "jq -r '.[0].mounts|length' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
           "equals": "7"
         },
         {
           "op": "sh",
-          "cmd": "jq -r '[.[0].mounts[]|select(.kind==\"volume\")|.size]|map(tostring)|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "cmd": "jq -r '[.[0].mounts[]|select(.kind==\"volume\")|.size]|map(tostring)|join(\",\")' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
           "equals": "17179869184,17179869184"
         },
         {
           "op": "sh",
-          "cmd": "jq -r '.[0].networkSettings.mode' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "cmd": "jq -r '.[0].networkSettings.mode' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
           "equals": "shared"
         },
         {
           "op": "sh",
-          "cmd": "jq -r '.[0].pattern' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "cmd": "jq -r '.[0].pattern' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
           "equals": "clankerd-{n}"
         }
       ],

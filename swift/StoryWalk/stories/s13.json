@@ -291,7 +291,7 @@
         },
         {
           "op": "sh",
-          "cmd": "jq -r '.[]|select(.name==\"Agent sandbox\")|.network' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "cmd": "jq -r '.[]|select(.name==\"Agent sandbox\")|.network' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
           "equals": "team"
         }
       ],
@@ -397,7 +397,7 @@
         },
         {
           "op": "sh",
-          "cmd": "jq -r '.[]|select(.name==\"Agent sandbox\")|.memory' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "cmd": "jq -r '.[]|select(.name==\"Agent sandbox\")|.memory' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
           "equals": "12884901888"
         }
       ],
@@ -472,7 +472,7 @@
             },
             {
               "op": "sh",
-              "cmd": "jq -r '[.[].name]|sort|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "cmd": "jq -r '[.[].name]|sort|join(\",\")' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
               "equals": "Agent sandbox,Debian throwaway"
             }
           ]
@@ -515,7 +515,7 @@
         },
         {
           "op": "sh",
-          "cmd": "jq -r '[.[].name]|sort|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "cmd": "jq -r '[.[].name]|sort|join(\",\")' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
           "equals": "Agent sandbox,Agent sandbox copy,Debian throwaway"
         }
       ],
@@ -608,7 +608,7 @@
             },
             {
               "op": "sh",
-              "cmd": "jq -r '[.[].name]|sort|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "cmd": "jq -r '[.[].name]|sort|join(\",\")' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
               "equals": "Agent sandbox,Agent sandbox copy"
             }
           ]
@@ -711,32 +711,32 @@
             },
             {
               "op": "sh",
-              "cmd": "jq -r '.[0].image' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "cmd": "jq -r '.[0].image' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
               "equals": "alpine:3.20"
             },
             {
               "op": "sh",
-              "cmd": "jq -r '.[0].memory' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "cmd": "jq -r '.[0].memory' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
               "equals": "8589934592"
             },
             {
               "op": "sh",
-              "cmd": "jq -r '.[0].mounts|length' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "cmd": "jq -r '.[0].mounts|length' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
               "equals": "2"
             },
             {
               "op": "sh",
-              "cmd": "jq -r '.[0].network' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "cmd": "jq -r '.[0].network' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
               "equals": "team"
             },
             {
               "op": "sh",
-              "cmd": "jq -r '.[0].networkSettings.mode' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "cmd": "jq -r '.[0].networkSettings.mode' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
               "equals": "shared"
             },
             {
               "op": "sh",
-              "cmd": "jq -r '[.[0].mounts[]|select(.kind==\"volume\")|.size]|map(tostring)|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "cmd": "jq -r '[.[0].mounts[]|select(.kind==\"volume\")|.size]|map(tostring)|join(\",\")' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
               "equals": "34359738368"
             }
           ]

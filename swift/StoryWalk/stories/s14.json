@@ -161,7 +161,7 @@
       "do": [
         {
           "op": "sh",
-          "cmd": "pkill -STOP -f 'Roger Roger Dev.app/Contents/MacOS'"
+          "cmd": "pkill -STOP -f '$APP_NAME.app/Contents/MacOS'"
         },
         {
           "op": "cli",
@@ -178,7 +178,7 @@
         },
         {
           "op": "sh",
-          "cmd": "pkill -CONT -f 'Roger Roger Dev.app/Contents/MacOS'"
+          "cmd": "pkill -CONT -f '$APP_NAME.app/Contents/MacOS'"
         }
       ],
       "expect": [

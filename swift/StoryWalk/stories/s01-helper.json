@@ -24,7 +24,7 @@
       "do": [{"op": "press", "id": "alert.helper-install.confirm"}],
       "expect": [
         {"op": "exists", "role": "AXStaticText", "contains": "wants to make changes", "app": "com.apple.SecurityAgent"},
-        {"op": "exists", "role": "AXStaticText", "contains": "Roger Roger Dev wants to make changes", "app": "com.apple.SecurityAgent"}
+        {"op": "exists", "role": "AXStaticText", "contains": "$APP_NAME wants to make changes", "app": "com.apple.SecurityAgent"}
       ],
       "continue": true
     },

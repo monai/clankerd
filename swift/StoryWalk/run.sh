@@ -1,5 +1,5 @@
 #!/bin/sh
-# Walks the story files against the dev app from fresh state. Run on the macOS guest, from a plain shell.
+# Walks the story files against one app from fresh state (the dev app, or STORYWALK_APP). Run on the macOS guest, from a plain shell.
 # usage: run.sh [--superuser] [--tar] [story.json...]
 #   --superuser  run only the stories that need the administrator password (STORYWALK_ADMIN_PASSWORD)
 #   --tar        send the evidence folder as a tar on stdout; progress goes to stderr

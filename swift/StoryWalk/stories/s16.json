@@ -39,7 +39,7 @@
         },
         {
           "op": "sh",
-          "cmd": "defaults read io.clankerd.rogerroger.dev refreshInterval",
+          "cmd": "defaults read $BUNDLE_ID refreshInterval",
           "equals": "2"
         }
       ],
@@ -139,7 +139,7 @@
       "expect": [
         {
           "op": "sh",
-          "cmd": "defaults read io.clankerd.rogerroger.dev insecureRegistries | tr -d ' \\n()\\\"'",
+          "cmd": "defaults read $BUNDLE_ID insecureRegistries | tr -d ' \\n()\\\"'",
           "equals": "localhost:5001"
         }
       ],
@@ -383,7 +383,7 @@
         },
         {
           "op": "sh",
-          "cmd": "defaults read io.clankerd.rogerroger.dev stateDir 2>&1 | grep -c 'does not exist'",
+          "cmd": "defaults read $BUNDLE_ID stateDir 2>&1 | grep -c 'does not exist'",
           "equals": "1"
         }
       ],

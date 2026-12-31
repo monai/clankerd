@@ -28,14 +28,16 @@ final class Walk {
         name = URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
         self.root = root
         let runDir = "\(root)/\(name)"
+        let plist = NSDictionary(contentsOfFile: appPath + "/Contents/Info.plist")
+        guard let bundle = plist?["CFBundleIdentifier"] as? String else { throw Fail("no CFBundleIdentifier in \(appPath)") }
         let replaced = text.replacingOccurrences(of: "$R", with: runDir)
+            .replacingOccurrences(of: "$BUNDLE_ID", with: bundle)
+            .replacingOccurrences(of: "$APP_NAME", with: URL(fileURLWithPath: appPath).deletingPathExtension().lastPathComponent)
         guard let parsed = try JSONSerialization.jsonObject(with: Data(replaced.utf8)) as? JSON else { throw Fail("\(file) is not a JSON object") }
         story = parsed
         ctx.runDir = runDir
         ctx.appPath = appPath
         ctx.outDir = outDir
-        let plist = NSDictionary(contentsOfFile: appPath + "/Contents/Info.plist")
-        guard let bundle = plist?["CFBundleIdentifier"] as? String else { throw Fail("no CFBundleIdentifier in \(appPath)") }
         ctx.bundleID = bundle
         channelDefaults = bundle
         ctx.env = [
