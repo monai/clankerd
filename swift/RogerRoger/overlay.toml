@@ -65,6 +65,7 @@ columns = [
     { id = "memory", label = "Memory", argument = "machine.create.memory" },
     { id = "network", label = "Network", argument = "machine.create.network" },
     { id = "mounts", label = "Mounts", argument = "machine.create.mount" },
+    { id = "start", label = "Start", derived = "starts_after_creating" },
 ]
 
 [[pages]]
@@ -215,6 +216,16 @@ items = [
 [[context_menus]]
 pages = ["machines", "running"]
 menu = "machine"
+
+[[context_menus]]
+pages = ["templates"]
+items = [
+    { id = "create", label = "Create from Template…", selector = "createFromTemplate:" },
+    "edit.edit_template",
+    "edit.duplicate",
+    "edit.rename",
+    "edit.delete",
+]
 
 [arguments]
 "machine.run.detach" = { component = "run-mode", tab = "General", label = "Run", choices = [

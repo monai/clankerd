@@ -47,10 +47,10 @@ final class TemplateNetworkFields: NSStackView, NSTextFieldDelegate {
         get {
             let bridged = mode.mode == .bridged
             return TemplateNetwork(
-                mode: mode.mode.contractValue, bridgeInterface: bridged ? interface.interface : nil, subnets: bridged ? [] : subnets.subnets)
+                mode: mode.mode, bridgeInterface: bridged ? interface.interface : nil, subnets: bridged ? [] : subnets.subnets)
         }
         set {
-            if let item = mode.item(representing: NetworkMode(contractValue: newValue.mode)!) { mode.select(item) }
+            if let item = mode.item(representing: newValue.mode) { mode.select(item) }
             if let name = newValue.bridgeInterface, let item = interface.item(representing: name) { interface.select(item) }
             subnets.ipv4.stringValue = newValue.subnets.first { !$0.contains(":") } ?? ""
             subnets.ipv6.stringValue = newValue.subnets.first { $0.contains(":") } ?? ""

@@ -5,6 +5,8 @@ import AppKit
 final class TemplateMenus: NSObject, NSMenuDelegate {
     enum Listing {
         case templates, machines
+        /// A menu whose `item` is enabled only when there are machines.
+        case needsMachines(NSMenuItem)
     }
 
     private let store: EngineStore
@@ -14,7 +16,6 @@ final class TemplateMenus: NSObject, NSMenuDelegate {
         self.store = store
     }
 
-    /// Fills `menu` each time it opens.
     func list(_ listing: Listing, in menu: NSMenu) {
         listings[ObjectIdentifier(menu)] = listing
         menu.delegate = self
@@ -34,27 +35,46 @@ final class TemplateMenus: NSObject, NSMenuDelegate {
         list(entry.listing, in: item.submenu!)
         let menu = NSMenu()
         menu.addItem(item)
+        if case .machines = entry.listing {
+            menu.autoenablesItems = false
+            list(.needsMachines(item), in: menu)
+        }
         return menu
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard let listing = listings[ObjectIdentifier(menu)] else { return }
+        if case .needsMachines(let item) = listing {
+            item.isEnabled = !store.machines.isEmpty
+            return
+        }
         menu.removeAllItems()
         let names: [String]
         switch listing {
-        case .templates: names = ((try? store.templates.all()) ?? []).map(\.name)
+        case .templates:
+            do {
+                names = try store.templates.all().map(\.name)
+            } catch {
+                let item = NSMenuItem(title: "Templates can't be read", action: nil, keyEquivalent: "")
+                item.isEnabled = false
+                item.toolTip = store.describe(error)
+                menu.addItem(item)
+                return
+            }
         case .machines: names = store.machines.map(\.name)
+        case .needsMachines: return
         }
+        let isTemplates = if case .templates = listing { true } else { false }
         for name in names {
             let item = NSMenuItem(
-                title: name, action: listing == .templates ? #selector(MainWindowController.newFromTemplate) : #selector(MainWindowController.newTemplateFromMachine),
+                title: name, action: isTemplates ? #selector(MainWindowController.newFromTemplate) : #selector(MainWindowController.newTemplateFromMachine),
                 keyEquivalent: "")
             item.representedObject = name
             item.setAccessibilityIdentifier("\(menu.supermenu == nil ? "menu" : "menu.item").\(name)")
             menu.addItem(item)
         }
         if names.isEmpty {
-            let empty = NSMenuItem(title: listing == .templates ? "No Templates" : "No Machines", action: nil, keyEquivalent: "")
+            let empty = NSMenuItem(title: isTemplates ? "No Templates" : "No Machines", action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
         }

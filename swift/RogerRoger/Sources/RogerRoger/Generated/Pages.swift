@@ -5,7 +5,7 @@ import ClankerdFFI
 import Foundation
 
 enum DerivedColumn {
-    case statusWord, members, users, networkName
+    case statusWord, members, users, networkName, startsAfterCreating
 }
 
 struct PageColumn {
@@ -57,7 +57,7 @@ enum SidebarPage: String, CaseIterable {
         switch self {
         case .machines: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "image", title: "Image", derived: nil, width: 90), PageColumn(id: "status", title: "Status", derived: .statusWord, width: 175), PageColumn(id: "cpus", title: "CPUs", derived: nil, width: 45), PageColumn(id: "memory", title: "Memory", derived: nil, width: 65), PageColumn(id: "network", title: "Network", derived: .networkName, width: 70)]
         case .running: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "image", title: "Image", derived: nil, width: 90), PageColumn(id: "status", title: "Status", derived: .statusWord, width: 175), PageColumn(id: "cpus", title: "CPUs", derived: nil, width: 45), PageColumn(id: "memory", title: "Memory", derived: nil, width: 65), PageColumn(id: "network", title: "Network", derived: .networkName, width: 70)]
-        case .templates: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "image", title: "Image", derived: nil, width: nil), PageColumn(id: "pattern", title: "Name Pattern", derived: nil, width: nil), PageColumn(id: "cpus", title: "CPUs", derived: nil, width: nil), PageColumn(id: "memory", title: "Memory", derived: nil, width: nil), PageColumn(id: "network", title: "Network", derived: nil, width: nil), PageColumn(id: "mounts", title: "Mounts", derived: nil, width: nil)]
+        case .templates: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "image", title: "Image", derived: nil, width: nil), PageColumn(id: "pattern", title: "Name Pattern", derived: nil, width: nil), PageColumn(id: "cpus", title: "CPUs", derived: nil, width: nil), PageColumn(id: "memory", title: "Memory", derived: nil, width: nil), PageColumn(id: "network", title: "Network", derived: nil, width: nil), PageColumn(id: "mounts", title: "Mounts", derived: nil, width: nil), PageColumn(id: "start", title: "Start", derived: .startsAfterCreating, width: nil)]
         case .volumes: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "size", title: "Size", derived: nil, width: nil), PageColumn(id: "users", title: "Used By", derived: .users, width: nil), PageColumn(id: "created", title: "Created", derived: nil, width: nil)]
         case .networks: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "mode", title: "Mode", derived: nil, width: nil), PageColumn(id: "ipv4", title: "IPv4", derived: nil, width: nil), PageColumn(id: "ipv6", title: "IPv6", derived: nil, width: nil), PageColumn(id: "members", title: "Machines", derived: .members, width: nil)]
         case .images: [PageColumn(id: "reference", title: "Reference", derived: nil, width: nil), PageColumn(id: "id", title: "Image ID", derived: nil, width: nil), PageColumn(id: "size", title: "Size", derived: nil, width: nil), PageColumn(id: "pulled", title: "Pulled", derived: nil, width: nil)]

@@ -28,7 +28,6 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     private let volumeHint = InfoLine("")
     private let networkHint = InfoLine("")
     private let volumeWarning = NSTextField.message(color: .systemOrange)
-    /// The template a machine is created from.
     private let source: MachineTemplate?
     private let templateName = NSTextField()
     private let pattern = NSTextField()
@@ -156,7 +155,9 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
             guard let self else { return false }
             return switch self.mode {
             case .create: self.catalog != nil && self.commandProblem == nil
-            case .template: self.catalog != nil && self.commandProblem == nil && !self.templateText.isEmpty && !self.patternText.isEmpty && self.networkFields!.isValid
+            case .template:
+                self.catalog != nil && self.commandProblem == nil && !self.templateText.isEmpty && !self.patternText.isEmpty
+                    && (!self.createsNetwork || self.networkFields!.isValid)
             case .update(let machine, let baseline): !self.isRunning && MachineUpdate(machine: machine, baseline: baseline, current: self.currentSettings).hasChanges
             }
         }
@@ -191,16 +192,25 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
         networkFields = fields
     }
 
+    /// Whether the editor's network is one that doesn't exist yet, so its settings matter.
+    private var createsNetwork: Bool {
+        guard let catalog, let name = control(arguments.network, NetworkPopUp.self).selectedNetwork else { return false }
+        return name != NetworkPopUp.none && !catalog.networks.contains { $0.name == name }
+    }
+
     private func networkEdited() {
         guard let catalog, let fields = networkFields else { return }
         let name = fields.newName.stringValue.trimmingCharacters(in: .whitespaces)
         let network = control(arguments.network, NetworkPopUp.self)
         network.show(networks: catalog.networks.map(\.name), new: name.isEmpty ? nil : name)
-        if !name.isEmpty { try? network.select(named: name) }
+        do {
+            if !name.isEmpty { try network.select(named: name) }
+        } catch {
+            form.showError(store.describe(error))
+        }
         form.revalidate()
     }
 
-    /// Puts the template's settings in the controls.
     private func fill(_ template: MachineTemplate) throws {
         setImage(template.image)
         control(arguments.cmd, ImageOverrideField.self).stringValue = ShellWords.join(template.cmd)
@@ -238,7 +248,7 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
             name: templateText, pattern: patternText, startAfterCreating: startsAfterCreating, image: settings.image, cmd: settings.cmd,
             entrypoint: settings.entrypoint, env: settings.env, user: settings.user, workdir: settings.workdir, tty: settings.tty,
             interactive: settings.interactive, stopSignal: settings.stopSignal, cpus: settings.cpus, memory: settings.memory,
-            pull: settings.pull.contractValue, network: settings.network, networkSettings: fields.settings, mounts: mounts.map(TemplateMount.init),
+            pull: settings.pull.contractValue, network: settings.network, networkSettings: fields.isValid ? fields.settings : TemplateNetwork(), mounts: mounts.map(TemplateMount.init),
             sockets: control(arguments.socket, SocketBindingList.self).rows.map { SocketBinding(host: $0.0, guest: $0.1) })
     }
 
@@ -299,11 +309,16 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
         do {
             let loaded = try await store.perform { try MachineCreateCatalog.load($0) }
             guard isOpen else { return }
+            let isFirstLoad = catalog == nil
             catalog = loaded
             let network = control(arguments.network, NetworkPopUp.self)
-            network.show(networks: loaded.networks.map(\.name), new: savedNetwork)
-            if let name = savedNetwork { try network.select(named: name) }
-            control(arguments.image, NSComboBox.self).addItems(withObjectValues: loaded.references)
+            let names = loaded.networks.map(\.name)
+            if isFirstLoad, let name = savedNetwork, name != NetworkPopUp.none, !names.contains(name) { networkFields?.newName.stringValue = name }
+            network.show(networks: names, new: savedNetwork)
+            if isFirstLoad, let name = savedNetwork { try network.select(named: name) }
+            let images = control(arguments.image, NSComboBox.self)
+            images.removeAllItems()
+            images.addItems(withObjectValues: loaded.references)
             showImageDefaults()
             showHints()
             form.revalidate()
@@ -327,7 +342,6 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
         control(arguments.mount, MountList.self).mounts
     }
 
-    /// What Create makes before the machine, from the template: a network and volumes that don't exist.
     var creations: [PlannedCreation] {
         guard let catalog, let source else { return [] }
         return PlannedCreation.missing(
@@ -339,7 +353,8 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
 
     private func showHints() {
         showVolumeHint()
-        guard case .create = mode else { return }
+        networkFields?.isHidden = control(arguments.network, NetworkPopUp.self).selectedNetwork == NetworkPopUp.none
+        guard source != nil, case .create = mode else { return }
         let network = creations.compactMap { if case .network(let name, let settings) = $0 { (name, settings) } else { nil } }.first
         networkHint.isHidden = network == nil
         if let network { networkHint.label.stringValue = "\"\(network.0)\" doesn't exist. It will be created as \(network.1.description)." }
@@ -389,7 +404,12 @@ final class MachineFormSheet: NSObject, NSComboBoxDelegate, SubmittingSheet {
     func run<T>(pulling image: (reference: String, policy: PullPolicy)? = nil, work: @escaping () async -> Result<T, Failure>, then: @escaping (T) -> Void) {
         let pulls = image.map { catalog?.willPull(image: $0.reference, policy: $0.policy) == true } == true
         runWork(
-            progress: pulls ? ("Pulling image…", "The image is pulled first. The pull cannot be cancelled.") : nil, work: work, then: then)
+            progress: pulls ? ("Pulling image…", "The image is pulled first. The pull cannot be cancelled.") : nil,
+            work: { [weak self] in
+                let result = await work()
+                if case .failure = result { await self?.loadCatalog() }
+                return result
+            }, then: then)
     }
 
     func showFailure(_ text: String?) {

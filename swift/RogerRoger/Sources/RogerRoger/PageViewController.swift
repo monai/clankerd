@@ -66,6 +66,8 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         table.allowsMultipleSelection = true
         table.dataSource = self
         table.delegate = self
+        table.target = self
+        table.doubleAction = #selector(rowDoubleClicked)
         table.menu = GeneratedMenus.contextMenu(for: page, appName: AppDelegate.appName)
         table.setAccessibilityIdentifier("table.\(page.rawValue)")
         let scroll = NSScrollView()
@@ -151,6 +153,11 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
             content.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
+    }
+
+    @objc private func rowDoubleClicked() {
+        guard page == .templates, table.clickedRow >= 0 else { return }
+        NSApp.sendAction(#selector(MainWindowController.createFromTemplate), to: nil, from: self)
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {

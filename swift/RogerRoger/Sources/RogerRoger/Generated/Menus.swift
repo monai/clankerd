@@ -133,6 +133,17 @@ enum GeneratedMenus {
             let menu = NSMenu()
             machineItems(prefix: "context.machine", appName: appName).forEach(menu.addItem)
             return menu
+        case .templates:
+            let prefix = "context.templates"
+            let menu = NSMenu()
+            [
+                item("Create from Template…", id: "\(prefix).create", selector: Selector(("createFromTemplate:"))),
+                item("Edit Template…", id: "\(prefix).edit_template", selector: Selector(("editTemplate:"))),
+                item("Duplicate", id: "\(prefix).duplicate", selector: Selector(("duplicateTemplate:")), key: "d", modifiers: [.command]),
+                item("Rename", id: "\(prefix).rename", selector: Selector(("renameTemplate:"))),
+                item("Delete", id: "\(prefix).delete", selector: Selector(("deleteSelection:")), key: "\u{8}", modifiers: [.command]),
+            ].forEach(menu.addItem)
+            return menu
         default: return nil
         }
     }

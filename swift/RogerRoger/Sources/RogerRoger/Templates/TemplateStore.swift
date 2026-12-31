@@ -13,14 +13,20 @@ final class TemplateStore: @unchecked Sendable {
 
     func all() throws -> [MachineTemplate] {
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        return try JSONDecoder().decode([MachineTemplate].self, from: Data(contentsOf: url))
+        do {
+            return try JSONDecoder().decode([MachineTemplate].self, from: Data(contentsOf: url))
+        } catch {
+            throw Failure(message: "The templates in \(url.path) can't be read: \(error.localizedDescription)")
+        }
     }
 
-    func template(named name: String) throws -> MachineTemplate? {
-        try all().first { $0.name == name }
+    func template(named name: String) throws -> MachineTemplate {
+        guard let template = try all().first(where: { $0.name == name }) else {
+            throw Failure(message: "There is no template named “\(name)”.", kind: ErrorKind.notFound.rawValue)
+        }
+        return template
     }
 
-    /// Adds `template`, or replaces `replacing` with it.
     func save(_ template: MachineTemplate, replacing name: String? = nil) throws {
         var templates = try all()
         if template.name != name, templates.contains(where: { $0.name == template.name }) {
@@ -35,35 +41,40 @@ final class TemplateStore: @unchecked Sendable {
     }
 
     func rename(_ name: String, to newName: String) throws {
-        guard var template = try template(named: name) else { return }
-        template.name = newName
-        try save(template, replacing: name)
+        try save(try template(named: name).named(newName), replacing: name)
     }
 
     /// A copy named “<name> copy”, or “<name> copy 2” and so on; returns its name.
-    func duplicate(_ name: String) throws -> String? {
-        guard var template = try template(named: name) else { return nil }
+    func duplicate(_ name: String) throws -> String {
+        let template = try template(named: name)
         let taken = Set(try all().map(\.name))
-        var copy = "\(name) copy"
-        var number = 2
-        while taken.contains(copy) {
-            copy = "\(name) copy \(number)"
-            number += 1
-        }
-        template.name = copy
-        try save(template)
+        let copy = NamePattern.lowestFree(in: taken) { $0 == 1 ? "\(name) copy" : "\(name) copy \($0)" }
+        try save(template.named(copy))
         return copy
     }
 
-    /// The page's rows: each template's cells in the page's column order.
     func rows() throws -> [PageRow] {
-        let columns = SidebarPage.templates.columns.map(\.id)
+        let columns = SidebarPage.templates.columns
         return try all().map { template in
-            let values = [
-                template.name, template.image, template.pattern, template.cpus.map { "\($0)" } ?? "", template.memory.map(Format.bytes) ?? "",
-                template.network ?? "default", String(template.mounts.count),
-            ]
-            return PageRow(key: template.name, cells: Dictionary(uniqueKeysWithValues: zip(columns, values)))
+            PageRow(key: template.name, cells: Dictionary(uniqueKeysWithValues: columns.map { ($0.id, Self.text(of: $0, in: template)) }))
+        }
+    }
+
+    private enum Cell: String {
+        case name, image, pattern, cpus, memory, network, mounts
+    }
+
+    private static func text(of column: PageColumn, in template: MachineTemplate) -> String {
+        if column.derived == .startsAfterCreating { return template.startAfterCreating ? "Yes" : "No" }
+        guard let cell = Cell(rawValue: column.id) else { preconditionFailure("the Templates page has an unknown column \(column.id)") }
+        switch cell {
+        case .name: return template.name
+        case .image: return template.image
+        case .pattern: return template.pattern
+        case .cpus: return template.cpus.map { "\($0)" } ?? ""
+        case .memory: return template.memory.map(Format.bytes) ?? ""
+        case .network: return template.network ?? "default"
+        case .mounts: return String(template.mounts.count)
         }
     }
 

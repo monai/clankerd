@@ -23,40 +23,28 @@ extension MainWindowController {
     }
 
     private func presentTemplateEditor(for name: String?) {
-        do {
-            let template = try name.flatMap { try store.templates.template(named: $0) }
+        attempt {
+            let template = try name.map { try store.templates.template(named: $0) }
             let form = try MachineFormSheet.editing(template: template, store: store)
             form.onSave = { [unowned self, unowned form] saved in
-                form.run(work: { await self.store.saveTemplate(saved, replacing: name) }) { [weak self] name in self?.reveal(name, on: .templates) }
+                form.run(work: { await self.store.changeTemplates { try $0.save(saved, replacing: name); return saved.name } }) {
+                    [weak self] name in self?.reveal(name, on: .templates)
+                }
             }
             present(form)
-        } catch {
-            showError(PendingError(error: PlainError(error)))
         }
     }
 
     @objc func renameTemplate(_ sender: Any?) {
         guard let name = selectedTemplateName else { return }
         promptForName(id: "rename-template", message: MenuCommands.Edit.rename.label, text: name, confirmTitle: MenuCommands.Edit.rename.label) { [self] newName in
-            Task {
-                let result = await store.saveTemplate(try store.templates.template(named: name)!.named(newName), replacing: name)
-                finishTemplateChange(result)
-            }
+            changeTemplates { try $0.rename(name, to: newName); return newName }
         }
     }
 
     @objc func duplicateTemplate(_ sender: Any?) {
         guard let name = selectedTemplateName else { return }
-        Task {
-            do {
-                if let copy = try store.templates.duplicate(name) {
-                    await store.refreshInBackground()
-                    reveal(copy, on: .templates)
-                }
-            } catch {
-                showError(PendingError(error: PlainError(error)))
-            }
-        }
+        changeTemplates { try $0.duplicate(name) }
     }
 
     func deleteTemplates(named names: [String]) {
@@ -67,42 +55,46 @@ extension MainWindowController {
         alert.beginSheetModal(for: window!) { [self] response in
             guard response == .alertSecondButtonReturn else { return }
             Task {
-                do {
-                    for name in names { try store.templates.remove(named: name) }
-                    await store.refreshInBackground()
-                } catch {
-                    showError(PendingError(error: PlainError(error)))
-                }
+                if case .failure(let failure) = await store.changeTemplates({ store in try names.forEach(store.remove(named:)) }) { showError(failure) }
             }
         }
     }
 
     @objc func saveAsTemplate(_ sender: Any?) {
         guard let machine = eligibleMachines(MenuCommands.Machine.saveAsTemplate).first else { return }
-        saveTemplate(of: machine)
+        saveTemplate(ofMachineNamed: machine.name)
     }
 
     @objc func newTemplateFromMachine(_ sender: NSMenuItem) {
-        guard let machine = store.machines(named: [sender.representedObject as! String]).first else { return }
-        saveTemplate(of: machine)
+        saveTemplate(ofMachineNamed: sender.representedObject as! String)
     }
 
-    private func saveTemplate(of machine: MachineSummaryRecord) {
+    private func saveTemplate(ofMachineNamed machine: String) {
         let title = MenuCommands.Machine.saveAsTemplate.label
         promptForName(id: "save-template", message: title, text: "", confirmTitle: "Save") { [self] name in
             Task {
                 do {
-                    finishTemplateChange(await store.saveTemplate(try await store.template(saving: machine, as: name)))
+                    let template = try await store.template(savingMachineNamed: machine, as: name)
+                    finish(await store.changeTemplates { try $0.save(template); return name })
                 } catch {
-                    showError(PendingError(error: PlainError(error)))
+                    showError(error)
                 }
             }
         }
     }
 
     @objc func newFromTemplate(_ sender: NSMenuItem) {
-        do {
-            guard let template = try store.templates.template(named: sender.representedObject as! String) else { return }
+        createMachine(fromTemplateNamed: sender.representedObject as! String)
+    }
+
+    @objc func createFromTemplate(_ sender: Any?) {
+        guard let name = selectedTemplateName else { return }
+        createMachine(fromTemplateNamed: name)
+    }
+
+    private func createMachine(fromTemplateNamed templateName: String) {
+        attempt {
+            let template = try store.templates.template(named: templateName)
             let taken = Set(store.machines.map(\.name))
             var name = template.pattern
             var problem: String?
@@ -116,15 +108,25 @@ extension MainWindowController {
                 ) { [weak self] started in self?.revealStarted(started) }
             }
             present(form)
-        } catch {
-            showError(PendingError(error: PlainError(error)))
         }
     }
 
-    private func finishTemplateChange(_ result: Result<String, Failure>) {
+    private func attempt(_ body: () throws -> Void) {
+        do { try body() } catch { showError(error) }
+    }
+
+    private func showError(_ error: Error) {
+        showError(PendingError(error: PlainError(error)))
+    }
+
+    private func changeTemplates(_ change: @escaping (TemplateStore) throws -> String) {
+        Task { finish(await store.changeTemplates(change)) }
+    }
+
+    private func finish(_ result: Result<String, Failure>) {
         switch result {
         case .success(let name): reveal(name, on: .templates)
-        case .failure(let failure): showError(PendingError(error: PlainError(kind: failure.kind, detail: failure.message)))
+        case .failure(let failure): showError(failure)
         }
     }
 
@@ -145,13 +147,5 @@ extension MainWindowController {
             NotificationCenter.default.removeObserver(observer)
             if response == .alertFirstButtonReturn { then(input.stringValue.trimmingCharacters(in: .whitespaces)) }
         }
-    }
-}
-
-extension MachineTemplate {
-    func named(_ name: String) -> MachineTemplate {
-        var copy = self
-        copy.name = name
-        return copy
     }
 }

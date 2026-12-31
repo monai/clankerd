@@ -143,7 +143,8 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard window?.attachedSheet == nil else { return false }
         if item.action == #selector(deleteSelection) { return canDeleteSelection }
-        if item.action == #selector(editTemplate) || item.action == #selector(renameTemplate) || item.action == #selector(duplicateTemplate) {
+        let templateActions = [#selector(editTemplate), #selector(renameTemplate), #selector(duplicateTemplate), #selector(createFromTemplate)]
+        if item.action.map(templateActions.contains) == true {
             return selectedTemplateName != nil
         }
         return item.action.flatMap { commandsBySelector[$0] }.map { !eligibleNames($0).isEmpty } ?? true

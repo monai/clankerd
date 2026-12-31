@@ -6,7 +6,7 @@ mod swift;
 mod tests;
 
 use contract::Contract;
-use overlay::Overlay;
+use overlay::{ContextItem, Derived, Overlay};
 use serde_json::Value;
 
 pub fn generate(contract: &Value, overlay: &str) -> Result<Vec<(String, String)>, String> {
@@ -118,7 +118,7 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
             let fits = if page.list.is_some() {
                 column.argument.is_none()
             } else {
-                column.field.is_none() && column.derived.is_none()
+                column.field.is_none()
             };
             if sources.iter().filter(|set| **set).count() != 1 || !fits {
                 errors.push(format!(
@@ -130,6 +130,12 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
                     } else {
                         "argument (the page has no list)"
                     }
+                ));
+            }
+            if page.list.is_some() && column.derived == Some(Derived::StartsAfterCreating) {
+                errors.push(format!(
+                    "column `{}.{}` is derived from a template, but the page has a list",
+                    page.id, column.id
                 ));
             }
             if let Some(name) = &column.argument
@@ -221,8 +227,20 @@ fn check(contract: &Contract, overlay: &Overlay) -> Vec<String> {
         }
     }
     for context in &overlay.context_menus {
-        if !overlay.menus.iter().any(|menu| menu.id == context.menu) {
-            errors.push(unknown(&context.menu, "menu"));
+        if context.menu.is_some() == !context.items.is_empty() {
+            errors.push("a context menu needs exactly one of `menu` and `items`".to_owned());
+        }
+        if let Some(menu) = &context.menu
+            && !overlay.menus.iter().any(|candidate| candidate.id == *menu)
+        {
+            errors.push(unknown(menu, "menu"));
+        }
+        for item in &context.items {
+            if let ContextItem::Reference(path) = item
+                && swift::referenced_item(overlay, path).is_none()
+            {
+                errors.push(unknown(path, "menu item"));
+            }
         }
         for page in &context.pages {
             if !overlay.pages.iter().any(|candidate| candidate.id == *page) {

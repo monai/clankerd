@@ -2,14 +2,14 @@ import AppKit
 import ClankerdFFI
 
 struct Mount: Equatable {
-    enum Kind: String { case bind, volume }
+    enum Kind: String, Codable { case bind, volume }
     var kind: Kind
     var source: String
     var target = ""
     var readOnly = false
     /// A bind with ownership and mode kept in the host's extended attributes.
     var keepsOwnership = false
-    /// A volume's size as typed, in a template. Empty means the default.
+    /// A volume's size as typed; empty means the default.
     var sizeText = ""
 
     init(kind: Kind, source: String, target: String = "", readOnly: Bool = false, keepsOwnership: Bool = false) {

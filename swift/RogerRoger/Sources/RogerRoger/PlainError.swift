@@ -38,6 +38,8 @@ struct PlainError: Error {
             self = plain
         } else if let error = error as? ClankerdError {
             self.init(kind: error.kind, detail: error.message)
+        } else if let error = error as? Failure {
+            self.init(kind: error.kind, detail: error.message)
         } else {
             self.init(kind: "", detail: error.localizedDescription)
         }

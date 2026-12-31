@@ -251,45 +251,46 @@ final class EngineStore {
         await singleMachine { try $0.machineCreate(args: args) }
     }
 
-    /// Creates the template's missing network and volumes, then the machine, and starts it when asked.
+    /// Creates the template's missing network and volumes, then the machine, and starts it when asked. A failure names what was already created.
     func createMachine(_ args: MachineCreateArgs, after creations: [PlannedCreation], start: Bool) async -> Result<StartedMachine, Failure> {
+        var made: [PlannedCreation] = []
         for creation in creations {
             let result: Result<Void, Failure> =
                 switch creation {
                 case .network(let name, let settings): await operate { try $0.networkCreate(args: settings.createArgs(named: name)) }
                 case .volume(let name, let size): await operate { try $0.volumeCreate(args: VolumeCreateArgs(size: size, name: name)) }
                 }
-            if case .failure(let failure) = result { return .failure(failure) }
+            if case .failure(let failure) = result { return .failure(PlannedCreation.failure(failure, creating: creation.label, after: made)) }
+            made.append(creation)
         }
-        if start { return await runDetached(args) }
-        return await createMachine(args).map { StartedMachine(name: $0, startFailure: nil) }
+        let result = start ? await runDetached(args) : await createMachine(args).map { StartedMachine(name: $0, startFailure: nil) }
+        return result.mapError { PlannedCreation.failure($0, creating: "the machine", after: made) }
     }
 
-    /// Saves `template`, or replaces `name`'s, and shows it on the Templates page.
-    func saveTemplate(_ template: MachineTemplate, replacing name: String? = nil) async -> Result<String, Failure> {
-        let result: Result<String, Failure>
-        do {
-            try templates.save(template, replacing: name)
-            result = .success(template.name)
-        } catch {
-            result = .failure(failure(error))
-        }
+    /// Changes the template file, refreshes, and returns what `change` returns.
+    func changeTemplates<T>(_ change: (TemplateStore) throws -> T) async -> Result<T, Failure> {
+        let result = Result { try change(templates) }.mapError { failure($0) }
         await refreshInBackground()
         return result
     }
 
-    /// Reads the machine's network and volumes the way a template keeps them.
-    func template(saving machine: MachineSummaryRecord, as name: String) async throws -> MachineTemplate {
-        let host = machine.hostConfig
-        let (network, volumes) = try await perform { engine -> (VirtualNetworkRecord?, [VolumeRecord]) in
-            let networks = try engine.networkLs(args: NetworkLsArgs())
-            let network = try host.virtualNetwork.flatMap { id in networks.first { $0.id == id } }.map {
-                try engine.networkInspect(args: NetworkInspectArgs(names: [$0.name])).records.first
-            } ?? nil
+    /// Reads machine `name`, its network, volumes and image as a template keeps them.
+    func template(savingMachineNamed name: String, as templateName: String) async throws -> MachineTemplate {
+        try await perform { engine in
+            guard let machine = try engine.machineInspect(args: MachineInspectArgs(machines: [name])).records.first?.summary else {
+                throw Failure(message: "There is no machine named “\(name)”.", kind: ErrorKind.notFound.rawValue)
+            }
+            let network = try machine.hostConfig.virtualNetwork.flatMap { id in
+                try engine.networkLs(args: NetworkLsArgs()).first { $0.id == id }.flatMap {
+                    try engine.networkInspect(args: NetworkInspectArgs(names: [$0.name])).records.first
+                }
+            }
             let names = machine.volumeNames
-            return (network, names.isEmpty ? [] : try engine.volumeInspect(args: VolumeInspectArgs(names: names)).records)
+            let volumes = names.isEmpty ? [] : try engine.volumeInspect(args: VolumeInspectArgs(names: names)).records
+            guard let image = try engine.imageLs(args: ImageLsArgs(noTrunc: true)).first(where: { $0.id == machine.imageId }).flatMap({ ImageDefaults(config: $0.config) })
+            else { throw Failure(message: "The image of “\(name)” is no longer cached, so its defaults can't be told from the machine's own settings. Pull it, then try again.") }
+            return try MachineTemplate(saving: machine, as: templateName, network: network, volumes: volumes, image: image)
         }
-        return try MachineTemplate(saving: machine, as: name, network: network, volumes: volumes)
     }
 
     func runDetached(_ args: MachineCreateArgs) async -> Result<StartedMachine, Failure> {
@@ -483,11 +484,15 @@ final class EngineStore {
     }
 
     private func failure(_ error: Error) -> Failure {
-        Failure(message: describe(error), kind: (error as? ClankerdError)?.kind ?? (error as? Failure)?.kind ?? "")
+        switch error {
+        case let error as ClankerdError: Failure(message: error.message, kind: error.kind)
+        case let error as Failure: error
+        default: Failure(message: error.localizedDescription)
+        }
     }
 
     func describe(_ error: Error) -> String {
-        (error as? ClankerdError)?.message ?? (error as? Failure)?.message ?? error.localizedDescription
+        failure(error).message
     }
 }
 

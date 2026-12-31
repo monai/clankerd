@@ -67,6 +67,7 @@ pub enum Derived {
     Members,
     Users,
     NetworkName,
+    StartsAfterCreating,
 }
 
 impl Derived {
@@ -76,6 +77,7 @@ impl Derived {
             Self::Members => ".members",
             Self::Users => ".users",
             Self::NetworkName => ".networkName",
+            Self::StartsAfterCreating => ".startsAfterCreating",
         }
     }
 }
@@ -202,7 +204,19 @@ pub struct Selection {
 #[serde(deny_unknown_fields)]
 pub struct ContextMenu {
     pub pages: Vec<String>,
-    pub menu: String,
+    /// A whole menu's items, or `items`.
+    pub menu: Option<String>,
+    #[serde(default)]
+    pub items: Vec<ContextItem>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum ContextItem {
+    /// `menu.item`: an item of a menu.
+    Reference(String),
+    /// An item that only this context menu has.
+    Own(Item),
 }
 
 #[derive(Deserialize)]

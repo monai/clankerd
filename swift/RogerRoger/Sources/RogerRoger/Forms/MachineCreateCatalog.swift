@@ -7,6 +7,22 @@ struct ImageDefaults {
     let user: String
     let workdir: String
     let stopSignal: String
+    let env: [String]
+
+    /// Reads the `config` object of an OCI image config document.
+    init?(config: String) {
+        guard let data = config.data(using: .utf8), let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let fields = root["config"] as? [String: Any] ?? [:]
+        let list = { (key: String) in fields[key] as? [String] ?? [] }
+        let string = { (key: String) in fields[key] as? String ?? "" }
+        self.init(
+            entrypoint: list("Entrypoint"), cmd: list("Cmd"), user: string("User"), workdir: string("WorkingDir"), stopSignal: string("StopSignal"),
+            env: list("Env"))
+    }
+
+    private init(entrypoint: [String], cmd: [String], user: String, workdir: String, stopSignal: String, env: [String]) {
+        (self.entrypoint, self.cmd, self.user, self.workdir, self.stopSignal, self.env) = (entrypoint, cmd, user, workdir, stopSignal, env)
+    }
 }
 
 struct MachineCreateCatalog: Sendable {
@@ -76,15 +92,7 @@ struct MachineCreateCatalog: Sendable {
     }
 
     func defaults(ofImageNamed text: String) -> ImageDefaults? {
-        guard let config = image(named: text)?.config.data(using: .utf8),
-            let root = try? JSONSerialization.jsonObject(with: config) as? [String: Any]
-        else { return nil }
-        let fields = root["config"] as? [String: Any] ?? [:]
-        let list = { (key: String) in fields[key] as? [String] ?? [] }
-        let string = { (key: String) in fields[key] as? String ?? "" }
-        return ImageDefaults(
-            entrypoint: list("Entrypoint"), cmd: list("Cmd"), user: string("User"), workdir: string("WorkingDir"),
-            stopSignal: string("StopSignal"))
+        image(named: text).flatMap { ImageDefaults(config: $0.config) }
     }
 
     func missingVolumes(in mounts: [Mount]) -> [String] {
@@ -95,7 +103,6 @@ struct MachineCreateCatalog: Sendable {
 }
 
 enum ShellWords {
-    /// The words as one line that `split` reads back.
     static func join(_ words: [String]) -> String {
         words.map { word in
             guard word.isEmpty || word.contains(where: { $0.isWhitespace || "'\"\\".contains($0) }) else { return word }
