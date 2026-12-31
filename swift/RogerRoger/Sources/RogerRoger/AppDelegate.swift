@@ -29,6 +29,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await NetworkHelper.installOrReinstall(store: store) }
     }
 
+    @objc func installCommandLineTools(_ sender: Any?) {
+        Task { await CommandLineTools.install() }
+    }
+
+    @objc func uninstallCommandLineTools(_ sender: Any?) {
+        Task { await CommandLineTools.uninstall() }
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         item.action != #selector(installNetworkHelper) || !store.isHelperBusy
     }

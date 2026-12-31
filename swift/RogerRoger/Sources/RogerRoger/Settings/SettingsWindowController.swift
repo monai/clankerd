@@ -29,6 +29,7 @@ final class SettingsWindowController: NSWindowController {
             ("general", "General", "gearshape", GeneralPane(store: store)),
             ("registries", "Registries", "externaldrive.connected.to.line.below", RegistriesPane(store: store)),
             ("advanced", "Advanced", "slider.horizontal.3", AdvancedPane(store: store)),
+            ("command_line", "Command Line", "terminal", CommandLinePane(store: store)),
             ("helper", "Network Helper", "point.3.connected.trianglepath.dotted", HelperPane(store: store)),
         ]
         for (id, title, symbol, pane) in panes {
@@ -356,5 +357,30 @@ final class HelperPane: SettingsPane, EngineStoreObserver {
 
     @objc private func restartClicked() {
         perform(.restart)
+    }
+}
+
+final class CommandLinePane: SettingsPane {
+    override func build() {
+        let path = NSTextField(wrappingLabelWithString: Channel.mcpProgram.path)
+        path.isSelectable = true
+        path.preferredMaxLayoutWidth = 400
+        path.setAccessibilityIdentifier("settings.command_line.mcp_path")
+        row("MCP server:", [path])
+        let snippet = NSTextField(wrappingLabelWithString: CommandLineTools.mcpSnippet)
+        snippet.isSelectable = true
+        snippet.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        snippet.preferredMaxLayoutWidth = 400
+        snippet.setAccessibilityIdentifier("settings.command_line.mcp_snippet")
+        row("Config:", [snippet])
+        let copy = NSButton(title: "Copy Config", target: self, action: #selector(copySnippet))
+        copy.setAccessibilityIdentifier("settings.command_line.copy_snippet")
+        row("", [copy])
+        note(NSTextField.message("Add this to an agent's MCP settings. Install Command Line Tools… in the app menu links the programs into /usr/local/bin."))
+    }
+
+    @objc private func copySnippet() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(CommandLineTools.mcpSnippet, forType: .string)
     }
 }

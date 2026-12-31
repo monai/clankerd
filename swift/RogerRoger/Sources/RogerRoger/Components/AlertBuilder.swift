@@ -28,6 +28,15 @@ enum AlertBuilder {
         return alert
     }
 
+    static func notice(id: String, message: String, info: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = info
+        alert.window.setAccessibilityIdentifier("alert.\(id)")
+        alert.addButton(withTitle: "OK").setAccessibilityIdentifier("alert.\(id).confirm")
+        return alert
+    }
+
     static func prompt(id: String, message: String, field: NSView, confirmTitle: String) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = message
@@ -66,5 +75,14 @@ enum AlertBuilder {
         alert.addButton(withTitle: "OK").setAccessibilityIdentifier("alert.error.confirm")
         if let logsTitle { alert.addButton(withTitle: logsTitle).setAccessibilityIdentifier("alert.error.logs") }
         return alert
+    }
+}
+
+extension NSAlert {
+    /// A sheet on the current window, or a modal alert when there is none.
+    @MainActor
+    func presentOnCurrentWindow() async -> NSApplication.ModalResponse {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return runModal() }
+        return await beginSheetModal(for: window)
     }
 }

@@ -121,6 +121,8 @@ items = [
     { separator = true },
     { id = "settings", label = "Settings…", key = "cmd+,", selector = "showSettings:" },
     { id = "install_network_helper", label = "Install Network Helper…", selector = "installNetworkHelper:" },
+    { id = "install_command_line_tools", label = "Install Command Line Tools…", selector = "installCommandLineTools:" },
+    { id = "uninstall_command_line_tools", label = "Uninstall Command Line Tools…", selector = "uninstallCommandLineTools:" },
     { separator = true },
     { id = "hide", label = "Hide {app}", key = "cmd+h", selector = "hide:" },
     { separator = true },

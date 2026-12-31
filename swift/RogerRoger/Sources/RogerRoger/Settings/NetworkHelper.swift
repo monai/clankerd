@@ -17,8 +17,12 @@ extension HelperStatusRecord {
 enum Channel {
     private static let info = Bundle.main.object(forInfoDictionaryKey: "ClankerdChannel") as! [String: Any]
 
-    static var cliProgram: URL {
-        Bundle.main.bundleURL.appending(path: "Contents/Helpers").appending(path: info["cli_program"] as! String)
+    static var cliProgram: URL { helper(info["cli_program"] as! String) }
+
+    static var mcpProgram: URL { helper(info["mcp_program"] as! String) }
+
+    private static func helper(_ name: String) -> URL {
+        Bundle.main.bundleURL.appending(path: "Contents/Helpers").appending(path: name)
     }
 
     static var helperLabel: String { info["helper_label"] as! String }
@@ -82,48 +86,20 @@ enum NetworkHelper {
         guard !store.isHelperBusy else { return }
         store.setHelperBusy(true)
         defer { store.setHelperBusy(false) }
-        guard await present(action.alert) == action.confirmResponse else { return }
+        guard await action.alert.presentOnCurrentWindow() == action.confirmResponse else { return }
         do {
-            if try await runWithAdministratorPrivileges(command(for: action)) { _ = await store.refresh() }
+            if try await AdminPrompt.run(command(for: action)) { _ = await store.refresh() }
         } catch {
-            _ = await present(AlertBuilder.error(PlainError(error), headline: action.failureHeadline))
+            _ = await AlertBuilder.error(PlainError(error), headline: action.failureHeadline).presentOnCurrentWindow()
         }
-    }
-
-    @MainActor
-    private static func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {
-        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return alert.runModal() }
-        return await alert.beginSheetModal(for: window)
     }
 
     private static func command(for action: Action) -> String {
-        let program = quoted(Channel.cliProgram.path)
+        let program = AdminPrompt.quoted(Channel.cliProgram.path)
         switch action {
         case .install, .reinstall: return "\(program) helper install"
         case .uninstall: return "\(program) helper uninstall"
-        case .restart: return "/bin/launchctl kickstart -k \(quoted("system/" + Channel.helperLabel))"
+        case .restart: return "/bin/launchctl kickstart -k \(AdminPrompt.quoted("system/" + Channel.helperLabel))"
         }
-    }
-
-    /// `osascript` runs off the main thread, since NSAppleScript is main-thread only. It exits with -128 when the user cancels the prompt.
-    private static func runWithAdministratorPrivileges(_ command: String) async throws -> Bool {
-        try await Task.detached {
-            let process = Process()
-            process.executableURL = URL(filePath: "/usr/bin/osascript")
-            process.arguments = ["-e", "on run argv", "-e", "do shell script (item 1 of argv) with administrator privileges", "-e", "end run", command]
-            let errors = Pipe()
-            process.standardError = errors
-            process.standardOutput = FileHandle.nullDevice
-            try process.run()
-            let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            process.waitUntilExit()
-            if process.terminationStatus == 0 { return true }
-            if message.hasSuffix("(-128)") { return false }
-            throw Failure(message: message)
-        }.value
-    }
-
-    private static func quoted(_ word: String) -> String {
-        "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }

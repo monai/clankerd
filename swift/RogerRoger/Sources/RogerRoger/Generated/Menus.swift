@@ -17,6 +17,8 @@ enum MenuCommands {
     enum App {
         static let settings = MenuCommand(menu: "app", id: "settings", label: "Settings…")
         static let installNetworkHelper = MenuCommand(menu: "app", id: "install_network_helper", label: "Install Network Helper…")
+        static let installCommandLineTools = MenuCommand(menu: "app", id: "install_command_line_tools", label: "Install Command Line Tools…")
+        static let uninstallCommandLineTools = MenuCommand(menu: "app", id: "uninstall_command_line_tools", label: "Uninstall Command Line Tools…")
     }
     enum File {
         static let newMachine = MenuCommand(menu: "file", id: "new_machine", label: "New Machine…")
@@ -155,6 +157,8 @@ enum GeneratedMenus {
             NSMenuItem.separator(),
             item("Settings…", id: "\(prefix).settings", selector: Selector(("showSettings:")), key: ",", modifiers: [.command]),
             item("Install Network Helper…", id: "\(prefix).install_network_helper", selector: Selector(("installNetworkHelper:"))),
+            item("Install Command Line Tools…", id: "\(prefix).install_command_line_tools", selector: Selector(("installCommandLineTools:"))),
+            item("Uninstall Command Line Tools…", id: "\(prefix).uninstall_command_line_tools", selector: Selector(("uninstallCommandLineTools:"))),
             NSMenuItem.separator(),
             item("Hide \(appName)", id: "\(prefix).hide", selector: Selector(("hide:")), key: "h", modifiers: [.command]),
             NSMenuItem.separator(),
