@@ -27,6 +27,7 @@ final class IntegerField: NSStackView, NSTextFieldDelegate, TextEntry {
 
     let field = NSTextField()
     let label = NSTextField.message()
+    private let stepper = NSStepper()
     var onChange: ((State) -> Void)?
     private(set) var state = State.empty
     var maximum = UInt64.max {
@@ -47,13 +48,23 @@ final class IntegerField: NSStackView, NSTextFieldDelegate, TextEntry {
         field.layer?.cornerRadius = 5
         field.widthAnchor.constraint(equalToConstant: 120).isActive = true
         field.stringValue = text
-        addArrangedSubview(field)
+        stepper.minValue = 0
+        stepper.valueWraps = false
+        stepper.target = self
+        stepper.action = #selector(stepped)
+        let row = NSStackView(views: [field, stepper])
+        row.spacing = 6
+        addArrangedSubview(row)
         addArrangedSubview(label)
         update()
     }
 
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError() }
+
+    @objc private func stepped() {
+        setText(String(stepper.integerValue))
+    }
 
     func controlTextDidChange(_ notification: Notification) {
         update()
@@ -75,6 +86,8 @@ final class IntegerField: NSStackView, NSTextFieldDelegate, TextEntry {
         label.isHidden = !invalid
         field.layer?.borderWidth = invalid ? 1 : 0
         field.layer?.borderColor = NSColor.systemRed.cgColor
+        stepper.maxValue = Double(min(maximum, UInt64(Int32.max)))
+        stepper.integerValue = Int(state.value ?? field.placeholderString.flatMap { UInt64($0) } ?? 0)
         onChange?(state)
     }
 }
