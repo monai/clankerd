@@ -21,9 +21,9 @@ use std::time::Duration;
 use clankerd_proto::frame::{self, Frame};
 use clankerd_proto::guest::{
     AttachParams, ERROR_CONFLICT, ERROR_INVALID_PARAMETER, ERROR_NO_SUCH_EXEC, Event, ExecCreated,
-    ExecRef, ExecSpec, ExecState, ExecStatus, ExitAcknowledgment, METHOD_ACKNOWLEDGE_EXIT,
-    METHOD_ATTACH, METHOD_EVENTS, METHOD_EXEC_CREATE, METHOD_EXEC_INSPECT, METHOD_EXEC_KILL,
-    METHOD_EXEC_RESIZE, METHOD_EXEC_START, METHOD_KILL, METHOD_LAUNCH_WORKLOAD,
+    ExecRef, ExecSpec, ExecState, ExecStatus, ExitAcknowledgment, ExitObserver,
+    METHOD_ACKNOWLEDGE_EXIT, METHOD_ATTACH, METHOD_EVENTS, METHOD_EXEC_CREATE, METHOD_EXEC_INSPECT,
+    METHOD_EXEC_KILL, METHOD_EXEC_RESIZE, METHOD_EXEC_START, METHOD_KILL, METHOD_LAUNCH_WORKLOAD,
     METHOD_MOUNTS_PREPARED, METHOD_NETWORK_STATUS, METHOD_SET_CLOCK, METHOD_SHUTDOWN,
     METHOD_STARTUP_COMPLETE, METHOD_WORKLOAD_STATE, NetworkStatus, ResizeParams, ShutdownParams,
     SignalParams, Workload, WorkloadState,
@@ -39,12 +39,14 @@ const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/s
 const KILL_GROUPS: &str = "kill-groups";
 const BACKLOG_LIMIT: usize = 256 * 1024;
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
+const EXIT_RECORD_LIMIT: Duration = Duration::from_secs(5);
 
 struct Inner {
     launched: bool,
     workload_pid: Option<u32>,
     exit_code: Option<i32>,
     shutdown_requested: bool,
+    exit_recorded: bool,
 }
 
 struct FakeState {
@@ -175,6 +177,7 @@ pub fn run() -> std::io::Result<()> {
             workload_pid: None,
             exit_code: None,
             shutdown_requested: false,
+            exit_recorded: false,
         }),
         cv: Condvar::new(),
         attach: Arc::default(),
@@ -415,6 +418,15 @@ fn supervise(child: Result<Child, i32>, shared: Arc<FakeState>) {
     while !g.shutdown_requested {
         g = shared.cv.wait(g).unwrap();
     }
+    // Like the real guestd, power off only once the host has recorded the exit.
+    let deadline = std::time::Instant::now() + EXIT_RECORD_LIMIT;
+    while !g.exit_recorded {
+        let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) else {
+            eprintln!("clankerd-internal-fake-guestd: the host did not record the exit");
+            break;
+        };
+        g = shared.cv.wait_timeout(g, left).unwrap().0;
+    }
     drop(g);
     std::process::exit(0);
 }
@@ -447,6 +459,10 @@ fn serve(conn: UnixStream, shared: Arc<FakeState>) {
                     );
                 } else {
                     let _ = reply(&mut out, Ok(serde_json::json!({})));
+                    if matches!(ack.observer, ExitObserver::Recorded) {
+                        shared.inner.lock().unwrap().exit_recorded = true;
+                        shared.cv.notify_all();
+                    }
                 }
             }
             Err(e) => {

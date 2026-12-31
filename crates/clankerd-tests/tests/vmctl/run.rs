@@ -109,3 +109,20 @@ fn a_missing_helper_binary_is_reported_by_path() {
         serde_json::json!([])
     );
 }
+
+/// The dev app runs machines on the internal fake guestd.
+#[test]
+fn fake_guestd_records_a_requested_stop_as_exited() {
+    let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
+    let fake = test_support::prebuilt_binary("clankerd-internal-fake-guestd");
+    let _cleanup = common::cleanup_on_drop(dir.path(), &fake);
+    let v = |args: &[&str]| vmctl(dir.path(), &fake, args);
+    let run = v(&["run", "-d", "--name", "plain", "img", "sleep", "100"]);
+    assert!(run.status.success(), "{}", common::text(&run.stderr));
+    let stop = v(&["stop", "plain"]);
+    assert!(stop.status.success(), "{}", common::text(&stop.stderr));
+    let inspected: serde_json::Value =
+        serde_json::from_slice(&v(&["inspect", "plain"]).stdout).unwrap();
+    assert_eq!(inspected[0]["state"]["status"], "exited");
+    assert_eq!(inspected[0]["state"]["exit_code"], 143);
+}
