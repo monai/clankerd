@@ -32,6 +32,7 @@ final class Walk {
         guard let bundle = plist?["CFBundleIdentifier"] as? String else { throw Fail("no CFBundleIdentifier in \(appPath)") }
         let replaced = text.replacingOccurrences(of: "$R", with: runDir)
             .replacingOccurrences(of: "$BUNDLE_ID", with: bundle)
+            .replacingOccurrences(of: "$APP_PATH", with: appPath)
             .replacingOccurrences(of: "$APP_NAME", with: URL(fileURLWithPath: appPath).deletingPathExtension().lastPathComponent)
         guard let parsed = try JSONSerialization.jsonObject(with: Data(replaced.utf8)) as? JSON else { throw Fail("\(file) is not a JSON object") }
         story = parsed
@@ -43,6 +44,7 @@ final class Walk {
         ctx.env = [
             "R": runDir, "CLANKERD_STATE_DIR": runDir + "/state", "CLANKERD_CACHE_DIR": runDir + "/cache", "CLANKERD_RUNTIME_DIR": runDir + "/run",
             "VMCTL": (try? ctx.cliProgram()) ?? "",
+            "MCP": (try? ctx.mcpProgram()) ?? "",
             "CLANKERD_INTERNAL_HYPERVISOR_GUESTD": appPath + "/Contents/Helpers/clankerd-internal-fake-guestd",
         ]
     }
@@ -54,7 +56,7 @@ final class Walk {
         var results: [StepResult] = []
         var blocked: String?
         do { try prepare() } catch { blocked = "setup failed: \(error)" }
-        for step in (story["steps"] as? [JSON]) ?? [] {
+        for step in ((story["steps"] as? [JSON]) ?? []) where (step["requires"] as? String) != "fake" || hasFake {
             let id = step["id"] as? String ?? "?"
             if let blocked {
                 results.append(finish(step, id: id, verdict: "FAIL", reason: blocked, action: [], cli: "", seconds: 0, shown: false))
@@ -88,7 +90,11 @@ final class Walk {
         if (story["launch"] as? Bool) != false { try launch() }
     }
 
+    /// Only the dev app bundles the fake guest; `"requires": "fake"` skips a setup op or step in the stable app.
+    private var hasFake: Bool { FileManager.default.fileExists(atPath: ctx.appPath + "/Contents/Helpers/clankerd-internal-fake-guestd") }
+
     private func setup(_ op: JSON) throws {
+        if (op["requires"] as? String) == "fake" && !hasFake { return }
         switch op["op"] as? String {
         case "templates":
             let dir = NSHomeDirectory() + "/Library/Application Support/\(ctx.bundleID)"
@@ -129,6 +135,7 @@ final class Walk {
         var env = ctx.env
         env.removeValue(forKey: "R")
         env.removeValue(forKey: "VMCTL")
+        env.removeValue(forKey: "MCP")
         for (key, value) in (story["env"] as? [String: String] ?? [:]) { env[key] = value }
         for (key, value) in env.sorted(by: { $0.key < $1.key }) { args += ["--env", "\(key)=\(value)"] }
         args.append(ctx.appPath)

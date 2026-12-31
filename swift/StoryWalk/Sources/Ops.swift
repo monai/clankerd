@@ -41,9 +41,12 @@ final class Context {
         usleep(300_000)
     }
 
-    func cliProgram() throws -> String {
+    func cliProgram() throws -> String { try helper("cli_program") }
+    func mcpProgram() throws -> String { try helper("mcp_program") }
+
+    private func helper(_ key: String) throws -> String {
         let plist = NSDictionary(contentsOfFile: appPath + "/Contents/Info.plist")
-        guard let program = (plist?["ClankerdChannel"] as? [String: Any])?["cli_program"] as? String else { throw Fail("no ClankerdChannel in \(appPath)") }
+        guard let program = (plist?["ClankerdChannel"] as? [String: Any])?[key] as? String else { throw Fail("no ClankerdChannel \(key) in \(appPath)") }
         return appPath + "/Contents/Helpers/" + program
     }
 

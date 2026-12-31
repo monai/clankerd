@@ -1,0 +1,58 @@
+{
+  "title": "S13 Templates are per channel: the stable app lists none of the dev app's templates while both run (stable only)",
+  "setup": [
+    {
+      "op": "sh",
+      "cmd": "D=\"$HOME/Library/Application Support/io.clankerd.rogerroger.dev\"; mkdir -p \"$D\" \"$R/dev/state\" \"$R/dev/cache\" \"$R/dev/run\" && printf '%s' '[{\"name\": \"Agent sandbox\", \"pattern\": \"sandbox-{n}\", \"startAfterCreating\": false, \"image\": \"alpine:3.20\", \"cmd\": [\"sleep\", \"3600\"], \"env\": [], \"tty\": false, \"interactive\": false, \"cpus\": 2, \"memory\": 1073741824, \"pull\": \"missing\", \"network\": \"scratch-net\", \"networkSettings\": {\"mode\": \"shared\", \"subnets\": []}, \"mounts\": [], \"sockets\": []}]' > \"$D/templates.json\""
+    },
+    {
+      "op": "sh",
+      "cmd": "open -n --env CLANKERD_STATE_DIR=$R/dev/state --env CLANKERD_CACHE_DIR=$R/dev/cache --env CLANKERD_RUNTIME_DIR=$R/dev/run \"$APP_PATH/../../app-dev/Roger Roger Dev.app\"; sleep 3"
+    }
+  ],
+  "cleanup": [
+    {
+      "op": "sh",
+      "cmd": "pkill -f 'Roger Roger Dev.app/Contents/MacOS'; rm -f \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"; defaults delete io.clankerd.rogerroger.dev; rm -rf \"$HOME/Library/Saved Application State/io.clankerd.rogerroger.dev.savedState\"; true"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s13-channels-1",
+      "title": "Dev and stable run at once; dev's store holds Agent sandbox, the stable Templates page is empty",
+      "criteria": "ticket 12 Templates are per channel",
+      "do": [
+        {
+          "op": "press",
+          "id": "sidebar.templates"
+        }
+      ],
+      "expect": [
+        {
+          "op": "sh",
+          "cmd": "pgrep -f 'Roger Roger Dev.app/Contents/MacOS' | wc -l | tr -d ' '",
+          "equals": "1"
+        },
+        {
+          "op": "sh",
+          "cmd": "pgrep -f '/Roger Roger.app/Contents/MacOS' | wc -l | tr -d ' '",
+          "equals": "1"
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '[.[].name]|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "equals": "Agent sandbox"
+        },
+        {
+          "op": "exists",
+          "id": "table.templates"
+        },
+        {
+          "op": "rows",
+          "table": "table.templates",
+          "count": 0
+        }
+      ]
+    }
+  ]
+}

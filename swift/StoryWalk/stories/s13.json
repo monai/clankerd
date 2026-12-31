@@ -49,7 +49,8 @@
         "alpine:3.20",
         "sleep",
         "3600"
-      ]
+      ],
+      "requires": "fake"
     },
     {
       "op": "templates",
@@ -403,7 +404,8 @@
       ],
       "show": [
         "table.templates"
-      ]
+      ],
+      "requires": "fake"
     },
     {
       "id": "s13-step-5",
@@ -480,7 +482,8 @@
       ],
       "show": [
         "table.templates"
-      ]
+      ],
+      "requires": "fake"
     },
     {
       "id": "s13-step-6",
@@ -521,7 +524,8 @@
       ],
       "show": [
         "table.templates"
-      ]
+      ],
+      "requires": "fake"
     },
     {
       "id": "s13-step-7",
@@ -617,7 +621,8 @@
       "show": [
         "alert.delete-template",
         "table.templates"
-      ]
+      ],
+      "requires": "fake"
     },
     {
       "id": "s13-step-8",
@@ -764,7 +769,8 @@
       ],
       "show": [
         "table.templates"
-      ]
+      ],
+      "requires": "fake"
     },
     {
       "id": "s13-step-8-plus",
@@ -820,7 +826,8 @@
       ],
       "show": [
         "alert.save-template"
-      ]
+      ],
+      "requires": "fake"
     }
   ]
 }

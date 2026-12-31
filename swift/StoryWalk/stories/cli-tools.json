@@ -1,0 +1,123 @@
+{
+  "title": "Install Command Line Tools: nothing installed, then already installed; Uninstall restores /usr/local/bin (ticket 14 a, b)",
+  "superuser": true,
+  "launch": true,
+  "setup": [
+    {
+      "op": "sh",
+      "cmd": "! ls /usr/local/bin/$(basename \"$VMCTL\") /usr/local/bin/$(basename \"$MCP\") 2>/dev/null"
+    }
+  ],
+  "steps": [
+    {
+      "id": "cli-a",
+      "title": "a. Nothing there: one admin prompt, both links created and pointing into the bundle, the linked program runs",
+      "criteria": "ticket 14 case a",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.app.install_command_line_tools"
+        },
+        {
+          "op": "admin",
+          "action": "submit"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.cli"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Command line tools installed.",
+          "in": "alert.cli"
+        },
+        {
+          "op": "sh",
+          "cmd": "test \"$(readlink /usr/local/bin/$(basename \"$VMCTL\"))\" = \"$VMCTL\" && echo linked",
+          "equals": "linked"
+        },
+        {
+          "op": "sh",
+          "cmd": "test \"$(readlink /usr/local/bin/$(basename \"$MCP\"))\" = \"$MCP\" && echo linked",
+          "equals": "linked"
+        },
+        {
+          "op": "sh",
+          "cmd": "/usr/local/bin/$(basename \"$VMCTL\") --version"
+        }
+      ]
+    },
+    {
+      "id": "cli-b",
+      "title": "b. Our links: running it again says already installed, with no admin prompt, and the links are unchanged",
+      "criteria": "ticket 14 case b",
+      "do": [
+        {
+          "op": "press",
+          "id": "alert.cli.confirm"
+        },
+        {
+          "op": "sh",
+          "cmd": "stat -f %i /usr/local/bin/$(basename \"$VMCTL\") > $R/inode"
+        },
+        {
+          "op": "menu",
+          "id": "menu.app.install_command_line_tools"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "already installed",
+          "in": "alert.cli"
+        },
+        {
+          "op": "sh",
+          "cmd": "test \"$(readlink /usr/local/bin/$(basename \"$VMCTL\"))\" = \"$VMCTL\" && echo linked",
+          "equals": "linked"
+        },
+        {
+          "op": "sh",
+          "cmd": "test \"$(stat -f %i /usr/local/bin/$(basename \"$VMCTL\"))\" = \"$(cat $R/inode)\" && echo same",
+          "equals": "same"
+        }
+      ]
+    },
+    {
+      "id": "cli-uninstall",
+      "title": "Uninstall removes both links and leaves /usr/local/bin as it was",
+      "criteria": "ticket 14 Uninstall; restore",
+      "do": [
+        {
+          "op": "press",
+          "id": "alert.cli.confirm"
+        },
+        {
+          "op": "menu",
+          "id": "menu.app.uninstall_command_line_tools"
+        },
+        {
+          "op": "admin",
+          "action": "submit"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Command line tools uninstalled.",
+          "in": "alert.cli"
+        },
+        {
+          "op": "sh",
+          "cmd": "ls -A /usr/local/bin | wc -l | tr -d ' '",
+          "equals": "0"
+        }
+      ]
+    }
+  ]
+}
