@@ -1,0 +1,512 @@
+{
+  "title": "S04 Daily loop: start, shell, stop (alpine:3.20; the fake gives no address)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "clankerd",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s04-step-1",
+      "title": "Created, select and start: Start is enabled; Stop and Shell are not",
+      "criteria": "a/s04 step 1; ticket 05 enabling rules",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "clankerd"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "enabled",
+          "id": "toolbar.machine.start"
+        },
+        {
+          "op": "disabled",
+          "id": "toolbar.machine.stop"
+        },
+        {
+          "op": "disabled",
+          "id": "toolbar.machine.shell"
+        },
+        {
+          "op": "enabled",
+          "id": "menu.machine.start"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "Created"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "created"
+        }
+      ]
+    },
+    {
+      "id": "s04-step-2",
+      "title": "Start pressed: Start is disabled while the call runs",
+      "criteria": "a/s04 step 2; ticket 05 Start",
+      "do": [
+        {
+          "op": "press",
+          "id": "toolbar.machine.start"
+        }
+      ],
+      "expect": [
+        {
+          "op": "disabled",
+          "id": "toolbar.machine.start"
+        }
+      ]
+    },
+    {
+      "id": "s04-step-2-starting",
+      "title": "Starting…: the row shows the app-only status while the call blocks",
+      "criteria": "a/s04 step 2",
+      "notProvable": "the fake starts the machine faster than the AX poll"
+    },
+    {
+      "id": "s04-step-3",
+      "title": "Running: the row reads Running, Start is disabled, Stop and Shell enabled",
+      "criteria": "a/s04 step 3; ticket 05 Start",
+      "timeout": 30,
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "Running"
+          ]
+        },
+        {
+          "op": "disabled",
+          "id": "toolbar.machine.start"
+        },
+        {
+          "op": "enabled",
+          "id": "toolbar.machine.stop"
+        },
+        {
+          "op": "enabled",
+          "id": "toolbar.machine.shell"
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.status",
+          "equals": "running"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ],
+      "show": [
+        "table.machines",
+        "toolbar.machine.start",
+        "toolbar.machine.stop"
+      ]
+    },
+    {
+      "id": "s04-step-3-address",
+      "title": "Running: the address follows",
+      "criteria": "a/s04 step 3",
+      "notProvable": "fake has no network"
+    },
+    {
+      "id": "s04-step-4",
+      "title": "Open Shell in Terminal: Terminal.app runs vmctl machine exec -it clankerd",
+      "criteria": "a/s04 step 4",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "press",
+          "id": "toolbar.machine.shell"
+        }
+      ],
+      "expect": [
+        {
+          "op": "process",
+          "contains": "machine exec -it clankerd"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "screenshot",
+              "name": "s04-step-4-terminal"
+            }
+          ],
+          "expect": []
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ]
+    },
+    {
+      "id": "s04-step-5",
+      "title": "Context menu lists Start, Stop, Stop with Timeout…, Kill, Open Shell, Run Command, Show Logs, Edit…, Reimage…, Save as Template…, Remove",
+      "criteria": "a/s04 step 5",
+      "do": [
+        {
+          "op": "quit-terminal"
+        },
+        {
+          "op": "click",
+          "right": true,
+          "role": "AXRow",
+          "nth": 0,
+          "in": "table.machines"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXMenuItem",
+          "title": "Stop with Timeout…",
+          "nth": 1
+        },
+        {
+          "op": "exists",
+          "role": "AXMenuItem",
+          "title": "Kill",
+          "nth": 1
+        },
+        {
+          "op": "exists",
+          "role": "AXMenuItem",
+          "title": "Open Shell",
+          "nth": 1
+        },
+        {
+          "op": "exists",
+          "role": "AXMenuItem",
+          "title": "Remove",
+          "nth": 1
+        }
+      ]
+    },
+    {
+      "id": "s04-step-5-stop",
+      "title": "Stop in the toolbar: the row reads Stopping… then Stopped, exit code as the CLI reports",
+      "criteria": "a/s04 step 5; ticket 05 Stop",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "key",
+          "keys": "escape"
+        },
+        {
+          "op": "press",
+          "id": "toolbar.machine.stop"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "~Stopped (exited"
+          ]
+        },
+        {
+          "op": "disabled",
+          "id": "toolbar.machine.stop"
+        },
+        {
+          "op": "enabled",
+          "id": "toolbar.machine.start"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "exited"
+        }
+      ],
+      "show": [
+        "table.machines"
+      ]
+    },
+    {
+      "id": "s04-step-6",
+      "title": "Stop with a timeout: the alternate menu item asks for seconds; 2 ends it quickly",
+      "criteria": "a/s04 step 6; ticket 05 Stop with a timeout",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "press",
+          "id": "toolbar.machine.start"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "Running"
+          ]
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "menu",
+              "id": "menu.machine.stop-with-timeout"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "id": "alert.stop-timeout"
+            },
+            {
+              "op": "exists",
+              "id": "machine.stop.time"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "machine.stop.time",
+              "text": "2"
+            },
+            {
+              "op": "press",
+              "id": "alert.stop-timeout.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "clankerd",
+                "~Stopped (exited"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "exited"
+        }
+      ],
+      "show": [
+        "table.machines"
+      ]
+    },
+    {
+      "id": "s04-step-7",
+      "title": "Stopping… takes too long: Kill sends SIGKILL now",
+      "criteria": "a/s04 step 7; ticket 05 Kill",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "press",
+          "id": "toolbar.machine.start"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "Running"
+          ]
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "menu",
+              "id": "menu.machine.stop-with-timeout"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "id": "alert.stop-timeout"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "machine.stop.time",
+              "text": "60"
+            },
+            {
+              "op": "press",
+              "id": "alert.stop-timeout.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "clankerd",
+                "Stopping…"
+              ]
+            }
+          ]
+        }
+      ],
+      "continue": true,
+      "show": [
+        "table.machines"
+      ]
+    },
+    {
+      "id": "s04-step-7-settle",
+      "title": "The slow stop ends",
+      "criteria": "a/s04 step 7",
+      "timeout": 70,
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "~Stopped (exited"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s04-step-8",
+      "title": "Stopped: a killed machine reads Stopped (exited 137)",
+      "criteria": "a/s04 step 8; ticket 05 Kill",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "press",
+          "id": "toolbar.machine.start"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "Running"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "exited"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.exit_code",
+          "equals": "137"
+        }
+      ],
+      "show": [
+        "table.machines"
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "menu",
+              "id": "menu.machine.kill"
+            }
+          ],
+          "expect": [
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "clankerd",
+                "Stopped (exited 137)"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

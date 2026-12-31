@@ -1,0 +1,1096 @@
+{
+  "title": "S02 Set up the long-lived agent sandbox (busybox:1.36 stands in for ghcr.io/monai/sandbox:full; debian:trixie cannot be unpacked on the guest's case-insensitive volume)",
+  "setup": [
+    {
+      "op": "sh",
+      "cmd": "mkdir -p $R/src/clankerd $R/src/pi $R/src/root/ssh $R/src/skills && touch $R/src/notes.txt"
+    },
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s02-step-1",
+      "title": "New Machine sheet: toolbar + opens it directly; name, image, memory; Start after creating is off",
+      "criteria": "a/s02 step 1; a/s02 step 12 prerequisites",
+      "do": [
+        {
+          "op": "press",
+          "role": "AXButton",
+          "title": "New Machine…",
+          "in": "toolbar.add"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.name",
+          "text": "clankerd"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.image",
+          "text": "busybox:1.36"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.memory",
+          "text": "8G"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.create"
+        },
+        {
+          "op": "value",
+          "id": "sheet.machine.create.tab.general",
+          "equals": "1"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.create.tab.storage"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.create.tab.network"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.create.tab.advanced"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.name",
+          "equals": "clankerd"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.image",
+          "equals": "busybox:1.36"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "8 GiB (8,589,934,592 bytes)",
+          "in": "sheet.machine.create"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.create.confirm"
+        },
+        {
+          "op": "exists",
+          "id": "machine.create.start"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.start",
+          "equals": "0"
+        }
+      ],
+      "continue": true,
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s02-step-2",
+      "title": "Memory: one field, any spelling, with the parsed size under it",
+      "criteria": "a/s02 step 2",
+      "do": [
+        {
+          "op": "type",
+          "id": "machine.create.memory",
+          "text": "1.5G"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "1.5 GiB (1,610,612,736 bytes)",
+          "in": "sheet.machine.create"
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s02-step-2-spellings",
+      "title": "Memory spellings: 8gib, bytes, 1024 and 1k, 8 gigs is refused",
+      "criteria": "a/s02 step 2; ticket 06 memory",
+      "do": [
+        {
+          "op": "type",
+          "id": "machine.create.memory",
+          "text": "8gib"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "8 GiB (8,589,934,592 bytes)",
+          "in": "sheet.machine.create"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "machine.create.memory",
+              "text": "1073741824"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "1 GiB (1,073,741,824 bytes)",
+              "in": "sheet.machine.create"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "machine.create.memory",
+              "text": "1024"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "1,024 bytes",
+              "in": "sheet.machine.create"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "machine.create.memory",
+              "text": "1k"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "1,024 bytes",
+              "in": "sheet.machine.create"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "machine.create.memory",
+              "text": "8 gigs"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "isn't a size",
+              "in": "sheet.machine.create"
+            },
+            {
+              "op": "disabled",
+              "id": "sheet.machine.create.confirm"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "machine.create.memory",
+              "text": "1k"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "clankerd raises this to 128 MiB",
+              "in": "sheet.machine.create"
+            }
+          ]
+        }
+      ],
+      "continue": true
+    },
+    {
+      "id": "s02-step-2-restore",
+      "title": "Memory back to 8G enables Create",
+      "criteria": "a/s02 step 2",
+      "do": [
+        {
+          "op": "type",
+          "id": "machine.create.memory",
+          "text": "8G"
+        }
+      ],
+      "expect": [
+        {
+          "op": "enabled",
+          "id": "sheet.machine.create.confirm"
+        }
+      ]
+    },
+    {
+      "id": "s02-step-3",
+      "title": "Storage: volumes created on demand, the hint says what will be created",
+      "criteria": "a/s02 step 3",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.create.tab.storage"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Add Row",
+          "in": "machine.create.mount"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Add Volume"
+        },
+        {
+          "op": "type",
+          "id": "source",
+          "nth": 0,
+          "text": "clankerd-home"
+        },
+        {
+          "op": "type",
+          "id": "target",
+          "nth": 0,
+          "text": "/home/agent"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Add Row",
+          "in": "machine.create.mount"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Add Volume"
+        },
+        {
+          "op": "type",
+          "id": "source",
+          "nth": 1,
+          "text": "clankerd-storage"
+        },
+        {
+          "op": "type",
+          "id": "target",
+          "nth": 1,
+          "text": "/storage"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "count": 2,
+          "has": [
+            "clankerd-home",
+            "/home/agent"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "has": [
+            "clankerd-storage",
+            "/storage"
+          ]
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "do not exist yet: each is created with 16 GiB",
+          "in": "sheet.machine.create"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "volume",
+            "ls"
+          ],
+          "jq": "length",
+          "equals": "0"
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s02-step-4",
+      "title": "Storage: pick a host folder in the open panel",
+      "criteria": "a/s02 step 4",
+      "do": [
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Add Row",
+          "in": "machine.create.mount"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Add Folder…"
+        },
+        {
+          "op": "choose-folder",
+          "path": "$R/src/clankerd"
+        },
+        {
+          "op": "type",
+          "id": "target",
+          "nth": 2,
+          "text": "/workspace"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "count": 3,
+          "has": [
+            "/private$R/src/clankerd",
+            "/workspace"
+          ]
+        }
+      ],
+      "show": [
+        "machine.create.mount"
+      ]
+    },
+    {
+      "id": "s02-step-5-file",
+      "title": "Storage: a dropped file is refused (no row is added)",
+      "criteria": "a/s02 step 5",
+      "do": [
+        {
+          "op": "sh",
+          "cmd": "open -a Finder /private$R/src"
+        },
+        {
+          "op": "move",
+          "app": "com.apple.finder",
+          "role": "AXWindow",
+          "title": "src",
+          "x": 30,
+          "y": 560
+        },
+        {
+          "op": "click",
+          "app": "com.apple.finder",
+          "id": "notes.txt",
+          "role": "AXImage"
+        },
+        {
+          "op": "drag",
+          "from": {
+            "app": "com.apple.finder",
+            "id": "notes.txt",
+            "role": "AXImage"
+          },
+          "to": {
+            "id": "machine.create.mount"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "count": 3
+        }
+      ],
+      "show": [
+        "machine.create.mount"
+      ]
+    },
+    {
+      "id": "s02-step-5",
+      "title": "Storage: drag folders from Finder onto the mounts table; a file is refused",
+      "criteria": "a/s02 step 5; ticket 06 Finder drop",
+      "do": [
+        {
+          "op": "click",
+          "app": "com.apple.finder",
+          "id": "pi",
+          "role": "AXImage"
+        },
+        {
+          "op": "click",
+          "cmd": true,
+          "app": "com.apple.finder",
+          "id": "root",
+          "role": "AXImage"
+        },
+        {
+          "op": "click",
+          "cmd": true,
+          "app": "com.apple.finder",
+          "id": "skills",
+          "role": "AXImage"
+        },
+        {
+          "op": "drag",
+          "from": {
+            "app": "com.apple.finder",
+            "id": "skills",
+            "role": "AXImage"
+          },
+          "to": {
+            "id": "machine.create.mount"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "count": 6,
+          "has": [
+            "/private$R/src/pi"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "has": [
+            "/private$R/src/root"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "has": [
+            "/private$R/src/skills"
+          ]
+        }
+      ],
+      "show": [
+        "machine.create.mount"
+      ]
+    },
+    {
+      "id": "s02-step-5-guest-path",
+      "title": "A dropped folder gets the guest path /mnt/<folder> suggested",
+      "criteria": "a/s02 step 5",
+      "expect": [
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "has": [
+            "/private$R/src/pi",
+            "/mnt/pi"
+          ]
+        }
+      ],
+      "continue": true,
+      "show": [
+        "machine.create.mount"
+      ]
+    },
+    {
+      "id": "s02-step-5-paths",
+      "title": "All seven mounts, in the real command's order, with their guest paths",
+      "criteria": "a/s02 step 5",
+      "do": [
+        {
+          "op": "type",
+          "id": "target",
+          "nth": 3,
+          "text": "/mnt/pi"
+        },
+        {
+          "op": "type",
+          "id": "target",
+          "nth": 4,
+          "text": "/mnt/root"
+        },
+        {
+          "op": "type",
+          "id": "target",
+          "nth": 5,
+          "text": "/mnt/skills"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Add Row",
+          "in": "machine.create.mount"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Add Folder…"
+        },
+        {
+          "op": "choose-folder",
+          "path": "$R/src/root/ssh"
+        },
+        {
+          "op": "type",
+          "id": "target",
+          "nth": 6,
+          "text": "/run/sandbox/ssh"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "count": 7,
+          "has": [
+            "/private$R/src/pi",
+            "/mnt/pi"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "has": [
+            "/private$R/src/root",
+            "/mnt/root"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "has": [
+            "/private$R/src/skills",
+            "/mnt/skills"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "has": [
+            "/private$R/src/root/ssh",
+            "/run/sandbox/ssh"
+          ]
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.create.confirm"
+        }
+      ],
+      "show": [
+        "machine.create.mount"
+      ]
+    },
+    {
+      "id": "s02-step-6",
+      "title": "Network tab: popup of existing networks plus None, default kept",
+      "criteria": "a/s02 step 6",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.create.tab.network"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "machine.create.network"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.network",
+          "equals": "Default"
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s02-step-7",
+      "title": "Advanced tab: entrypoint pop-up, stop signal, terminal, pull policy, sockets",
+      "criteria": "a/s02 step 7",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.create.tab.general"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.image",
+          "text": "alpine:3.20"
+        },
+        {
+          "op": "click",
+          "id": "sheet.machine.create.tab.advanced"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "machine.create.entrypoint",
+          "contains": "Image default (none)"
+        },
+        {
+          "op": "exists",
+          "id": "machine.create.stop_signal"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.tty",
+          "equals": "0"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.interactive",
+          "equals": "0"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.pull",
+          "contains": "Missing"
+        },
+        {
+          "op": "exists",
+          "id": "machine.create.socket"
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s02-step-7-image",
+      "title": "Back to the image the machine is created from",
+      "criteria": "a/s02 step 7",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.create.tab.general"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.image",
+          "text": "busybox:1.36"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "machine.create.image",
+          "equals": "busybox:1.36"
+        }
+      ]
+    },
+    {
+      "id": "s02-step-8",
+      "title": "Create: the image is pulled first with an indeterminate progress sheet that cannot be cancelled",
+      "criteria": "a/s02 step 8; ticket 06 Pull",
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.create.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "The pull cannot be cancelled.",
+          "in": ""
+        }
+      ],
+      "show": []
+    },
+    {
+      "id": "s02-step-11",
+      "title": "Result: the sheet closes, clankerd is listed and selected, inspector shows it Created",
+      "criteria": "a/s02 step 11",
+      "timeout": 120,
+      "expect": [
+        {
+          "op": "gone",
+          "id": "sheet.machine.create"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "count": 1,
+          "has": [
+            "clankerd",
+            "Created"
+          ],
+          "selected": [
+            "clankerd"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].host_config.memory",
+          "equals": "8589934592"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": "[.[0].host_config.mounts[]|tostring]|length",
+          "equals": "7"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "created"
+        },
+        {
+          "args": [
+            "volume",
+            "ls"
+          ],
+          "jq": "[.[]|.name]|sort|join(\",\")",
+          "equals": "clankerd-home,clankerd-storage"
+        }
+      ]
+    },
+    {
+      "id": "s02-step-9-inline",
+      "title": "Variant: the sheet notices the taken name while typing",
+      "criteria": "a/s02 step 9",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.file.new_machine"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.name",
+          "text": "clankerd"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.image",
+          "text": "alpine:3.20"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Another machine is named",
+          "in": "sheet.machine.create"
+        }
+      ],
+      "continue": true,
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s02-step-9",
+      "title": "Variant: the name is taken; Create stays on the sheet with the conflict shown and every value kept",
+      "criteria": "a/s02 step 9",
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.create.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "clankerd",
+          "in": "sheet.machine.create"
+        },
+        {
+          "op": "value",
+          "id": "sheet.machine.create.error",
+          "contains": "conflict"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.name",
+          "equals": "clankerd"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.image",
+          "equals": "alpine:3.20"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "count": 1
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s02-step-9-words",
+      "title": "The conflict reads in plain words: A machine named “clankerd” already exists. Choose another name.",
+      "criteria": "a/s02 step 9",
+      "expect": [
+        {
+          "op": "value",
+          "id": "sheet.machine.create.error",
+          "contains": "already exists. Choose another name."
+        }
+      ],
+      "continue": true,
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s02-step-10",
+      "title": "Variant: a source folder is missing; Create stays on the sheet with a plain rejection",
+      "criteria": "a/s02 step 10",
+      "do": [
+        {
+          "op": "type",
+          "id": "machine.create.name",
+          "text": "clankerd-b"
+        },
+        {
+          "op": "sh",
+          "cmd": "mkdir -p $R/src/gone"
+        },
+        {
+          "op": "click",
+          "id": "sheet.machine.create.tab.storage"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Add Row",
+          "in": "machine.create.mount"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Add Folder…"
+        },
+        {
+          "op": "choose-folder",
+          "path": "$R/src/gone"
+        },
+        {
+          "op": "type",
+          "id": "target",
+          "nth": 0,
+          "text": "/mnt/gone"
+        },
+        {
+          "op": "sh",
+          "cmd": "rmdir $R/src/gone"
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.create.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "sheet.machine.create.error",
+          "contains": "Not accepted"
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s02-step-10-words",
+      "title": "The error names the folder: “…/gone” is not a folder. It must exist at create and at every start.",
+      "criteria": "a/s02 step 10",
+      "expect": [
+        {
+          "op": "value",
+          "id": "sheet.machine.create.error",
+          "contains": "is not a folder"
+        }
+      ],
+      "continue": true,
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s02-step-10-row",
+      "title": "The offending mount row is selected; nothing was created",
+      "criteria": "a/s02 step 10",
+      "do": [],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "selected": [
+            "/private$R/src/gone"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "--all"
+          ],
+          "jq": "length",
+          "equals": "1"
+        }
+      ],
+      "continue": true,
+      "show": [
+        "machine.create.mount"
+      ]
+    },
+    {
+      "id": "s02-step-12-sheet",
+      "title": "Save as Template offers the name pattern, what is copied and Edit All Settings…",
+      "criteria": "a/s02 step 12",
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.create.cancel"
+        },
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "clankerd"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.machine.save_as_template"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.save-template"
+        },
+        {
+          "op": "exists",
+          "id": "template.name"
+        },
+        {
+          "op": "exists",
+          "role": "AXButton",
+          "title": "Edit All Settings…"
+        }
+      ],
+      "continue": true,
+      "show": [
+        "alert.save-template"
+      ]
+    },
+    {
+      "id": "s02-step-12",
+      "title": "Save as Template: asks for a name; the template lists on Templates with the machine's settings",
+      "criteria": "a/s02 step 12; ticket 12 Save as Template",
+      "do": [
+        {
+          "op": "type",
+          "id": "template.name",
+          "text": "Agent sandbox"
+        },
+        {
+          "op": "press",
+          "id": "alert.save-template.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.templates",
+          "count": 1,
+          "has": [
+            "Agent sandbox",
+            "busybox:1.36"
+          ]
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '.[0].image' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "equals": "busybox:1.36"
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '.[0].memory' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "equals": "8589934592"
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '.[0].mounts|length' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "equals": "7"
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '[.[0].mounts[]|select(.kind==\"volume\")|.size]|map(tostring)|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "equals": "17179869184,17179869184"
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '.[0].networkSettings.mode' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "equals": "shared"
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '.[0].pattern' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "equals": "clankerd-{n}"
+        }
+      ],
+      "show": [
+        "table.templates"
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "op": "sh",
+      "cmd": "killall Finder"
+    }
+  ]
+}

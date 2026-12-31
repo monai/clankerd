@@ -368,6 +368,15 @@ For Linux coverage, run the `coverage` CMake target. Reports are written to
 `build/coverage/coverage.json` and `build/coverage/html/index.html`. This excludes
 macOS-only paths and the superuser tests.
 
+On a Mac, `test-app-walk` replaces the hand-driven story walk: `swift/StoryWalk` drives
+`Roger Roger Dev.app` through accessibility, one story file per `swift/StoryWalk/stories/*.json`,
+each from fresh state and its own state, cache and runtime folders, and writes one evidence file
+per step plus `summary.txt` to `/tmp/storywalk-evidence`. Walks that need the administrator
+prompt (the network helper) run with `test-app-walk-superuser` and the password in
+`STORYWALK_ADMIN_PASSWORD`. On a guest without a shared folder, run
+`sh swift/StoryWalk/run.sh --tar > evidence.tar` (add `--superuser` for those walks).
+`lint` checks the story files. The terminal needs Accessibility permission.
+
 On a Mac, run `verify-package` (from the `stable` preset) for the packaged
 binaries in both channels and layouts, with machine flows under
 `CLANKERD_INTERNAL_HYPERVISOR_GUESTD` only in dev, and `verify-ffi-smoke` for the

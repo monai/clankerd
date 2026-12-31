@@ -1,5 +1,8 @@
 if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     add_custom_target(roger-roger-app COMMAND "${CMAKE_COMMAND}" -E echo "roger-roger-app requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
+    foreach(target test-app-walk test-app-walk-superuser)
+        add_custom_target(${target} COMMAND "${CMAKE_COMMAND}" -E echo "${target} requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
+    endforeach()
     add_custom_target(test-app COMMAND "${CMAKE_COMMAND}" -E echo "test-app requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     return()
 endif()
@@ -46,3 +49,11 @@ add_custom_target(test-app
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} "${CLANKERD_CARGO_EXECUTABLE}" build --locked --release -p clankerd-ffi
     COMMAND ${swift_with_engine} test --package-path swift/RogerRoger --scratch-path "${swift_scratch}-test" -Xlinker "-L${CLANKERD_CARGO_TARGET_DIR}/release"
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+
+# Story walks drive the assembled dev app through accessibility; see swift/StoryWalk/run.sh. Pass STORYWALK_ADMIN_PASSWORD in the environment for the superuser walks.
+add_custom_target(test-app-walk
+    COMMAND "${CMAKE_COMMAND}" -E env "STORYWALK_APP=${CKBUILD_APP_DIR}/${CKBUILD_APP_BUNDLE_NAME}" sh swift/StoryWalk/run.sh
+    DEPENDS roger-roger-app WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+add_custom_target(test-app-walk-superuser
+    COMMAND "${CMAKE_COMMAND}" -E env "STORYWALK_APP=${CKBUILD_APP_DIR}/${CKBUILD_APP_BUNDLE_NAME}" sh swift/StoryWalk/run.sh --superuser
+    DEPENDS roger-roger-app WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)

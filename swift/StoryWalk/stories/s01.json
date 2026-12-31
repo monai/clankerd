@@ -1,0 +1,36 @@
+{
+  "title": "S01 First launch: I just installed the app; is everything ready?",
+  "steps": [
+    {
+      "id": "s01-step-1",
+      "title": "Empty library: Machines page says what to do next, helper notice shows",
+      "criteria": "a/s01 step 1; ticket 13 Empty library",
+      "expect": [
+        {"op": "exists", "id": "sidebar.machines"},
+        {"op": "value", "id": "table.machines.empty.title", "equals": "No Machines"},
+        {"op": "value", "id": "table.machines.empty", "contains": "Create a Linux machine from an OCI image with + in the toolbar or File ▸ New Machine… (⌘N)."},
+        {"op": "rows", "table": "table.machines", "count": 0},
+        {"op": "value", "id": "helper.status", "contains": "not installed"},
+        {"op": "value", "id": "helper.status", "contains": "connects machines to virtual networks"},
+        {"op": "exists", "id": "helper.install"},
+        {"op": "gone", "id": "libkrun.status"}
+      ],
+      "cli": [
+        {"args": ["machine", "ls", "--all"], "jq": "length", "equals": "0"},
+        {"args": ["helper", "status"], "jq": ".installed", "equals": "false"}
+      ]
+    },
+    {
+      "id": "s01-step-2",
+      "title": "Networks list is empty too; default is created by the first networked machine",
+      "criteria": "a/s01 step 2; ticket 13 Empty library",
+      "do": [{"op": "select", "id": "sidebar.networks"}],
+      "expect": [
+        {"op": "value", "id": "table.networks.empty.title", "equals": "No Virtual Networks"},
+        {"op": "value", "id": "table.networks.empty", "contains": "creates the default one by itself"},
+        {"op": "rows", "table": "table.networks", "count": 0}
+      ],
+      "cli": [{"args": ["network", "ls"], "jq": "length", "equals": "0"}]
+    }
+  ]
+}

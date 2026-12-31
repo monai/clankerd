@@ -1,0 +1,650 @@
+{
+  "title": "S03 Another sandbox from a template (alpine:3.20 stands in for the sandbox image)",
+  "setup": [
+    {
+      "op": "sh",
+      "cmd": "mkdir -p $R/src/clankerd $R/src/clankerd-2 $R/src/pi $R/src/root/ssh $R/src/skills"
+    },
+    {
+      "op": "templates",
+      "templates": [
+        {
+          "name": "Agent sandbox",
+          "pattern": "sandbox-{n}",
+          "startAfterCreating": true,
+          "image": "alpine:3.20",
+          "cmd": [
+            "sleep",
+            "3600"
+          ],
+          "env": [],
+          "tty": false,
+          "interactive": false,
+          "cpus": 2,
+          "memory": 8589934592,
+          "pull": "missing",
+          "networkSettings": {
+            "mode": "shared",
+            "subnets": []
+          },
+          "mounts": [
+            {
+              "kind": "volume",
+              "source": "clankerd-home",
+              "target": "/home/agent",
+              "readOnly": false,
+              "keepsOwnership": false,
+              "size": 17179869184
+            },
+            {
+              "kind": "volume",
+              "source": "clankerd-storage",
+              "target": "/storage",
+              "readOnly": false,
+              "keepsOwnership": false,
+              "size": 17179869184
+            },
+            {
+              "kind": "bind",
+              "source": "$R/src/clankerd",
+              "target": "/workspace",
+              "readOnly": false,
+              "keepsOwnership": false
+            },
+            {
+              "kind": "bind",
+              "source": "$R/src/pi",
+              "target": "/mnt/pi",
+              "readOnly": false,
+              "keepsOwnership": false
+            },
+            {
+              "kind": "bind",
+              "source": "$R/src/root",
+              "target": "/mnt/root",
+              "readOnly": false,
+              "keepsOwnership": false
+            },
+            {
+              "kind": "bind",
+              "source": "$R/src/root/ssh",
+              "target": "/run/sandbox/ssh",
+              "readOnly": false,
+              "keepsOwnership": false
+            },
+            {
+              "kind": "bind",
+              "source": "$R/src/skills",
+              "target": "/mnt/skills",
+              "readOnly": false,
+              "keepsOwnership": false
+            }
+          ],
+          "sockets": []
+        },
+        {
+          "name": "Debian scratch",
+          "pattern": "scratch-{n}",
+          "startAfterCreating": false,
+          "image": "alpine:3.20",
+          "cmd": [
+            "sleep",
+            "3600"
+          ],
+          "env": [],
+          "tty": false,
+          "interactive": false,
+          "cpus": 2,
+          "memory": 8589934592,
+          "pull": "missing",
+          "network": "scratch-net",
+          "networkSettings": {
+            "mode": "shared",
+            "subnets": []
+          },
+          "mounts": [
+            {
+              "kind": "volume",
+              "source": "scratch-data",
+              "target": "/data",
+              "readOnly": false,
+              "keepsOwnership": false,
+              "size": 34359738368
+            }
+          ],
+          "sockets": []
+        }
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "volume",
+        "create",
+        "clankerd-home"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "volume",
+        "create",
+        "clankerd-storage"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "clankerd",
+        "--mount",
+        "type=volume,source=clankerd-home,target=/home/agent",
+        "--mount",
+        "type=volume,source=clankerd-storage,target=/storage",
+        "--mount",
+        "type=bind,source=$R/src/clankerd,target=/workspace",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "clankerd"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s03-step-1",
+      "title": "Pick the template: the arrow beside + lists New from Template with the saved templates",
+      "criteria": "a/s03 step 1; ticket 12 Create from a template",
+      "do": [
+        {
+          "op": "click",
+          "role": "AXMenuButton",
+          "in": "toolbar.add"
+        },
+        {
+          "op": "click",
+          "role": "AXMenuItem",
+          "title": "New from Template"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Agent sandbox"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.create"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Agent sandbox",
+          "in": "sheet.machine.create"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s03-step-2",
+      "title": "Prefilled sheet: the pattern gives sandbox-1, the user types sandbox-2; Start after creating comes from the template",
+      "criteria": "a/s03 step 2; ticket 12 Create from a template",
+      "expect": [
+        {
+          "op": "value",
+          "id": "machine.create.name",
+          "equals": "sandbox-1"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.image",
+          "equals": "alpine:3.20"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.memory",
+          "equals": "8G"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.start",
+          "equals": "1"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "machine.create.name",
+              "text": "sandbox-2"
+            }
+          ],
+          "expect": [
+            {
+              "op": "value",
+              "id": "machine.create.name",
+              "equals": "sandbox-2"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s03-step-3",
+      "title": "Volumes: clankerd-home is in use by the running clankerd; the sheet warns before Create",
+      "criteria": "a/s03 step 3; ticket 12 Busy volume",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.create.tab.storage"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "is in use by clankerd (running)",
+          "in": "sheet.machine.create"
+        },
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "count": 7,
+          "has": [
+            "clankerd-home",
+            "/home/agent"
+          ]
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s03-step-4",
+      "title": "A new volume name and a new folder: the sheet says the volume will be created with 16 GiB",
+      "criteria": "a/s03 step 4; ticket 12 Busy volume",
+      "do": [
+        {
+          "op": "type",
+          "id": "source",
+          "nth": 0,
+          "text": "sandbox-2-home"
+        },
+        {
+          "op": "select",
+          "table": "machine.create.mount",
+          "rows": [
+            [
+              "clankerd-storage"
+            ]
+          ]
+        },
+        {
+          "op": "press",
+          "role": "AXButton",
+          "title": "Remove Row",
+          "in": "machine.create.mount"
+        },
+        {
+          "op": "select",
+          "table": "machine.create.mount",
+          "rows": [
+            [
+              "/workspace"
+            ]
+          ]
+        },
+        {
+          "op": "press",
+          "role": "AXButton",
+          "title": "Remove Row",
+          "in": "machine.create.mount"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Add Row",
+          "in": "machine.create.mount"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Add Folder…"
+        },
+        {
+          "op": "choose-folder",
+          "path": "$R/src/clankerd-2"
+        },
+        {
+          "op": "type",
+          "id": "target",
+          "nth": 5,
+          "text": "/workspace"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "\"sandbox-2-home\" doesn't exist. It will be created with 16 GiB.",
+          "in": "sheet.machine.create"
+        },
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "count": 6,
+          "has": [
+            "sandbox-2-home",
+            "/home/agent"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "machine.create.mount",
+          "has": [
+            "/private$R/src/clankerd-2",
+            "/workspace"
+          ]
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s03-step-7",
+      "title": "Create, then start: the new row is selected and Starting…, then Running; the new volume exists",
+      "criteria": "a/s03 step 7; ticket 12 Create from a template",
+      "timeout": 60,
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.create.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "sheet.machine.create"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "sandbox-2",
+            "Running"
+          ],
+          "selected": [
+            "sandbox-2"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox-2"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox-2"
+          ],
+          "jq": ".[0].host_config.mounts|length",
+          "equals": "6"
+        },
+        {
+          "args": [
+            "volume",
+            "ls"
+          ],
+          "jq": "[.[]|.name]|sort|join(\",\")",
+          "equals": "clankerd-home,clankerd-storage,sandbox-2-home"
+        }
+      ]
+    },
+    {
+      "id": "s03-step-5",
+      "title": "Variant: the template's network does not exist; the Network tab says it will be created",
+      "criteria": "a/s03 step 5; ticket 12 Missing network and volume",
+      "do": [
+        {
+          "op": "click",
+          "role": "AXMenuButton",
+          "in": "toolbar.add"
+        },
+        {
+          "op": "click",
+          "role": "AXMenuItem",
+          "title": "New from Template"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Debian scratch"
+        },
+        {
+          "op": "click",
+          "id": "sheet.machine.create.tab.network"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.create"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "\"scratch-net\" doesn't exist. It will be created as Shared, automatic subnet.",
+          "in": "sheet.machine.create"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "network",
+            "ls"
+          ],
+          "jq": "[.[]|.name]|join(\",\")",
+          "equals": "default"
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s03-step-6",
+      "title": "Variant: its volume does not exist either; Create makes network, volume, then machine",
+      "criteria": "a/s03 step 6; ticket 12 Missing network and volume",
+      "timeout": 60,
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.create.tab.storage"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "\"scratch-data\" doesn't exist. It will be created with 32 GiB.",
+          "in": "sheet.machine.create"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.machine.create.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.machine.create"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "scratch-1",
+                "Created"
+              ],
+              "selected": [
+                "scratch-1"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "network",
+            "ls"
+          ],
+          "jq": "[.[]|select(.name==\"scratch-net\")|.mode]|join(\",\")",
+          "equals": "shared"
+        },
+        {
+          "args": [
+            "volume",
+            "ls"
+          ],
+          "jq": "[.[]|select(.name==\"scratch-data\")]|tojson",
+          "contains": "34359738368"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "scratch-1"
+          ],
+          "jq": ".[0].host_config.mounts|length",
+          "equals": "1"
+        }
+      ],
+      "show": [
+        "table.machines"
+      ]
+    },
+    {
+      "id": "s03-extra-existing",
+      "title": "Existing network and volume: creating again from the template shows no info lines",
+      "criteria": "ticket 12 Existing network and volume",
+      "do": [
+        {
+          "op": "click",
+          "role": "AXMenuButton",
+          "in": "toolbar.add"
+        },
+        {
+          "op": "click",
+          "role": "AXMenuItem",
+          "title": "New from Template"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Debian scratch"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.create"
+        },
+        {
+          "op": "value",
+          "id": "machine.create.name",
+          "equals": "scratch-2"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "click",
+              "id": "sheet.machine.create.tab.network"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "id": "machine.create.network"
+            },
+            {
+              "op": "gone",
+              "role": "AXStaticText",
+              "contains": "doesn't exist",
+              "in": "sheet.machine.create"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "click",
+              "id": "sheet.machine.create.tab.storage"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "role": "AXStaticText",
+              "contains": "doesn't exist",
+              "in": "sheet.machine.create"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    }
+  ]
+}

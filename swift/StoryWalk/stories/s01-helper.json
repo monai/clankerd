@@ -1,0 +1,61 @@
+{
+  "title": "S01 Install the helper: alert, administrator prompt, Cancel, install",
+  "superuser": true,
+  "setup": [{"op": "helper", "state": "absent"}],
+  "cleanup": [{"op": "helper", "state": "absent"}],
+  "steps": [
+    {
+      "id": "s01-step-3",
+      "title": "Install Network Helper asks first in a standard alert",
+      "criteria": "a/s01 step 3",
+      "do": [{"op": "press", "id": "helper.install"}],
+      "expect": [
+        {"op": "exists", "id": "alert.helper-install"},
+        {"op": "exists", "role": "AXStaticText", "contains": "administrator password", "in": "alert.helper-install"},
+        {"op": "value", "id": "alert.helper-install.cancel", "equals": "Not Now"},
+        {"op": "value", "id": "alert.helper-install.confirm", "equals": "Install…"}
+      ],
+      "cli": [{"args": ["helper", "status"], "jq": ".installed", "equals": "false"}]
+    },
+    {
+      "id": "s01-step-4",
+      "title": "Install… shows the administrator prompt, asked in the app's name",
+      "criteria": "a/s01 step 4",
+      "do": [{"op": "press", "id": "alert.helper-install.confirm"}],
+      "expect": [
+        {"op": "exists", "role": "AXStaticText", "contains": "wants to make changes", "app": "com.apple.SecurityAgent"},
+        {"op": "exists", "role": "AXStaticText", "contains": "Roger Roger Dev wants to make changes", "app": "com.apple.SecurityAgent"}
+      ],
+      "continue": true
+    },
+    {
+      "id": "s01-step-4-cancel",
+      "title": "Cancel at the prompt: banner stays, no alert, helper still not installed",
+      "criteria": "a/s01 step 4; ticket 13 Cancel",
+      "do": [{"op": "admin", "action": "cancel"}],
+      "expect": [
+        {"op": "gone", "id": "alert.error"},
+        {"op": "gone", "id": "alert.helper-install"},
+        {"op": "value", "id": "helper.status", "contains": "not installed"},
+        {"op": "exists", "id": "helper.install"}
+      ],
+      "cli": [{"args": ["helper", "status"], "jq": ".installed", "equals": "false"}]
+    },
+    {
+      "id": "s01-step-5",
+      "title": "Install with the password: banner gone, helper installed, running, versions match",
+      "criteria": "a/s01 step 5; ticket 13 Install",
+      "do": [
+        {"op": "press", "id": "helper.install"},
+        {"op": "press", "id": "alert.helper-install.confirm"},
+        {"op": "admin", "action": "submit"}
+      ],
+      "expect": [
+        {"op": "gone", "id": "helper.status"},
+        {"op": "gone", "id": "helper.install"},
+        {"op": "gone", "id": "alert.error"}
+      ],
+      "cli": [{"args": ["helper", "status"], "jq": "\"\\(.installed) \\(.running) \\(.matches)\"", "equals": "true true true"}]
+    }
+  ]
+}

@@ -1,0 +1,333 @@
+{
+  "title": "S06 Run a command in a running machine (echo and sleep stand in for docker run)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "dind",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "crashed",
+        "alpine:3.20",
+        "sh",
+        "-c",
+        "exit 1"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "dind"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "crashed"
+      ],
+      "allowFail": true
+    }
+  ],
+  "steps": [
+    {
+      "id": "s06-step-1",
+      "title": "A machine whose workload exited cannot take commands: Run Command in Machine… and Open Shell are disabled",
+      "criteria": "a/s06 step 1",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "crashed"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "disabled",
+          "id": "menu.machine.run_command"
+        },
+        {
+          "op": "disabled",
+          "id": "menu.machine.shell"
+        },
+        {
+          "op": "disabled",
+          "id": "toolbar.machine.shell"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "crashed"
+          ],
+          "jq": ".[0].workload.status",
+          "equals": "exited"
+        }
+      ],
+      "show": [
+        "table.machines",
+        "inspector.machine.state"
+      ]
+    },
+    {
+      "id": "s06-step-2",
+      "title": "Exec sheet: command, user, working directory, environment",
+      "criteria": "a/s06 step 2",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "dind"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.machine.run_command"
+        },
+        {
+          "op": "type",
+          "id": "machine.exec.cmd",
+          "text": "sleep 600"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.exec"
+        },
+        {
+          "op": "value",
+          "id": "machine.exec.cmd",
+          "equals": "sleep 600"
+        },
+        {
+          "op": "exists",
+          "id": "machine.exec.user"
+        },
+        {
+          "op": "exists",
+          "id": "machine.exec.workdir"
+        },
+        {
+          "op": "exists",
+          "id": "machine.exec.env"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.exec.confirm"
+        }
+      ],
+      "show": [
+        "sheet.machine.exec"
+      ]
+    },
+    {
+      "id": "s06-step-3",
+      "title": "Running, can be stopped: Stop cancels the job",
+      "criteria": "a/s06 step 3",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.exec.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.exec.stop"
+        },
+        {
+          "op": "value",
+          "id": "machine.exec.state",
+          "contains": "Running"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.machine.exec.stop"
+            }
+          ],
+          "expect": [
+            {
+              "op": "value",
+              "id": "machine.exec.state",
+              "contains": "ancel"
+            },
+            {
+              "op": "exists",
+              "id": "sheet.machine.exec.done"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "sheet.machine.exec"
+      ]
+    },
+    {
+      "id": "s06-step-4",
+      "title": "Exit code: output streams separately, Exited with code 0, Close and Run Again",
+      "criteria": "a/s06 step 4",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.exec.done"
+        },
+        {
+          "op": "menu",
+          "id": "menu.machine.run_command"
+        },
+        {
+          "op": "type",
+          "id": "machine.exec.cmd",
+          "text": "echo hello-from-exec"
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.exec.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "machine.exec.exit-code",
+          "equals": "0"
+        },
+        {
+          "op": "value",
+          "id": "machine.exec.stdout",
+          "contains": "hello-from-exec"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.exec.run-again"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.exec.done"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.exec.streams"
+        }
+      ],
+      "show": [
+        "sheet.machine.exec"
+      ]
+    },
+    {
+      "id": "s06-step-5",
+      "title": "Error: not running; the alert offers Start Machine",
+      "criteria": "a/s06 step 5",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.exec.done"
+        },
+        {
+          "op": "menu",
+          "id": "menu.machine.run_command"
+        },
+        {
+          "op": "type",
+          "id": "machine.exec.cmd",
+          "text": "echo again"
+        },
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "stop",
+            "dind"
+          ]
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.exec.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.not-running"
+        },
+        {
+          "op": "exists",
+          "id": "alert.not-running.confirm"
+        },
+        {
+          "op": "exists",
+          "id": "alert.not-running.cancel"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.not-running.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "dind",
+                "Running"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "dind"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ],
+      "show": [
+        "table.machines"
+      ]
+    }
+  ]
+}

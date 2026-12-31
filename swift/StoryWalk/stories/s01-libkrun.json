@@ -1,0 +1,38 @@
+{
+  "title": "S01 readiness: Homebrew libkrun missing shows the install command",
+  "setup": [
+    {"op": "sh", "cmd": "mv /opt/homebrew/opt/libkrun $R/libkrun.aside"}
+  ],
+  "cleanup": [
+    {"op": "sh", "cmd": "if [ -e $R/libkrun.aside ]; then mv $R/libkrun.aside /opt/homebrew/opt/libkrun; fi"}
+  ],
+  "steps": [
+    {
+      "id": "s01-libkrun-1",
+      "title": "libkrun.status reads missing and shows the brew command",
+      "criteria": "ticket 13 libkrun",
+      "do": [{"op": "pasteboard-clear"}],
+      "expect": [
+        {"op": "value", "id": "libkrun.status", "contains": "brew install libkrun libkrunfw"},
+        {"op": "value", "id": "libkrun.status", "contains": "libkrun is missing"}
+      ]
+    },
+    {
+      "id": "s01-libkrun-2",
+      "title": "Copy Command puts the brew command on the pasteboard",
+      "criteria": "ticket 13 libkrun",
+      "do": [{"op": "press", "id": "libkrun.copy"}],
+      "expect": [{"op": "pasteboard", "equals": "brew install libkrun libkrunfw"}]
+    },
+    {
+      "id": "s01-libkrun-3",
+      "title": "With libkrun back and the app relaunched, the notice is gone",
+      "criteria": "ticket 13 libkrun",
+      "do": [
+        {"op": "sh", "cmd": "mv $R/libkrun.aside /opt/homebrew/opt/libkrun"},
+        {"op": "relaunch"}
+      ],
+      "expect": [{"op": "exists", "id": "table.machines"}, {"op": "gone", "id": "libkrun.status"}]
+    }
+  ]
+}

@@ -1,0 +1,390 @@
+{
+  "title": "S05 Run a one-off command (alpine:3.20: debian:trixie cannot be unpacked on the guest's case-insensitive volume)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s05-step-1",
+      "title": "Run Command…: the tabbed sheet with image, command and the Run choice",
+      "criteria": "a/s05 step 1",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.file.run_command"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.image",
+          "text": "alpine:3.20"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.cmd",
+          "text": "uname -a"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.run"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.run.tab.storage"
+        },
+        {
+          "op": "value",
+          "id": "machine.run.image",
+          "equals": "alpine:3.20"
+        },
+        {
+          "op": "value",
+          "id": "machine.run.cmd",
+          "equals": "uname -a"
+        },
+        {
+          "op": "value",
+          "id": "machine.run.detach.foreground",
+          "equals": "1"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.run.confirm"
+        },
+        {
+          "op": "gone",
+          "id": "toolbar.run"
+        }
+      ],
+      "show": [
+        "sheet.machine.run"
+      ]
+    },
+    {
+      "id": "s05-step-2",
+      "title": "Live output: the command's output streams into the sheet",
+      "criteria": "a/s05 step 2",
+      "timeout": 60,
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.run.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "machine.run.output"
+        }
+      ],
+      "show": [
+        "sheet.machine.run"
+      ]
+    },
+    {
+      "id": "s05-step-4",
+      "title": "Finished: exit code 0, the machine is removed, Copy Output copies, Done returns",
+      "criteria": "a/s05 step 4",
+      "timeout": 60,
+      "expect": [
+        {
+          "op": "value",
+          "id": "machine.run.exit-code",
+          "equals": "0"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.run.copy"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.run.done"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "pasteboard-clear"
+            },
+            {
+              "op": "press",
+              "id": "sheet.machine.run.copy"
+            }
+          ],
+          "expect": [
+            {
+              "op": "pasteboard",
+              "contains": "Kernel"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.machine.run.done"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.machine.run"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "count": 0
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "--all"
+          ],
+          "jq": "length",
+          "equals": "0"
+        }
+      ],
+      "show": [
+        "sheet.machine.run"
+      ]
+    },
+    {
+      "id": "s05-step-3",
+      "title": "Stop pressed: SIGINT ends the command with exit 130, the machine is removed, Done returns",
+      "criteria": "a/s05 step 3",
+      "timeout": 60,
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.file.run_command"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.image",
+          "text": "alpine:3.20"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.cmd",
+          "text": "sleep 600"
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.run.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.run.stop"
+        },
+        {
+          "op": "value",
+          "id": "machine.run.state",
+          "contains": "Running"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.machine.run.stop"
+            }
+          ],
+          "expect": [
+            {
+              "op": "value",
+              "id": "machine.run.exit-code",
+              "equals": "130"
+            },
+            {
+              "op": "exists",
+              "id": "sheet.machine.run.done"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.machine.run.done"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.machine.run"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "--all"
+          ],
+          "jq": "length",
+          "equals": "0"
+        }
+      ],
+      "show": [
+        "sheet.machine.run"
+      ]
+    },
+    {
+      "id": "s05-step-3-sigint-wait",
+      "title": "Stop pressed once sends SIGINT and waits; a second press force-stops",
+      "criteria": "a/s05 step 3",
+      "notProvable": "the fake ends the command on the first SIGINT, so the waiting state never shows"
+    },
+    {
+      "id": "s05-step-5",
+      "title": "Variant: detached creates and starts, switches to Machines and selects dev; no output sheet",
+      "criteria": "a/s05 step 5",
+      "timeout": 60,
+      "do": [
+        {
+          "op": "select",
+          "id": "sidebar.images"
+        },
+        {
+          "op": "menu",
+          "id": "menu.file.run_command"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.name",
+          "text": "dev"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.image",
+          "text": "alpine:3.20"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.cmd",
+          "text": "sleep 3600"
+        },
+        {
+          "op": "click",
+          "id": "machine.run.detach.detached"
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.run.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "sheet.machine.run"
+        },
+        {
+          "op": "exists",
+          "id": "table.machines"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "dev",
+            "Running"
+          ],
+          "selected": [
+            "dev"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "dev"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ],
+      "show": [
+        "table.machines"
+      ]
+    },
+    {
+      "id": "s05-step-6",
+      "title": "Variant: interactive hands off to Terminal running vmctl machine run -it; the app stays on its page",
+      "criteria": "a/s05 step 6",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "select",
+          "id": "sidebar.templates"
+        },
+        {
+          "op": "menu",
+          "id": "menu.file.run_command"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.image",
+          "text": "alpine:3.20"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.cmd",
+          "text": "sh"
+        },
+        {
+          "op": "click",
+          "id": "machine.run.detach.terminal"
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.run.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "process",
+          "contains": "machine run"
+        },
+        {
+          "op": "exists",
+          "id": "table.templates"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "screenshot",
+              "name": "s05-step-6-terminal"
+            }
+          ],
+          "expect": []
+        }
+      ],
+      "show": [
+        "table.templates"
+      ]
+    }
+  ]
+}

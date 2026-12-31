@@ -73,6 +73,7 @@ add_custom_target(lint
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} --check-one-copy
     COMMAND "${CMAKE_COMMAND}" -E env ${check_env} ${run_cargo} --warn-if-large
     COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-tests.py
+    COMMAND "${Python3_EXECUTABLE}" cmake/scripts/check-stories.py swift/StoryWalk/stories
     WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     set(test_env ${check_env})
