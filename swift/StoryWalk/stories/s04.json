@@ -20,6 +20,19 @@
         "sleep",
         "3600"
       ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "stubborn",
+        "alpine:3.20",
+        "sh",
+        "-c",
+        "trap '' TERM; while :; do sleep 1; done"
+      ]
     }
   ],
   "steps": [
@@ -203,8 +216,8 @@
         {
           "op": "click",
           "right": true,
-          "role": "AXRow",
-          "nth": 0,
+          "role": "AXStaticText",
+          "title": "clankerd",
           "in": "table.machines"
         }
       ],
@@ -369,6 +382,13 @@
       "timeout": 30,
       "do": [
         {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "stubborn"
+          ]
+        },
+        {
           "op": "press",
           "id": "toolbar.machine.start"
         }
@@ -378,7 +398,7 @@
           "op": "rows",
           "table": "table.machines",
           "has": [
-            "clankerd",
+            "stubborn",
             "Running"
           ]
         }
@@ -415,8 +435,26 @@
               "op": "rows",
               "table": "table.machines",
               "has": [
-                "clankerd",
+                "stubborn",
                 "Stopping…"
+              ]
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "menu",
+              "id": "menu.machine.kill"
+            }
+          ],
+          "expect": [
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "stubborn",
+                "Stopped (exited 137)"
               ]
             }
           ]
@@ -429,7 +467,7 @@
     },
     {
       "id": "s04-step-7-settle",
-      "title": "The slow stop ends",
+      "title": "The killed slow stop ends: the CLI agrees",
       "criteria": "a/s04 step 7",
       "timeout": 70,
       "expect": [
@@ -437,9 +475,20 @@
           "op": "rows",
           "table": "table.machines",
           "has": [
-            "clankerd",
-            "~Stopped (exited"
+            "stubborn",
+            "Stopped (exited 137)"
           ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "stubborn"
+          ],
+          "jq": ".[0].state.exit_code",
+          "equals": "137"
         }
       ]
     },
@@ -449,6 +498,13 @@
       "criteria": "a/s04 step 8; ticket 05 Kill",
       "timeout": 30,
       "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "clankerd"
+          ]
+        },
         {
           "op": "press",
           "id": "toolbar.machine.start"
