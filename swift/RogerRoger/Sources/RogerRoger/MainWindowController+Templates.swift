@@ -14,25 +14,23 @@ extension MainWindowController {
     }
 
     @objc func newTemplate(_ sender: Any?) {
-        presentTemplateEditor(for: nil)
+        attempt { try presentTemplateEditor(of: nil, replacing: nil) }
     }
 
     @objc func editTemplate(_ sender: Any?) {
         guard let name = selectedTemplateName else { return }
-        presentTemplateEditor(for: name)
+        attempt { try presentTemplateEditor(of: try store.templates.template(named: name), replacing: name) }
     }
 
-    private func presentTemplateEditor(for name: String?) {
-        attempt {
-            let template = try name.map { try store.templates.template(named: $0) }
-            let form = try MachineFormSheet.editing(template: template, store: store)
-            form.onSave = { [unowned self, unowned form] saved in
-                form.run(work: { await self.store.changeTemplates { try $0.save(saved, replacing: name); return saved.name } }) {
-                    [weak self] name in self?.reveal(name, on: .templates)
-                }
+    /// The editor on `template`; saving replaces the stored template named `name`, or adds one when there is none.
+    private func presentTemplateEditor(of template: MachineTemplate?, replacing name: String?) throws {
+        let form = try MachineFormSheet.editing(template: template, store: store)
+        form.onSave = { [unowned self, unowned form] saved in
+            form.run(work: { await self.store.changeTemplates { try $0.save(saved, replacing: name); return saved.name } }) {
+                [weak self] name in self?.reveal(name, on: .templates)
             }
-            present(form)
         }
+        present(form)
     }
 
     @objc func renameTemplate(_ sender: Any?) {
@@ -70,15 +68,16 @@ extension MainWindowController {
     }
 
     private func saveTemplate(ofMachineNamed machine: String) {
-        let title = MenuCommands.Machine.saveAsTemplate.label
-        promptForName(id: "save-template", message: title, text: "", confirmTitle: "Save") { [self] name in
-            Task {
-                do {
-                    let template = try await store.template(savingMachineNamed: machine, as: name)
-                    finish(await store.changeTemplates { try $0.save(template); return name })
-                } catch {
-                    showError(error)
+        Task {
+            do {
+                let template = try await store.template(savingMachineNamed: machine, as: "")
+                switch await SaveTemplateAlert.present(template, machine: machine, on: window!) {
+                case .save(let named)?: finish(await store.changeTemplates { try $0.save(named); return named.name })
+                case .edit(let named)?: attempt { try presentTemplateEditor(of: named, replacing: nil) }
+                case nil: break
                 }
+            } catch {
+                showError(error)
             }
         }
     }
