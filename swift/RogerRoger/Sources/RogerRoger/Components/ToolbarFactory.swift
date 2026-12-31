@@ -120,7 +120,12 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
 
     /// The "+" menu; `nil` hides the menu indicator.
     var addMenu: NSMenu? {
-        didSet { addItem.map { configure($0, menu: addMenu) } }
+        didSet {
+            guard let addItem else { return }
+            configure(addItem, menu: addMenu)
+            // Toggling the indicator replaces the control that carries the id.
+            DispatchQueue.main.async { [weak self] in self?.identifyAdd() }
+        }
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -155,7 +160,7 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         toolbar.insertItem(withItemIdentifier: id, at: separator)
     }
 
-    /// NSMenuToolbarItem has no view of its own: its control is the toolbar's only one that is no button, no field and has no id yet.
+    /// NSMenuToolbarItem has no view of its own: its control is the toolbar's only one that is no button, no field and has no id yet (or only the add id).
     private func identifyAdd() {
         func find(_ view: NSView, where match: (NSView) -> Bool) -> NSView? {
             if match(view) { return view }
@@ -164,9 +169,11 @@ final class ToolbarFactory: NSObject, NSToolbarDelegate {
         }
         let frame = window!.contentView!.superview!
         let toolbarView = find(frame) { String(describing: type(of: $0)) == "NSToolbarView" }!
-        let control = find(toolbarView) { $0 is NSControl && !($0 is NSButton) && !($0 is NSTextField) && $0.accessibilityIdentifier().isEmpty }!
+        let control = find(toolbarView) { $0 is NSControl && !($0 is NSButton) && !($0 is NSTextField) && [addSpec.id, ""].contains($0.accessibilityIdentifier()) }!
         control.setAccessibilityIdentifier(addSpec.id)
         control.setAccessibilityLabel(addLabel)
+        // Without the menu indicator the item viewer is the one accessibility button, as for the other toolbar items.
+        control.superview?.setAccessibilityIdentifier(addMenu == nil ? addSpec.id : "")
         addControl = control
     }
 
