@@ -94,6 +94,8 @@ final class EngineStore {
     private(set) var isRemoving = false
     /// A refresh has been running for a while, as when another process holds the image cache.
     private(set) var isLoadingSlowly = false
+    /// The network helper's state, read on each refresh.
+    private(set) var helper: HelperStatusRecord?
 
     private static let slowLoadDelay = 1.5
     private var observers: [EngineStoreObserver] = []
@@ -101,6 +103,8 @@ final class EngineStore {
     private var refreshTask: Task<PlainError?, Never>?
     private var refreshAgain = false
     private var failureReported = false
+    private var timer: Task<Void, Never>?
+    private var follower: Task<Void, Never>?
 
     var runningCount: Int {
         machines.filter(\.isRunning).count
@@ -115,12 +119,31 @@ final class EngineStore {
     }
 
     func start() {
-        Task {
-            while true {
-                try? await Task.sleep(for: .seconds(Constants.refreshInterval))
-                await refreshInBackground()
+        scheduleRefreshes()
+        Task { await refreshInBackground() }
+    }
+
+    /// Restarts the refresh timer with the Settings interval.
+    func scheduleRefreshes() {
+        timer?.cancel()
+        timer = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(AppSettings.refreshInterval))
+                if !Task.isCancelled { await refreshInBackground() }
             }
         }
+    }
+
+    /// Opens the engine again with the current Settings options and reloads the page.
+    func reopenEngine() {
+        follower?.cancel()
+        engine = nil
+        machines = []
+        inspected = [:]
+        rows = []
+        resources = ResourceRecords()
+        isLoaded = false
+        notify()
         Task { await refreshInBackground() }
     }
 
@@ -417,12 +440,12 @@ final class EngineStore {
         do {
             let engine = try await openEngine()
             let templates = templates
-            let (machines, inspected, rows, resources) = try await Task.detached {
+            let (machines, inspected, rows, resources, helper) = try await Task.detached {
                 try engine.refresh()
                 let machines = try engine.machineLs(args: MachineLsArgs(all: true))
                 let running = machines.filter(\.isRunning).map(\.name)
                 let rows = page == .templates ? try templates.rows() : try page.rows(engine: engine)
-                return (machines, try inspectMachines(running, with: engine), rows, try ResourceRecords(page: page, engine: engine))
+                return (machines, try inspectMachines(running, with: engine), rows, try ResourceRecords(page: page, engine: engine), try engine.helperStatus(args: HelperStatusArgs()))
             }.value
             if page != self.page {
                 refreshAgain = true
@@ -432,6 +455,7 @@ final class EngineStore {
             self.inspected = Dictionary(uniqueKeysWithValues: inspected.map { ($0.summary.name, $0) })
             self.rows = rows
             self.resources = resources
+            self.helper = helper
             isLoaded = true
             failureReported = false
             notify()
@@ -460,11 +484,11 @@ final class EngineStore {
     private func openEngine() async throws -> ClankerdEngine {
         if let engine { return engine }
         let opened = try await Task.detached {
-            try engineOpen(options: ClankerdEngineOptions(stateDir: nil, cacheDir: nil, runtimeDir: nil, insecureRegistries: nil))
+            try engineOpen(options: AppSettings.engineOptions)
         }.value
         if let engine { return engine }
         engine = opened
-        Task { await follow(opened) }
+        follower = Task { await follow(opened) }
         return opened
     }
 

@@ -40,6 +40,9 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
     /// The key of the row to select once it appears; dropped when found, when the user selects or once the page has loaded.
     private var revealKey: String?
     private var isRendering = false
+    private let emptyTitle = NSTextField(labelWithString: "")
+    private let emptyMessage = NSTextField.message()
+    private lazy var emptyState = verticalStack([emptyTitle, emptyMessage], spacing: 4)
 
     init(page: SidebarPage, store: EngineStore) {
         self.page = page
@@ -76,7 +79,16 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         let content = NSView()
         content.addSubview(scroll)
         content.addSubview(waiting)
-        for subview in [scroll, waiting] { subview.translatesAutoresizingMaskIntoConstraints = false }
+        content.addSubview(emptyState)
+        for subview in [scroll, waiting, emptyState] { subview.translatesAutoresizingMaskIntoConstraints = false }
+        emptyTitle.font = .preferredFont(forTextStyle: .title2)
+        emptyTitle.textColor = .secondaryLabelColor
+        (emptyTitle.stringValue, emptyMessage.stringValue) = page.emptyText
+        emptyTitle.setAccessibilityIdentifier("table.\(page.rawValue).empty.title")
+        emptyMessage.setAccessibilityIdentifier("table.\(page.rawValue).empty")
+        emptyMessage.alignment = .center
+        emptyState.alignment = .centerX
+        emptyState.isHidden = true
         waiting.isHidden = true
         waiting.alignment = .center
         waiting.setAccessibilityIdentifier("table.\(page.rawValue).waiting")
@@ -88,6 +100,8 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
             waiting.centerXAnchor.constraint(equalTo: content.centerXAnchor),
             waiting.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             waiting.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+            emptyState.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            emptyState.centerYAnchor.constraint(equalTo: content.centerYAnchor),
         ])
         view = content
     }
@@ -111,6 +125,7 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         let selected = Set(selectedKeys)
         rows = store.rows
         waiting.isHidden = !(rows.isEmpty && store.isLoadingSlowly)
+        emptyState.isHidden = !(rows.isEmpty && store.isLoaded)
         table.reloadData()
         table.selectRowIndexes(IndexSet(rows.indices.filter { selected.contains(rows[$0].key) }), byExtendingSelection: false)
         revealPending()
@@ -164,5 +179,18 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         guard !isRendering else { return }
         revealKey = nil
         onSelectionChange()
+    }
+}
+
+private extension SidebarPage {
+    var emptyText: (title: String, message: String) {
+        switch self {
+        case .machines: ("No Machines", "Create a Linux machine from an OCI image with + in the toolbar or File ▸ New Machine… (⌘N).")
+        case .running: ("No Running Machines", "Start a machine and it appears here.")
+        case .templates: ("No Templates", "Save a machine as a template, or create one with + in the toolbar.")
+        case .volumes: ("No Volumes", "Create one with + in the toolbar. A volume named in a machine's mounts is created when it is needed.")
+        case .networks: ("No Virtual Networks", "The first machine that uses a network creates the default one by itself.")
+        case .images: ("No Images", "Pull one with + in the toolbar, or create a machine: its image is pulled for you.")
+        }
     }
 }

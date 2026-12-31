@@ -152,7 +152,7 @@ enum GeneratedMenus {
         [
             item("About \(appName)", id: "\(prefix).about", selector: Selector(("orderFrontStandardAboutPanel:"))),
             NSMenuItem.separator(),
-            item("Settings…", id: "\(prefix).settings", key: ",", modifiers: [.command]),
+            item("Settings…", id: "\(prefix).settings", selector: Selector(("showSettings:")), key: ",", modifiers: [.command]),
             NSMenuItem.separator(),
             item("Hide \(appName)", id: "\(prefix).hide", selector: Selector(("hide:")), key: "h", modifiers: [.command]),
             NSMenuItem.separator(),

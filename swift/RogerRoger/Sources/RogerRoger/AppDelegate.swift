@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let store = EngineStore()
     private var windowController: MainWindowController?
+    private lazy var settingsController = SettingsWindowController(store: store)
     private var galleryController: GalleryWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -18,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApplication.shared.activate()
         store.start()
+    }
+
+    @objc func showSettings(_ sender: Any?) {
+        settingsController.showWindow(nil)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

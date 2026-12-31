@@ -5,6 +5,8 @@ final class ContentViewController: NSViewController {
     var onSelectionChange: () -> Void = {}
     private let store: EngineStore
     private let pages: [PageViewController]
+    private let notices = SetupNotices()
+    private let pageArea = NSView()
 
     init(store: EngineStore) {
         self.store = store
@@ -20,11 +22,27 @@ final class ContentViewController: NSViewController {
 
     override func loadView() {
         view = NSView()
+        for subview in [pageArea, notices] {
+            subview.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(subview)
+        }
+        NSLayoutConstraint.activate([
+            pageArea.topAnchor.constraint(equalTo: view.topAnchor),
+            pageArea.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            pageArea.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            pageArea.bottomAnchor.constraint(equalTo: notices.topAnchor),
+            notices.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            notices.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            notices.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        notices.onInstallHelper = { [unowned self] in
+            Task { await NetworkHelper.perform(.install, store: store, window: view.window) }
+        }
         for page in pages {
             addChild(page)
-            page.view.frame = view.bounds
+            page.view.frame = pageArea.bounds
             page.view.autoresizingMask = [.width, .height]
-            view.addSubview(page.view)
+            pageArea.addSubview(page.view)
         }
         show(.machines)
     }
@@ -43,6 +61,7 @@ final class ContentViewController: NSViewController {
     }
 
     func render() {
+        notices.update(helper: store.helper)
         current.render()
     }
 
