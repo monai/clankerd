@@ -76,14 +76,26 @@ enum CommandLineTools {
         }
     }
 
-    /// Checks again that no target is a regular file or folder; `ln -sfn` replaces a link to a folder instead of following it.
+    /// Checks again that no target is a regular file or folder; `ln -sfn` replaces a link to a folder instead of following it. A failed later link puts the earlier ones back.
     private static func installScript(_ links: [CommandLineLink]) -> String {
         let q = AdminPrompt.quoted
         var lines = ["set -e", "mkdir -p \(q(directory))"]
         for link in links {
             lines.append("if [ -e \(q(link.path)) ] && [ ! -L \(q(link.path)) ]; then echo \(q(Texts.cliNotALink.filling(link.path))) >&2; exit 1; fi")
         }
-        for link in links { lines.append("ln -sfn \(q(link.program)) \(q(link.path))") }
+        for (index, link) in links.enumerated() {
+            lines.append("previous\(index)=$(readlink \(q(link.path)) || true)")
+        }
+        for (index, link) in links.enumerated() {
+            var line = "ln -sfn \(q(link.program)) \(q(link.path))"
+            if index > 0 {
+                let undo = links.prefix(index).enumerated().map { done, link in
+                    "if [ -n \"$previous\(done)\" ]; then ln -sfn \"$previous\(done)\" \(q(link.path)); else rm -f \(q(link.path)); fi"
+                }.joined(separator: "; ")
+                line += " || { \(undo); exit 1; }"
+            }
+            lines.append(line)
+        }
         return lines.joined(separator: "\n")
     }
 
