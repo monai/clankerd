@@ -1,26 +1,28 @@
-//! Unix socket relays over the network-independent management transport.
+//! The guest side of tunnels: Unix socket relays between the guest's
+//! filesystem and the host. The guest daemons differ only in how they
+//! resolve guest paths and reach the host.
 
 use std::collections::HashMap;
 use std::io::BufReader;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use clankerd_proto::tunnel::{
+use crate::tunnel::{
     Connect, Duplex, ERROR_CONNECT_FAILED, ERROR_LISTEN_FAILED, ERROR_NO_SUCH_LISTENER, Listen,
     Listening, METHOD_CONNECT, METHOD_HOST_CONNECT, METHOD_LISTEN, METHOD_UNLISTEN, Target,
     Unlisten, pump,
 };
-use clankerd_proto::varlink::{self, Call, Reply};
+use crate::varlink::{self, Call, Reply};
 use serde_json::{Value, json};
 
 const POLL: Duration = Duration::from_millis(20);
 
 pub struct Tunnels {
-    /// Endpoint of the host's tunnel server (vsock in production).
-    host: Option<HostEndpoint>,
+    host: Option<Dial>,
+    resolve: Resolve,
     next_id: AtomicU64,
     listeners: Mutex<HashMap<u64, ListenerHandle>>,
 }
@@ -45,28 +47,17 @@ fn reply(out: &mut UnixStream, parameters: Value, error: Option<&str>) -> std::i
     )
 }
 
-/// Where the host's tunnel server listens, from the guest's point of view.
-#[derive(Debug, Clone)]
-pub enum HostEndpoint {
-    /// A unix socket (local-process stand-in).
-    Unix(PathBuf),
-    /// A vsock port on the host (CID 2).
-    Vsock(u32),
-}
+/// Opens a connection to the host's tunnel server.
+pub type Dial = Arc<dyn Fn() -> std::io::Result<UnixStream> + Send + Sync>;
 
-impl HostEndpoint {
-    fn connect(&self) -> std::io::Result<UnixStream> {
-        match self {
-            HostEndpoint::Unix(path) => UnixStream::connect(path),
-            HostEndpoint::Vsock(port) => crate::vsock::connect_host(*port),
-        }
-    }
-}
+/// Maps a guest path to the filesystem path that serves it.
+pub type Resolve = Box<dyn Fn(&Path) -> std::io::Result<PathBuf> + Send + Sync>;
 
 impl Tunnels {
-    pub fn new(host: Option<HostEndpoint>) -> Self {
+    pub fn new(host: Option<Dial>, resolve: Resolve) -> Self {
         Tunnels {
             host,
+            resolve,
             next_id: AtomicU64::new(1),
             listeners: Mutex::default(),
         }
@@ -95,20 +86,18 @@ impl Tunnels {
             );
         };
         match target {
-            Target::Unix { path } => {
-                match UnixStream::connect(crate::workload_environment::filesystem_path(&path)?) {
-                    Ok(sock) => {
-                        reply(&mut out, json!({}), None)?;
-                        pump(input, out, sock);
-                        Ok(())
-                    }
-                    Err(e) => reply(
-                        &mut out,
-                        json!({"message": e.to_string()}),
-                        Some(ERROR_CONNECT_FAILED),
-                    ),
+            Target::Unix { path } => match UnixStream::connect((self.resolve)(&path)?) {
+                Ok(sock) => {
+                    reply(&mut out, json!({}), None)?;
+                    pump(input, out, sock);
+                    Ok(())
                 }
-            }
+                Err(e) => reply(
+                    &mut out,
+                    json!({"message": e.to_string()}),
+                    Some(ERROR_CONNECT_FAILED),
+                ),
+            },
         }
     }
 
@@ -146,12 +135,12 @@ impl Tunnels {
         &self,
         bind: &Target,
         connect: Target,
-        host_socket: HostEndpoint,
+        host_socket: Dial,
         stop: Arc<AtomicBool>,
     ) -> std::io::Result<std::thread::JoinHandle<()>> {
         match bind {
             Target::Unix { path } => {
-                let path = crate::workload_environment::filesystem_path(path)?;
+                let path = (self.resolve)(path)?;
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
@@ -190,11 +179,11 @@ impl Tunnels {
 }
 
 /// Carries one guest connection to `connect` on the host.
-fn carry<S: Duplex>(sock: S, host_socket: &HostEndpoint, connect: &Target) {
+fn carry<S: Duplex>(sock: S, host_socket: &Dial, connect: &Target) {
     let host_socket = host_socket.clone();
     let connect = connect.clone();
     std::thread::spawn(move || {
-        let Ok(mut conn) = host_socket.connect() else {
+        let Ok(mut conn) = host_socket() else {
             return;
         };
         let call = Call {

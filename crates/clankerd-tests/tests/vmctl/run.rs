@@ -126,3 +126,19 @@ fn fake_guestd_records_a_requested_stop_as_exited() {
     assert_eq!(inspected[0]["state"]["status"], "exited");
     assert_eq!(inspected[0]["state"]["exit_code"], 143);
 }
+
+#[test]
+fn fake_guestd_starts_a_machine_with_a_socket_binding() {
+    let dir = tempfile::Builder::new().prefix("vm").tempdir().unwrap();
+    let fake = test_support::prebuilt_binary("clankerd-internal-fake-guestd");
+    let _cleanup = common::cleanup_on_drop(dir.path(), &fake);
+    let v = |args: &[&str]| vmctl(dir.path(), &fake, args);
+    let socket = format!("host={}/h.sock,guest=/run/g.sock", dir.path().display());
+    let run = v(&[
+        "run", "-d", "--name", "bound", "--socket", &socket, "img", "sleep", "100",
+    ]);
+    assert!(run.status.success(), "{}", common::text(&run.stderr));
+    let inspected: serde_json::Value =
+        serde_json::from_slice(&v(&["inspect", "bound"]).stdout).unwrap();
+    assert_eq!(inspected[0]["state"]["status"], "running");
+}

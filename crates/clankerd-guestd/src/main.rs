@@ -36,8 +36,6 @@ mod power;
 #[cfg(target_os = "linux")]
 mod rootdisk;
 #[cfg(target_os = "linux")]
-mod tunnel;
-#[cfg(target_os = "linux")]
 mod unpack;
 #[cfg(target_os = "linux")]
 mod vsock;
@@ -69,6 +67,8 @@ use clankerd_proto::guest::{
     METHOD_MOUNTS_PREPARED, METHOD_SET_CLOCK, METHOD_SHUTDOWN, METHOD_STARTUP_COMPLETE,
     METHOD_WORKLOAD_STATE, ShutdownParams, SignalParams, Workload, WorkloadState,
 };
+#[cfg(target_os = "linux")]
+use clankerd_proto::tunnel_server as tunnel;
 #[cfg(target_os = "linux")]
 use clankerd_proto::varlink::{self, Call, Reply};
 #[cfg(target_os = "linux")]
@@ -274,13 +274,16 @@ fn main() {
     } else {
         die("no socket to listen on: set LISTEN_FDS=1 with a socket on fd 3, or pass --vsock-port")
     };
-    let host = match (host_socket, host_vsock_port) {
-        (Some(path), _) => Some(tunnel::HostEndpoint::Unix(path)),
-        (None, Some(port)) => Some(tunnel::HostEndpoint::Vsock(port)),
+    let host: Option<tunnel::Dial> = match (host_socket, host_vsock_port) {
+        (Some(path), _) => Some(Arc::new(move || UnixStream::connect(&path))),
+        (None, Some(port)) => Some(Arc::new(move || vsock::connect_host(port))),
         (None, None) => None,
     };
 
-    let tunnels = Arc::new(tunnel::Tunnels::new(host));
+    let tunnels = Arc::new(tunnel::Tunnels::new(
+        host,
+        Box::new(workload_environment::filesystem_path),
+    ));
 
     let launch = match &workload {
         Some(_) if prepare_mounts => WorkloadLaunch::MountsPrepared,

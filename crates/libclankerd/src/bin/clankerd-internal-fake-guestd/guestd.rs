@@ -31,6 +31,7 @@ use clankerd_proto::guest::{
 use clankerd_proto::rootdisk::{
     METHOD_FINISH_POPULATION, METHOD_POPULATE_DISK, PopulateDisk, TarStreamReader,
 };
+use clankerd_proto::tunnel_server::{self, Dial, Tunnels};
 use clankerd_proto::varlink::{self, Call, Reply};
 use serde_json::Value;
 
@@ -55,6 +56,8 @@ struct FakeState {
     attach: Arc<AttachState>,
     execs: ExecRegistry,
     groups: Groups,
+    tunnels: Arc<Tunnels>,
+    guest_root: PathBuf,
 }
 
 /// The write end of the watcher that kills the process groups.
@@ -144,13 +147,15 @@ pub fn run() -> std::io::Result<()> {
     }
     let mut config: Option<PathBuf> = None;
     let mut populate = false;
+    let mut host_socket: Option<PathBuf> = None;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--config" => config = iter.next().map(PathBuf::from),
             "--populate" => populate = true,
             "--lenient-ownership" => {}
-            "--host-socket" | "--guest-management-environment-root" => {
+            "--host-socket" => host_socket = iter.next().map(PathBuf::from),
+            "--guest-management-environment-root" => {
                 iter.next();
             }
             other => return Err(std::io::Error::other(format!("unknown argument {other}"))),
@@ -165,6 +170,12 @@ pub fn run() -> std::io::Result<()> {
         return Err(std::io::Error::last_os_error());
     }
     let listener = unsafe { UnixListener::from_raw_fd(LISTEN_FD) };
+    // The fake guest's filesystem is a directory next to its socket.
+    let guest_root = listener
+        .local_addr()?
+        .as_pathname()
+        .map(|socket| socket.with_extension("guest"))
+        .ok_or_else(|| std::io::Error::other("the guest socket has no path"))?;
     if populate {
         return serve_population(listener);
     }
@@ -183,6 +194,11 @@ pub fn run() -> std::io::Result<()> {
         attach: Arc::default(),
         execs: ExecRegistry::new(scratch_dir.clone(), workload.env.clone()),
         groups: Groups::start()?,
+        guest_root: guest_root.clone(),
+        tunnels: Arc::new(Tunnels::new(
+            host_socket.map(|path| -> Dial { Arc::new(move || UnixStream::connect(&path)) }),
+            Box::new(move |path| guest_path(&guest_root, path)),
+        )),
     });
     let server_shared = shared.clone();
     std::thread::spawn(move || serve_connections(listener, server_shared));
@@ -428,6 +444,7 @@ fn supervise(child: Result<Child, i32>, shared: Arc<FakeState>) {
         g = shared.cv.wait_timeout(g, left).unwrap().0;
     }
     drop(g);
+    let _ = std::fs::remove_dir_all(&shared.guest_root);
     std::process::exit(0);
 }
 
@@ -508,6 +525,7 @@ fn serve(conn: UnixStream, shared: Arc<FakeState>) {
             let _ = reply(&mut out, exec_call(&call, &shared));
         }
         METHOD_ATTACH => attach(input, out, call.parameters, &shared),
+        method if tunnel_server::handles(method) => shared.tunnels.handle(call, input, out),
         _ => {
             let _ = reply(
                 &mut out,
@@ -515,6 +533,13 @@ fn serve(conn: UnixStream, shared: Arc<FakeState>) {
             );
         }
     }
+}
+
+fn guest_path(root: &Path, path: &Path) -> std::io::Result<PathBuf> {
+    let relative = path
+        .strip_prefix("/")
+        .map_err(|_| std::io::Error::other("guest paths are absolute"))?;
+    Ok(root.join(relative))
 }
 
 fn signal_workload(call: &Call, shared: &FakeState) -> Result<Value, (&'static str, String)> {
