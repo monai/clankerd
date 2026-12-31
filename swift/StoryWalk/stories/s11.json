@@ -1,0 +1,411 @@
+{
+  "title": "S11 Manage volumes (alpine:3.20)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "volume",
+        "create",
+        "clankerd-home"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "clankerd",
+        "--mount",
+        "type=volume,source=clankerd-home,target=/home/agent",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s11-step-1",
+      "title": "Create: New Volume\u2026 with name data and size 32G shows the parsed bytes",
+      "criteria": "a/s11 step 1; ticket 10 volumes",
+      "do": [
+        {
+          "op": "click",
+          "id": "sidebar.volumes"
+        },
+        {
+          "op": "press",
+          "id": "toolbar.add"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "toolbar.add",
+          "equals": "New Volume\u2026"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.volume.create"
+        },
+        {
+          "op": "disabled",
+          "id": "sheet.volume.create.confirm"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "volume.create.name",
+              "text": "data"
+            },
+            {
+              "op": "type",
+              "id": "volume.create.size",
+              "text": "32G"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "32 GiB (34,359,738,368 bytes)",
+              "in": "sheet.volume.create"
+            },
+            {
+              "op": "enabled",
+              "id": "sheet.volume.create.confirm"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "sheet.volume.create"
+      ]
+    },
+    {
+      "id": "s11-step-2",
+      "title": "Created: data is selected, 32 GiB, used by no machine",
+      "criteria": "a/s11 step 2; ticket 10 volumes",
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.volume.create.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "sheet.volume.create"
+        },
+        {
+          "op": "rows",
+          "table": "table.volumes",
+          "has": [
+            "data",
+            "32 GiB"
+          ],
+          "selected": [
+            "data"
+          ]
+        },
+        {
+          "op": "value",
+          "id": "inspector.volume.name",
+          "equals": "data"
+        },
+        {
+          "op": "value",
+          "id": "inspector.volume.disk_size",
+          "equals": "32 GiB"
+        },
+        {
+          "op": "value",
+          "id": "inspector.volume.member",
+          "equals": "No machines"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "volume",
+            "inspect",
+            "data"
+          ],
+          "jq": ".[0].disk_size",
+          "equals": "34359738368"
+        }
+      ],
+      "show": [
+        "table.volumes",
+        "inspector.volume.name",
+        "inspector.volume.disk_size",
+        "inspector.volume.member.0"
+      ]
+    },
+    {
+      "id": "s11-step-3",
+      "title": "Delete data: a critical alert whose default button is Cancel; Return cancels",
+      "criteria": "a/s11 step 3; ticket 10 delete a volume",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.edit.delete"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.delete-volume"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Delete the volume \u201cdata\u201d?",
+          "in": "alert.delete-volume"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "All data on it is permanently deleted. You can\u2019t undo this.",
+          "in": "alert.delete-volume"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "key",
+              "keys": "return"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.delete-volume"
+            },
+            {
+              "op": "rows",
+              "table": "table.volumes",
+              "has": [
+                "data"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "volume",
+            "inspect",
+            "data"
+          ],
+          "jq": ".[0].name",
+          "equals": "data"
+        }
+      ],
+      "show": [
+        "alert.delete-volume"
+      ]
+    },
+    {
+      "id": "s11-step-3-confirm",
+      "title": "Delete confirmed: the volume is gone",
+      "criteria": "a/s11 step 3; ticket 10 delete a volume",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.edit.delete"
+        },
+        {
+          "op": "press",
+          "id": "alert.delete-volume.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "alert.delete-volume"
+        },
+        {
+          "op": "rows",
+          "table": "table.volumes",
+          "count": 1,
+          "hasNot": [
+            "data"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "volume",
+            "ls"
+          ],
+          "jq": "map(.name)|join(\",\")",
+          "equals": "clankerd-home"
+        }
+      ]
+    },
+    {
+      "id": "s11-step-4",
+      "title": "Delete a volume in use: the plain conflict names the machine; the volume stays",
+      "criteria": "a/s11 step 4; ticket 10 volume in use",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.volumes",
+          "rows": [
+            "clankerd-home"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.edit.delete"
+        },
+        {
+          "op": "press",
+          "id": "alert.delete-volume.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.error"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "\u201cclankerd-home\u201d cannot be deleted.",
+          "in": "alert.error"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "It is in use by machine clankerd. Remove that machine first (stopping is not enough).",
+          "in": "alert.error"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "volume",
+            "inspect",
+            "clankerd-home"
+          ],
+          "jq": ".[0].name",
+          "equals": "clankerd-home"
+        }
+      ],
+      "show": [
+        "alert.error"
+      ]
+    },
+    {
+      "id": "s11-step-5",
+      "title": "\u2318N while on Volumes opens the New Machine sheet; the sidebar stays on Volumes",
+      "criteria": "a/s11 step 5; ticket 10 / File \u25b8 New over the current page",
+      "do": [
+        {
+          "op": "press",
+          "id": "alert.error.confirm"
+        },
+        {
+          "op": "key",
+          "keys": "cmd+n"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.create"
+        },
+        {
+          "op": "exists",
+          "id": "table.volumes"
+        },
+        {
+          "op": "rows",
+          "table": "sidebar",
+          "selected": [
+            "Volumes"
+          ]
+        }
+      ],
+      "show": [
+        "sheet.machine.create"
+      ]
+    },
+    {
+      "id": "s11-step-6",
+      "title": "Create reveals the machine: the app switches to Machines and selects web",
+      "criteria": "a/s11 step 6; File \u25b8 New reveals its page",
+      "do": [
+        {
+          "op": "type",
+          "id": "machine.create.name",
+          "text": "web"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.image",
+          "text": "alpine:3.20"
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.create.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "sheet.machine.create"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "web",
+            "Created"
+          ],
+          "selected": [
+            "web"
+          ]
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.name",
+          "equals": "web"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "web"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "created"
+        }
+      ],
+      "show": [
+        "table.machines",
+        "inspector.machine.name"
+      ],
+      "timeout": 60
+    }
+  ]
+}

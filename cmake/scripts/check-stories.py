@@ -16,7 +16,7 @@ from pathlib import Path
 STEP_OPS = {
     "press", "click", "type", "set", "key", "select", "menu", "drag", "sh", "cli", "admin", "screenshot",
     "pasteboard-clear", "exists", "gone", "enabled", "disabled", "value", "pasteboard", "rows", "terminal", "process",
-    "quit-terminal", "text", "choose-folder", "move", "relaunch",
+    "quit-terminal", "text", "choose-folder", "save-file", "choose", "move", "relaunch",
 }
 SETUP_OPS = STEP_OPS | {"templates", "defaults", "helper"}
 

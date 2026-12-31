@@ -150,6 +150,7 @@ struct Finder {
         if let scope = query.scope {
             var inner = query
             inner.scope = nil
+            inner.nth = 0
             inner.id = scope
             inner.role = nil
             inner.title = nil

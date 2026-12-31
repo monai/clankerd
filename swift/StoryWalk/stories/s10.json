@@ -1,0 +1,535 @@
+{
+  "title": "S10 Connect machines on a network (the fake gives no addresses)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s10-step-0",
+      "title": "The toolbar + reads New Network\u2026 on Networks and shows no menu indicator",
+      "criteria": "ticket 10 toolbar +",
+      "do": [
+        {
+          "op": "click",
+          "id": "sidebar.networks"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "toolbar.add",
+          "equals": "New Network\u2026"
+        },
+        {
+          "op": "gone",
+          "role": "AXMenuButton",
+          "in": "toolbar.add"
+        },
+        {
+          "op": "rows",
+          "table": "table.networks",
+          "count": 0
+        }
+      ],
+      "show": [
+        "toolbar.add"
+      ]
+    },
+    {
+      "id": "s10-step-1",
+      "title": "Create a shared network: name team, mode Shared, subnets automatic",
+      "criteria": "a/s10 step 1; ticket 10 shared network",
+      "do": [
+        {
+          "op": "press",
+          "id": "toolbar.add"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.network.create"
+        },
+        {
+          "op": "value",
+          "id": "network.create.mode",
+          "contains": "Shared"
+        },
+        {
+          "op": "exists",
+          "id": "network.create.subnet.ipv4"
+        },
+        {
+          "op": "exists",
+          "id": "network.create.subnet.ipv6"
+        },
+        {
+          "op": "disabled",
+          "id": "sheet.network.create.confirm"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "network.create.name",
+              "text": "team"
+            }
+          ],
+          "expect": [
+            {
+              "op": "enabled",
+              "id": "sheet.network.create.confirm"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.network.create.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.network.create"
+            },
+            {
+              "op": "rows",
+              "table": "table.networks",
+              "has": [
+                "team",
+                "shared",
+                "automatic"
+              ],
+              "selected": [
+                "team"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "network",
+            "inspect",
+            "team"
+          ],
+          "jq": ".[0].mode",
+          "equals": "shared"
+        }
+      ],
+      "show": [
+        "sheet.network.create",
+        "table.networks"
+      ]
+    },
+    {
+      "id": "s10-step-2",
+      "title": "Create lab: Host-only with chosen subnets; a host-only network with an IPv6 subnet is warned about",
+      "criteria": "a/s10 step 2; ticket 10 host-only network",
+      "do": [
+        {
+          "op": "press",
+          "id": "toolbar.add"
+        },
+        {
+          "op": "type",
+          "id": "network.create.name",
+          "text": "lab"
+        },
+        {
+          "op": "choose",
+          "id": "network.create.mode",
+          "item": "Host-only"
+        },
+        {
+          "op": "type",
+          "id": "network.create.subnet.ipv4",
+          "text": "192.168.120.0/24"
+        },
+        {
+          "op": "type",
+          "id": "network.create.subnet.ipv6",
+          "text": "fd42:1::/64"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "host-only network with an IPv6 subnet always fails",
+          "in": "sheet.network.create"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.network.create.confirm"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "network.create.subnet.ipv4",
+              "text": "192.168.120.0/33"
+            }
+          ],
+          "expect": [
+            {
+              "op": "disabled",
+              "id": "sheet.network.create.confirm"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "network.create.subnet.ipv4",
+              "text": "192.168.120.0/24"
+            },
+            {
+              "op": "press",
+              "id": "sheet.network.create.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.network.create"
+            },
+            {
+              "op": "rows",
+              "table": "table.networks",
+              "has": [
+                "lab",
+                "host-only",
+                "192.168.120.0/24",
+                "fd42:1::/64"
+              ],
+              "selected": [
+                "lab"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "network",
+            "inspect",
+            "lab"
+          ],
+          "jq": ".[0].mode",
+          "equals": "host-only"
+        },
+        {
+          "args": [
+            "network",
+            "inspect",
+            "lab"
+          ],
+          "jq": ".[0].ipv4.subnets[0]|tostring",
+          "contains": "192.168.120"
+        },
+        {
+          "args": [
+            "network",
+            "inspect",
+            "lab"
+          ],
+          "jq": ".[0].ipv6.subnets|length",
+          "equals": "1"
+        }
+      ],
+      "show": [
+        "sheet.network.create",
+        "table.networks"
+      ]
+    },
+    {
+      "id": "s10-step-3",
+      "title": "Create lan, bridged: the subnet fields give way to an interface pop-up; the interface is en0",
+      "criteria": "a/s10 step 3; ticket 10 bridged network",
+      "do": [
+        {
+          "op": "press",
+          "id": "toolbar.add"
+        },
+        {
+          "op": "type",
+          "id": "network.create.name",
+          "text": "lan"
+        },
+        {
+          "op": "choose",
+          "id": "network.create.mode",
+          "item": "Bridged"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "network.create.bridge_interface"
+        },
+        {
+          "op": "gone",
+          "id": "network.create.subnet.ipv4"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "choose",
+              "id": "network.create.bridge_interface",
+              "item": "~en0"
+            },
+            {
+              "op": "press",
+              "id": "sheet.network.create.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.network.create"
+            },
+            {
+              "op": "rows",
+              "table": "table.networks",
+              "has": [
+                "lan",
+                "bridged"
+              ],
+              "selected": [
+                "lan"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "network",
+            "inspect",
+            "lan"
+          ],
+          "jq": ".[0].mode",
+          "equals": "bridged"
+        },
+        {
+          "args": [
+            "network",
+            "inspect",
+            "lan"
+          ],
+          "jq": ".[0].bridge_interface",
+          "equals": "en0"
+        }
+      ],
+      "show": [
+        "table.networks"
+      ]
+    },
+    {
+      "id": "s10-step-4",
+      "title": "List and members: the team inspector lists worker, created on team with the CLI",
+      "criteria": "a/s10 step 4; ticket 10 members",
+      "do": [
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "create",
+            "--name",
+            "worker",
+            "--network",
+            "team",
+            "alpine:3.20",
+            "sleep",
+            "3600"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.view.reload"
+        },
+        {
+          "op": "select",
+          "table": "table.networks",
+          "rows": [
+            "team"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "inspector.network.name",
+          "equals": "team"
+        },
+        {
+          "op": "value",
+          "id": "inspector.network.mode",
+          "equals": "shared"
+        },
+        {
+          "op": "value",
+          "id": "inspector.network.member.0",
+          "equals": "worker"
+        },
+        {
+          "op": "rows",
+          "table": "table.networks",
+          "has": [
+            "team",
+            "1"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "worker"
+          ],
+          "jq": ".[0].host_config.virtual_network != null",
+          "equals": "true"
+        }
+      ],
+      "show": [
+        "table.networks",
+        "inspector.network.name",
+        "inspector.network.mode",
+        "inspector.network.member.0"
+      ]
+    },
+    {
+      "id": "s10-step-4-words",
+      "title": "The Mode column reads Shared, Host-only and Bridged (en0) as on the design page",
+      "criteria": "a/s10 steps 3 and 4 table",
+      "continue": true,
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.networks",
+          "has": [
+            "team",
+            "Shared"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "table.networks",
+          "has": [
+            "lab",
+            "Host-only"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "table.networks",
+          "has": [
+            "lan",
+            "Bridged (en0)",
+            "\u2014",
+            "\u2014"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s10-step-5",
+      "title": "A running member's addresses",
+      "criteria": "a/s10 step 5",
+      "notProvable": "fake has no network"
+    },
+    {
+      "id": "s10-step-6",
+      "title": "Delete a network in use: the confirmation, then the plain conflict naming worker; team stays",
+      "criteria": "a/s10 step 6; ticket 10 delete in use",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.networks",
+          "rows": [
+            "team"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.edit.delete"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.delete-network"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Delete the network \u201cteam\u201d?",
+          "in": "alert.delete-network"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.delete-network.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "id": "alert.error"
+            },
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "\u201cteam\u201d cannot be deleted.",
+              "in": "alert.error"
+            },
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "It is in use by the machine worker. Move or remove that machine first.",
+              "in": "alert.error"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "network",
+            "inspect",
+            "team"
+          ],
+          "jq": ".[0].name",
+          "equals": "team"
+        }
+      ],
+      "show": [
+        "alert.error"
+      ]
+    }
+  ]
+}

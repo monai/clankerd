@@ -128,8 +128,7 @@ enum Ops {
         let query = Query(op)
         switch kind {
         case "press":
-            let element = try waitFor(query, ctx)
-            guard element.enabled else { throw Fail("\(element.describe) is disabled") }
+            let element = try enabledElement(query, ctx)
             ctx.activate()
             do { try element.perform("AXPress") } catch {
                 // A press that closes or replaces its own sheet reports failure; click only if the element is still there.
@@ -162,16 +161,32 @@ enum Ops {
             ctx.activate()
             Input.type(op["text"] as? String ?? "")
         case "choose-folder":
-            try chooseFolder(op["path"] as? String ?? "", ctx)
+            try choosePath(op["path"] as? String ?? "", save: false, ctx)
+        case "save-file":
+            try choosePath(op["path"] as? String ?? "", save: true, ctx)
         case "select":
             try select(op, query, ctx)
         case "menu":
-            let item = try poll(ctx.timeout) { () -> Element in
-                let item = try waitFor(query, ctx)
-                guard item.enabled else { throw Fail("\(item.describe) is disabled") }
-                return item
+            try enabledElement(query, ctx).perform("AXPress")
+        case "choose":
+            let wanted = op["item"] as? String ?? ""
+            let popup = try waitFor(query, ctx)
+            ctx.activate()
+            // A pick made while the menu is still opening is ignored, so repeat until the pop-up shows the item.
+            _ = try poll(ctx.timeout) { () -> Bool in
+                if Matching.text(Matching.label(popup), wanted) { return true }
+                try popup.perform("AXPress")
+                var item: Element?
+                popup.walk { element, _ in
+                    if element.role == "AXMenuItem" && Matching.text(Matching.label(element), wanted) { item = element }
+                    return item == nil
+                }
+                guard let item else { throw Fail("pop-up \(query.summary) has no item \(wanted)") }
+                try item.perform("AXPress")
+                usleep(300_000)
+                guard Matching.text(Matching.label(popup), wanted) else { throw Fail("pop-up \(query.summary) shows \"\(Matching.label(popup))\", expected \(wanted)") }
+                return true
             }
-            try item.perform("AXPress")
         case "drag":
             let source = try ctx.find(Query(op["from"] as? JSON ?? [:]))
             ctx.activate(Query(op["from"] as? JSON ?? [:]).app)
@@ -200,7 +215,14 @@ enum Ops {
             if element.enabled != (kind == "enabled") { throw Fail("\(element.describe) is \(element.enabled ? "enabled" : "disabled"), expected \(kind)") }
         case "value":
             let element = try ctx.find(query)
-            try Matching.check(Matching.label(element), op, "\(element.describe) value")
+            let actual = (op["attr"] as? String).map { element.string($0) ?? "" } ?? Matching.label(element)
+            var expected = op
+            if let command = op["equalsOutputOf"] as? String {
+                let result = try ctx.shell(command)
+                if result.status != 0 { throw Fail("`\(command)` exited \(result.status): \(result.err)") }
+                expected["equals"] = result.out.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            try Matching.check(actual, expected, "\(element.describe) \(op["attr"] as? String ?? "value")")
         case "pasteboard":
             try Matching.check(NSPasteboard.general.string(forType: .string) ?? "", op, "pasteboard")
         case "rows":
@@ -232,6 +254,15 @@ enum Ops {
         }
     }
 
+    /// An enabled match: a control enables a moment after the change that allows it.
+    private static func enabledElement(_ query: Query, _ ctx: Context) throws -> Element {
+        try poll(ctx.timeout) { () -> Element in
+            let element = try ctx.find(query)
+            guard element.enabled else { throw Fail("\(element.describe) is disabled") }
+            return element
+        }
+    }
+
     private static func waitFor(_ query: Query, _ ctx: Context) throws -> Element {
         let deadline = Date().addingTimeInterval(ctx.timeout)
         while true {
@@ -241,9 +272,9 @@ enum Ops {
         }
     }
 
-    /// Fills the open panel through Go to Folder, then presses Open.
-    private static func chooseFolder(_ path: String, _ ctx: Context) throws {
-        let open = try waitFor(Query(["id": "OKButton"]), ctx)
+    /// Types a folder into the open or save panel's Go to Folder sheet.
+    private static func goTo(_ path: String, _ ctx: Context) throws {
+        _ = try waitFor(Query(["id": "OKButton"]), ctx)
         ctx.activate()
         let goTo = Query(["id": "GoToWindow"])
         var sent = Date.distantPast
@@ -262,9 +293,19 @@ enum Ops {
             if (try? ctx.find(goTo)) != nil { throw Fail("the Go to Folder sheet is still open") }
             return true
         }
-        try open.perform("AXPress")
+    }
+
+    /// Opens `path` in the open panel and presses Open, or in the save panel and saves under its last component.
+    private static func choosePath(_ path: String, save: Bool, _ ctx: Context) throws {
+        let url = URL(fileURLWithPath: path)
+        try goTo(save ? url.deletingLastPathComponent().path : path, ctx)
+        if save {
+            let name = try waitFor(Query(["id": "saveAsNameTextField"]), ctx)
+            try name.set("AXValue", url.lastPathComponent as CFString)
+        }
+        try waitFor(Query(["id": "OKButton"]), ctx).perform("AXPress")
         _ = try poll(ctx.timeout) { () -> Bool in
-            if (try? ctx.find(Query(["id": "OKButton"]))) != nil { throw Fail("the open panel is still open") }
+            if (try? ctx.find(Query(["id": "OKButton"]))) != nil { throw Fail("the panel is still open") }
             return true
         }
     }

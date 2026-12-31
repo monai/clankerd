@@ -1,0 +1,750 @@
+{
+  "title": "S08 Change a stopped machine (alpine:3.20; the fake gives no address)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "sh",
+      "cmd": "mkdir -p $R/src/projects $R/src/old-cache $R/src/pi $R/src/new"
+    },
+    {
+      "op": "cli",
+      "args": [
+        "network",
+        "create",
+        "team"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "clankerd",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "clankerd"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "sandbox",
+        "--mount",
+        "type=bind,source=$R/src/projects,target=/workspace",
+        "--mount",
+        "type=bind,source=$R/src/old-cache,target=/old-cache",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s08-step-1",
+      "title": "Running machines are read-only: Edit\u2026 opens with every field disabled and a message to stop first",
+      "criteria": "a/s08 step 1; ticket 09 running is read-only",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "clankerd"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.machine.edit"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.update"
+        },
+        {
+          "op": "disabled",
+          "id": "machine.update.cpus"
+        },
+        {
+          "op": "disabled",
+          "id": "machine.update.memory"
+        },
+        {
+          "op": "disabled",
+          "id": "sheet.machine.update.confirm"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "is running",
+          "in": "sheet.machine.update"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Stop it to edit",
+          "in": "sheet.machine.update"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.update.stop"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ],
+      "show": [
+        "sheet.machine.update"
+      ]
+    },
+    {
+      "id": "s08-step-1-close",
+      "title": "Close: nothing changed",
+      "criteria": "a/s08 step 1",
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.update.cancel"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "sheet.machine.update"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].host_config.cpus",
+          "equals": "null"
+        }
+      ]
+    },
+    {
+      "id": "s08-step-2-fixed",
+      "title": "Stopped: the fields fixed at creation are disabled with the explanation; CPUs and memory read as their resolved state",
+      "criteria": "a/s08 step 2 note 1; ticket 09 fixed fields",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "sandbox"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.machine.edit"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.update"
+        },
+        {
+          "op": "disabled",
+          "id": "machine.create.name"
+        },
+        {
+          "op": "disabled",
+          "id": "machine.create.image"
+        },
+        {
+          "op": "disabled",
+          "id": "machine.create.cmd"
+        },
+        {
+          "op": "disabled",
+          "id": "machine.create.env"
+        },
+        {
+          "op": "disabled",
+          "id": "machine.create.user"
+        },
+        {
+          "op": "disabled",
+          "id": "machine.create.workdir"
+        },
+        {
+          "op": "enabled",
+          "id": "machine.update.cpus"
+        },
+        {
+          "op": "enabled",
+          "id": "machine.update.memory"
+        },
+        {
+          "op": "value",
+          "id": "machine.update.cpus",
+          "attr": "AXPlaceholderValue",
+          "equals": "2"
+        },
+        {
+          "op": "value",
+          "id": "machine.update.memory",
+          "attr": "AXPlaceholderValue",
+          "equals": "1 GiB"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Fixed when the machine was created.",
+          "in": "sheet.machine.update"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.update.reimage"
+        },
+        {
+          "op": "disabled",
+          "id": "sheet.machine.update.confirm"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "click",
+              "id": "sheet.machine.update.tab.advanced"
+            }
+          ],
+          "expect": [
+            {
+              "op": "disabled",
+              "id": "machine.create.entrypoint"
+            },
+            {
+              "op": "disabled",
+              "id": "machine.create.stop_signal"
+            },
+            {
+              "op": "disabled",
+              "id": "machine.create.tty"
+            },
+            {
+              "op": "value",
+              "id": "machine.create.tty",
+              "equals": "0"
+            },
+            {
+              "op": "disabled",
+              "id": "machine.create.interactive"
+            },
+            {
+              "op": "value",
+              "id": "machine.create.interactive",
+              "equals": "0"
+            },
+            {
+              "op": "enabled",
+              "id": "machine.update.pull"
+            },
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "Fixed when the machine was created.",
+              "in": "sheet.machine.update"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "sheet.machine.update"
+      ]
+    },
+    {
+      "id": "s08-step-2",
+      "title": "CPUs and memory: 4 and 4G, the size field shows the parsed bytes, Apply is enabled",
+      "criteria": "a/s08 step 2; ticket 09 CPUs and memory",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.update.tab.general"
+        },
+        {
+          "op": "type",
+          "id": "machine.update.cpus",
+          "text": "4"
+        },
+        {
+          "op": "type",
+          "id": "machine.update.memory",
+          "text": "4G"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "4 GiB (4,294,967,296 bytes)",
+          "in": "sheet.machine.update"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.update.confirm"
+        }
+      ],
+      "show": [
+        "sheet.machine.update"
+      ]
+    },
+    {
+      "id": "s08-step-3",
+      "title": "Mounts: remove /old-cache, add the volume data at /data",
+      "criteria": "a/s08 step 3; ticket 09 mounts",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.update.tab.storage"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "machine.update.mount_add",
+          "count": 2,
+          "has": [
+            "~src/projects",
+            "/workspace"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "machine.update.mount_add",
+          "has": [
+            "~src/old-cache",
+            "/old-cache"
+          ]
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "select",
+              "table": "machine.update.mount_add",
+              "rows": [
+                [
+                  "~src/old-cache"
+                ]
+              ]
+            },
+            {
+              "op": "press",
+              "role": "AXButton",
+              "title": "Remove Row",
+              "in": "machine.update.mount_add"
+            },
+            {
+              "op": "click",
+              "role": "AXButton",
+              "title": "Add Row",
+              "in": "machine.update.mount_add"
+            },
+            {
+              "op": "press",
+              "role": "AXMenuItem",
+              "title": "Add Volume"
+            },
+            {
+              "op": "type",
+              "role": "AXTextField",
+              "nth": 1,
+              "text": "data",
+              "in": "machine.update.mount_add"
+            },
+            {
+              "op": "type",
+              "role": "AXTextField",
+              "nth": 2,
+              "text": "/data",
+              "in": "machine.update.mount_add"
+            }
+          ],
+          "expect": [
+            {
+              "op": "rows",
+              "table": "machine.update.mount_add",
+              "count": 2
+            },
+            {
+              "op": "rows",
+              "table": "machine.update.mount_add",
+              "hasNot": [
+                "/old-cache"
+              ]
+            },
+            {
+              "op": "rows",
+              "table": "machine.update.mount_add",
+              "has": [
+                "data",
+                "/data"
+              ]
+            },
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "does not exist yet",
+              "in": "sheet.machine.update"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "sheet.machine.update"
+      ]
+    },
+    {
+      "id": "s08-step-4",
+      "title": "Network: move to team",
+      "criteria": "a/s08 step 4; ticket 09 network",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.update.tab.network"
+        },
+        {
+          "op": "choose",
+          "id": "machine.update.network",
+          "item": "~team"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "machine.update.network",
+          "contains": "team"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "does not publish ports",
+          "in": "sheet.machine.update"
+        }
+      ],
+      "show": [
+        "sheet.machine.update"
+      ]
+    },
+    {
+      "id": "s08-step-5",
+      "title": "Advanced: pull policy Always and a socket binding",
+      "criteria": "a/s08 step 5; ticket 09 advanced",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.update.tab.advanced"
+        },
+        {
+          "op": "choose",
+          "id": "machine.update.pull",
+          "item": "Always"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Add Row",
+          "in": "machine.update.socket_add"
+        },
+        {
+          "op": "type",
+          "role": "AXTextField",
+          "nth": 0,
+          "text": "$R/src/agent.sock",
+          "in": "machine.update.socket_add"
+        },
+        {
+          "op": "type",
+          "role": "AXTextField",
+          "nth": 1,
+          "text": "/run/host/agent.sock",
+          "in": "machine.update.socket_add"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "machine.update.pull",
+          "contains": "Always"
+        },
+        {
+          "op": "rows",
+          "table": "machine.update.socket_add",
+          "has": [
+            "~agent.sock",
+            "/run/host/agent.sock"
+          ]
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.update.confirm"
+        }
+      ],
+      "show": [
+        "sheet.machine.update"
+      ]
+    },
+    {
+      "id": "s08-step-6",
+      "title": "Error: a second mount at /data keeps the sheet open with the plain error and changes nothing",
+      "criteria": "a/s08 step 6; ticket 09 duplicate target",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.machine.update.tab.storage"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Add Row",
+          "in": "machine.update.mount_add"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Add Folder\u2026"
+        },
+        {
+          "op": "choose-folder",
+          "path": "$R/src/pi"
+        },
+        {
+          "op": "type",
+          "role": "AXTextField",
+          "nth": 3,
+          "text": "/data",
+          "in": "machine.update.mount_add"
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.update.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.update"
+        },
+        {
+          "op": "value",
+          "id": "sheet.machine.update.error",
+          "contains": "/data"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].host_config.mounts|length",
+          "equals": "2"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].host_config.cpus",
+          "equals": "null"
+        }
+      ],
+      "show": [
+        "sheet.machine.update"
+      ]
+    },
+    {
+      "id": "s08-step-7",
+      "title": "Applied: the sheet closes; the table and inspector show 4 CPUs, 4 GiB, team, the new mount and the pull policy",
+      "criteria": "a/s08 step 7; ticket 09 applied",
+      "do": [
+        {
+          "op": "select",
+          "table": "machine.update.mount_add",
+          "rows": [
+            [
+              "~src/pi"
+            ]
+          ]
+        },
+        {
+          "op": "press",
+          "role": "AXButton",
+          "title": "Remove Row",
+          "in": "machine.update.mount_add"
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.update.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "sheet.machine.update"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "sandbox",
+            "4",
+            "4 GiB",
+            "team"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].host_config.cpus",
+          "equals": "4"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].host_config.memory",
+          "equals": "4294967296"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].host_config.pull_policy",
+          "equals": "always"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": "[.[0].host_config.mounts[]|.target]|sort|join(\",\")",
+          "equals": "/data,/workspace"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].host_config.socket_bindings|length",
+          "equals": "1"
+        },
+        {
+          "args": [
+            "network",
+            "inspect",
+            "team"
+          ],
+          "jq": ".[0].name",
+          "equals": "team"
+        }
+      ],
+      "show": [
+        "table.machines",
+        "inspector.machine.cpus",
+        "inspector.machine.memory",
+        "inspector.machine.pull_policy"
+      ]
+    },
+    {
+      "id": "s08-step-8",
+      "title": "Network: None, then Apply leaves the machine on no network",
+      "criteria": "ticket 09 network none",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.machine.edit"
+        },
+        {
+          "op": "click",
+          "id": "sheet.machine.update.tab.network"
+        },
+        {
+          "op": "choose",
+          "id": "machine.update.network",
+          "item": "None"
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.update.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "sheet.machine.update"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "sandbox",
+            "4"
+          ],
+          "hasNot": [
+            "team"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].host_config.virtual_network",
+          "equals": "null"
+        }
+      ]
+    }
+  ]
+}

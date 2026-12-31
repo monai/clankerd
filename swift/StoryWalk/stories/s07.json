@@ -1,0 +1,632 @@
+{
+  "title": "S07 Why did it stop? (alpine:3.20; the fake keeps a machine running after its workload exits)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "sh",
+      "cmd": "mkdir -p $R/src/builder"
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "sandbox",
+        "alpine:3.20",
+        "sh",
+        "-c",
+        "echo hello-from-sandbox; exit 0"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "dind",
+        "alpine:3.20",
+        "sh",
+        "-c",
+        "echo workload-done; exit 3"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "worker",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "builder",
+        "--mount",
+        "type=bind,source=$R/src/builder,target=/v",
+        "alpine:3.20",
+        "sleep",
+        "1"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "sandbox"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "dind"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "worker"
+      ]
+    },
+    {
+      "op": "sh",
+      "cmd": "sleep 1"
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "stop",
+        "sandbox"
+      ]
+    },
+    {
+      "op": "sh",
+      "cmd": "CLANKERD_INTERNAL_HYPERVISOR_GUESTD=/nonexistent \"$VMCTL\" machine start builder",
+      "allowFail": true
+    }
+  ],
+  "steps": [
+    {
+      "id": "s07-step-1",
+      "title": "Table tells them apart: Stopped (exited 0), Running, Running \u2014 workload exited; the inspector shows the workload",
+      "criteria": "a/s07 step 1; ticket 07 status column",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "dind"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "sandbox",
+            "Stopped (exited 0)"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "dind",
+            "Running \u2014 workload exited"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "worker",
+            "Running"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "builder",
+            "Created"
+          ]
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.status",
+          "equals": "running"
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.workload",
+          "equals": "exited (3)"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "dind"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "dind"
+          ],
+          "jq": ".[0].workload.status + \" \" + (.[0].workload.exit_code|tostring)",
+          "equals": "exited 3"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].state.status + \" \" + (.[0].state.exit_code|tostring)",
+          "equals": "exited 0"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "worker"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "builder"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "created"
+        }
+      ],
+      "show": [
+        "table.machines",
+        "inspector.machine.status",
+        "inspector.machine.workload"
+      ]
+    },
+    {
+      "id": "s07-step-2",
+      "title": "Read the console: Machine \u25b8 Show Logs (\u2318L) shows the console log",
+      "criteria": "a/s07 step 2; ticket 07 logs",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "sandbox"
+          ]
+        },
+        {
+          "op": "key",
+          "keys": "cmd+l"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.logs"
+        },
+        {
+          "op": "value",
+          "id": "sheet.machine.logs.console",
+          "contains": "hello-from-sandbox"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.logs.console.reload"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.logs.console.save"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.machine.logs.done"
+        }
+      ],
+      "show": [
+        "sheet.machine.logs"
+      ]
+    },
+    {
+      "id": "s07-step-2-reload",
+      "title": "Reload re-reads the log",
+      "criteria": "a/s07 step 2 note 2; ticket 07 logs",
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.logs.console.reload"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "sheet.machine.logs.console",
+          "contains": "hello-from-sandbox"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.logs.console.save"
+        }
+      ]
+    },
+    {
+      "id": "s07-step-2-save",
+      "title": "Save\u2026 writes the console bytes to a file through a save panel",
+      "criteria": "a/s07 step 2 note 2; ticket 07 logs",
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.logs.console.save"
+        },
+        {
+          "op": "save-file",
+          "path": "$R/sandbox.log"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "save-panel"
+        },
+        {
+          "op": "sh",
+          "cmd": "cat $R/sandbox.log",
+          "contains": "hello-from-sandbox"
+        }
+      ]
+    },
+    {
+      "id": "s07-step-3",
+      "title": "A dead machine: killing the guest process leaves Dead with exit code -1",
+      "criteria": "a/s07 step 3; ticket 07 Dead",
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.logs.done"
+        },
+        {
+          "op": "sh",
+          "cmd": "kill -9 $(pgrep -P $(\"$VMCTL\" machine inspect worker --output json | jq -r '.[0].state.pid'))"
+        },
+        {
+          "op": "menu",
+          "id": "menu.view.reload"
+        },
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "worker"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "worker",
+            "Dead"
+          ]
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.status",
+          "equals": "dead"
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.exit_code",
+          "equals": "-1"
+        },
+        {
+          "op": "exists",
+          "id": "inspector.machine.what-happened"
+        },
+        {
+          "op": "exists",
+          "id": "inspector.machine.next-action"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "worker"
+          ],
+          "jq": ".[0].state.status + \" \" + (.[0].state.exit_code|tostring)",
+          "equals": "dead -1"
+        }
+      ],
+      "show": [
+        "table.machines",
+        "inspector.machine.status",
+        "inspector.machine.exit_code",
+        "inspector.machine.what-happened",
+        "inspector.machine.next-action"
+      ]
+    },
+    {
+      "id": "s07-step-3-error",
+      "title": "A failed start leaves its saved error in plain language with the next action",
+      "criteria": "a/s07 step 3; ticket 07 saved error",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "builder"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "inspector.machine.error",
+          "contains": "cannot run /nonexistent"
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.what-happened",
+          "equals": "The last start failed."
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.next-action",
+          "equals": "Fix the cause, then Start."
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "builder"
+          ],
+          "jq": ".[0].state.error",
+          "contains": "cannot run /nonexistent"
+        }
+      ],
+      "show": [
+        "inspector.machine.what-happened",
+        "inspector.machine.next-action",
+        "inspector.machine.error"
+      ]
+    },
+    {
+      "id": "s07-step-4",
+      "title": "Try again: the start fails and the alert names the machine and the cause",
+      "criteria": "a/s07 step 4; ticket 07 saved error",
+      "do": [
+        {
+          "op": "sh",
+          "cmd": "rmdir $R/src/builder"
+        },
+        {
+          "op": "press",
+          "id": "toolbar.machine.start"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.error"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "\u201cbuilder\u201d did not start.",
+          "in": "alert.error"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "A value was rejected.",
+          "in": "alert.error"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "is not an existing directory",
+          "in": "alert.error"
+        },
+        {
+          "op": "exists",
+          "id": "alert.error.logs"
+        },
+        {
+          "op": "exists",
+          "id": "alert.error.confirm"
+        }
+      ],
+      "show": [
+        "alert.error"
+      ]
+    },
+    {
+      "id": "s07-step-4-logs",
+      "title": "Show Logs from the alert opens the console, empty because the machine never booted",
+      "criteria": "a/s07 step 4 note 2",
+      "do": [
+        {
+          "op": "press",
+          "id": "alert.error.logs"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.logs"
+        },
+        {
+          "op": "value",
+          "id": "sheet.machine.logs.console",
+          "equals": ""
+        }
+      ]
+    },
+    {
+      "id": "s07-step-5",
+      "title": "Next action for an exited workload: Stop, then Start; Shell and Run Command are disabled",
+      "criteria": "a/s07 step 5; ticket 07 next action",
+      "do": [
+        {
+          "op": "press",
+          "id": "sheet.machine.logs.done"
+        },
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "dind"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "inspector.machine.next-action",
+          "equals": "Stop, then Start."
+        },
+        {
+          "op": "disabled",
+          "id": "toolbar.machine.shell"
+        },
+        {
+          "op": "disabled",
+          "id": "menu.machine.run_command"
+        },
+        {
+          "op": "disabled",
+          "id": "menu.machine.shell"
+        },
+        {
+          "op": "enabled",
+          "id": "menu.machine.stop"
+        },
+        {
+          "op": "disabled",
+          "id": "menu.machine.start"
+        },
+        {
+          "op": "enabled",
+          "id": "menu.machine.kill"
+        },
+        {
+          "op": "enabled",
+          "id": "menu.machine.show_logs"
+        },
+        {
+          "op": "enabled",
+          "id": "menu.machine.edit"
+        },
+        {
+          "op": "enabled",
+          "id": "menu.machine.save_as_template"
+        },
+        {
+          "op": "enabled",
+          "id": "menu.machine.remove"
+        }
+      ],
+      "show": [
+        "inspector.machine.next-action",
+        "toolbar.machine.start",
+        "toolbar.machine.stop",
+        "toolbar.machine.shell"
+      ]
+    },
+    {
+      "id": "s07-step-5-restart",
+      "title": "There is no restart: Stop, then Start brings the workload back",
+      "criteria": "a/s07 step 5 note 1",
+      "do": [
+        {
+          "op": "press",
+          "id": "toolbar.machine.stop"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "dind",
+            "Stopped (exited 3)"
+          ]
+        },
+        {
+          "op": "enabled",
+          "id": "toolbar.machine.start"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "toolbar.machine.start"
+            }
+          ],
+          "expect": [
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "dind",
+                "Running \u2014 workload exited"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "dind"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ]
+    }
+  ]
+}

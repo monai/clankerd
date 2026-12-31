@@ -1,0 +1,407 @@
+{
+  "title": "S09 Upgrade the image, keep my data (busybox:1.36 to alpine:3.20)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "busybox:1.36"
+      ]
+    },
+    {
+      "op": "sh",
+      "cmd": "mkdir -p $R/src/projects"
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "clankerd",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "clankerd"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "sandbox",
+        "-e",
+        "FOO=bar",
+        "--mount",
+        "type=bind,source=$R/src/projects,target=/workspace",
+        "--mount",
+        "type=volume,source=data,target=/data",
+        "busybox:1.36",
+        "sleep",
+        "3600"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s09-step-1",
+      "title": "Stop first: Reimage\u2026 on a running machine says to stop it, and Cancel changes nothing",
+      "criteria": "a/s09 step 1; ticket 09 reimage",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "clankerd"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.machine.reimage"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.reimage-running"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Reimage needs a stopped machine.",
+          "in": "alert.reimage-running"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "is running. Stop it, then reimage.",
+          "in": "alert.reimage-running"
+        },
+        {
+          "op": "exists",
+          "id": "alert.reimage-running.confirm"
+        },
+        {
+          "op": "exists",
+          "id": "alert.reimage-running.cancel"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.reimage-running.cancel"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.reimage-running"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "clankerd",
+                "Running"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ],
+      "show": [
+        "alert.reimage-running"
+      ]
+    },
+    {
+      "id": "s09-step-1-stop",
+      "title": "Stop Machine in the alert stops it",
+      "criteria": "a/s09 step 1 note 1; machine_stop",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.machine.reimage"
+        },
+        {
+          "op": "press",
+          "id": "alert.reimage-running.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "alert.reimage-running"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "~Stopped"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "exited"
+        }
+      ]
+    },
+    {
+      "id": "s09-step-2",
+      "title": "Reimage sheet: what is kept and what is replaced is stated before the action; Return is not the destructive default",
+      "criteria": "a/s09 step 2; ticket 09 reimage",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "sandbox"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.machine.reimage"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.machine.reimage"
+        },
+        {
+          "op": "value",
+          "id": "machine.reimage.image",
+          "equals": "busybox:1.36"
+        },
+        {
+          "op": "value",
+          "id": "sheet.machine.reimage.pull-first",
+          "equals": "0"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Volumes and their contents",
+          "in": "sheet.machine.reimage.kept"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Folder mounts, socket bindings",
+          "in": "sheet.machine.reimage.kept"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Your command, environment, user and other overrides",
+          "in": "sheet.machine.reimage.kept"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "CPUs, memory, network, name, ID",
+          "in": "sheet.machine.reimage.kept"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "The root disk",
+          "in": "sheet.machine.reimage.replaced"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "For this reimage only; the saved pull policy does not change.",
+          "in": "sheet.machine.reimage"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.reimage.confirm"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.reimage.cancel"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "key",
+              "keys": "return"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "id": "sheet.machine.reimage"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "sheet.machine.reimage"
+      ]
+    },
+    {
+      "id": "s09-step-3",
+      "title": "Pull, then reimage: Pull first with alpine:3.20 shows the pull and then replaces the root disk",
+      "criteria": "a/s09 step 3; ticket 09 reimage",
+      "do": [
+        {
+          "op": "type",
+          "id": "machine.reimage.image",
+          "text": "alpine:3.20"
+        },
+        {
+          "op": "click",
+          "id": "sheet.machine.reimage.pull-first"
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.reimage.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Pulling alpine:3.20",
+          "in": "sheet.machine.reimage"
+        }
+      ],
+      "then": [
+        {
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.machine.reimage"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].config.image",
+          "equals": "alpine:3.20"
+        }
+      ],
+      "timeout": 60
+    },
+    {
+      "id": "s09-step-3-kept",
+      "title": "Kept: the same mounts and overrides as before, and the new image ID",
+      "criteria": "a/s09 step 3; ticket 09 reimage",
+      "expect": [
+        {
+          "op": "sh",
+          "cmd": "[ \"$(\"$VMCTL\" machine inspect sandbox --output json | jq -r '.[0].image_id')\" = \"$(\"$VMCTL\" image ls --output json | jq -r 'map(select(.references|any(.==\"docker.io/library/alpine:3.20\")))[0].id')\" ] && echo same",
+          "equals": "same"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": "[.[0].host_config.mounts[]|.target]|sort|join(\",\")",
+          "equals": "/data,/workspace"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].config.env|index(\"FOO=bar\")!=null",
+          "equals": "true"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "created"
+        }
+      ]
+    },
+    {
+      "id": "s09-step-4",
+      "title": "Start: the machine starts and the row reads Running",
+      "criteria": "a/s09 step 4; ticket 09 reimage",
+      "do": [
+        {
+          "op": "press",
+          "id": "toolbar.machine.start"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "sandbox",
+            "Running"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "sandbox"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ]
+    }
+  ]
+}
