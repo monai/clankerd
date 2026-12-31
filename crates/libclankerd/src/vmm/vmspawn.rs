@@ -227,6 +227,14 @@ pub(crate) fn spawn_helper(
         .process_group(0);
     unsafe {
         cmd.pre_exec(move || {
+            // std leaves the calling thread's signal mask in place on macOS;
+            // an app thread that blocks signals would pass the block on to
+            // the helper, its guest and the workload.
+            let mut none = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+            libc::sigemptyset(none.as_mut_ptr());
+            if libc::sigprocmask(libc::SIG_SETMASK, none.as_ptr(), std::ptr::null_mut()) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
             for fd in &lock_fds {
                 if libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
@@ -268,5 +276,47 @@ pub(crate) fn explain_exit(log: &str) -> Error {
             "clankerd-vmspawn exited before the guest became ready: {}",
             tail.join(" | ")
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::process::ExitStatusExt;
+
+    /// std keeps the caller's signal mask on macOS, so a host thread that
+    /// blocks signals must not pass the block on: a stop sends SIGTERM.
+    #[test]
+    fn helper_starts_with_no_signals_blocked() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("helper");
+        fs::write(&script, "#!/bin/sh\nkill -TERM $$\nexit 0\n").unwrap();
+        fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let listener = UnixListener::bind(dir.path().join("guest.sock")).unwrap();
+
+        let status = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let mut all = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+                    unsafe {
+                        libc::sigfillset(all.as_mut_ptr());
+                        libc::pthread_sigmask(libc::SIG_BLOCK, all.as_ptr(), std::ptr::null_mut());
+                    }
+                    spawn_helper(
+                        &script,
+                        &dir.path().join("spec.json"),
+                        &dir.path().join("log"),
+                        &listener,
+                        None,
+                        &VolumeLocks::default(),
+                    )
+                    .unwrap()
+                    .wait()
+                    .unwrap()
+                })
+                .join()
+                .unwrap()
+        });
+        assert_eq!(status.signal(), Some(libc::SIGTERM), "{status}");
     }
 }
