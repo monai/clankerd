@@ -209,7 +209,7 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
     }
 
     private func addBinds(_ urls: [URL]) {
-        mounts += urls.map { Mount(kind: .bind, source: $0.path, target: "/mnt/" + $0.lastPathComponent) }
+        mounts += urls.map { Mount(kind: .bind, source: $0.path, target: Constants.mountTargetFolder + $0.lastPathComponent) }
         refresh()
     }
 }

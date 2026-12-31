@@ -1,6 +1,13 @@
 import ClankerdFFI
 import Foundation
 
+extension String {
+    /// Replaces `{1}`, `{2}`, … with the values in order.
+    func filling(_ values: String...) -> String {
+        values.enumerated().reduce(self) { $0.replacingOccurrences(of: "{\($1.offset + 1)}", with: $1.element) }
+    }
+}
+
 enum Format {
     static func bytes(_ count: some BinaryInteger) -> String {
         let mib = 1024.0 * 1024
@@ -45,14 +52,14 @@ enum Format {
 
     static func networkMode(_ network: VirtualNetworkRecord) -> String {
         switch network.mode {
-        case "host-only": "Host-only"
-        case "bridged": "Bridged (\(network.bridgeInterface ?? "?"))"
-        default: "Shared"
+        case "host-only": Texts.networkModeHostOnly
+        case "bridged": Texts.networkModeBridged.filling(network.bridgeInterface ?? "?")
+        default: Texts.networkModeShared
         }
     }
 
     static func networkSubnets(_ subnets: [SubnetRecord], of network: VirtualNetworkRecord) -> String {
-        network.mode == "bridged" ? "—" : Format.subnets(subnets)
+        network.mode == "bridged" ? Texts.emptyValue : Format.subnets(subnets)
     }
 
     static func statusWord(_ machine: MachineRecord) -> String {
@@ -60,7 +67,7 @@ enum Format {
     }
 
     static func names(_ names: [String]) -> String {
-        names.isEmpty ? "—" : names.joined(separator: ", ")
+        names.isEmpty ? Texts.emptyValue : names.joined(separator: ", ")
     }
 
     static func route(_ route: RouteRecord) -> String {

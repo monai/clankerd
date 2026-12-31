@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 pub struct Overlay {
     pub constants: Constants,
     pub status_words: StatusWords,
-    pub texts: Texts,
+    /// GUI wording the contract does not carry, by snake_case name. `{placeholders}` are filled by the code that shows the text.
+    pub texts: BTreeMap<String, String>,
     #[serde(default)]
     pub diagnostics: Vec<DiagnosticText>,
     pub pages: Vec<Page>,
@@ -24,19 +25,8 @@ pub struct Constants {
     pub refresh_interval: u32,
     /// The guest memory clankerd raises smaller values to; the contract does not say.
     pub min_memory: u64,
-}
-
-/// GUI wording the contract does not carry. `{size}` is the minimum memory.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Texts {
-    pub memory_raised: String,
-    /// `{id}` is the image ID.
-    pub image_tagged_twice: String,
-    /// `{id}` is the image ID, `{count}` the number of references.
-    pub image_tagged_many: String,
-    /// `{name}` is the machine a batch could not find.
-    pub machine_removed_elsewhere: String,
+    /// The folder a dropped or chosen host folder is mounted under in the guest.
+    pub mount_target_folder: String,
 }
 
 /// How a finding on `argument`'s value reads while the user types. `{value}` is the value it names.

@@ -123,7 +123,7 @@ extension MainWindowController {
         }
         let single = removal.arguments.count == 1
         let alert = AlertBuilder.destructive(
-            id: "remove-image", message: single ? "Remove “\(removal.label(of: removal.arguments[0]))”?" : "Remove \(removal.arguments.count) images or references?",
+            id: "remove-image", message: single ? Texts.imageRemoveOne.filling(removal.label(of: removal.arguments[0])) : Texts.imageRemoveMany.filling("\(removal.arguments.count)"),
             info: removalInfo(removal), confirmTitle: MenuCommands.Machine.remove.label)
         confirm(alert) { [self] in removeImages(removal, force: false) }
     }
@@ -131,13 +131,16 @@ extension MainWindowController {
     private func removalInfo(_ removal: ImageRemoval) -> String {
         let users = store.machineNames(usingImages: removal.affectedImageIDs)
         let many = removal.arguments.count > 1
-        let machines = switch users.count {
-        case 0: "Existing machines are not affected."
-        case 1: "The machine \(users[0]) was created from \(many ? "them" : "it") and keeps working."
-        default: "The machines \(users.joined(separator: ", ")) were created from \(many ? "them" : "it") and keep working."
+        let names = users.joined(separator: ", ")
+        let machines = switch (users.count, many) {
+        case (0, _): Texts.imageRemovalMachinesNone
+        case (1, false): Texts.imageRemovalMachineOneIt.filling(names)
+        case (1, true): Texts.imageRemovalMachineOneThem.filling(names)
+        case (_, false): Texts.imageRemovalMachinesIt.filling(names)
+        case (_, true): Texts.imageRemovalMachinesThem.filling(names)
         }
-        if removal.arguments.count == 1, removal.imageIDs.isEmpty { return "Only this reference is removed; the image stays under its other reference. \(machines)" }
-        return removal.isPartial ? "Only a reference is removed where an image stays under another reference. \(machines)" : machines
+        if removal.arguments.count == 1, removal.imageIDs.isEmpty { return Texts.imageRemovalReferenceOnly.filling(machines) }
+        return removal.isPartial ? Texts.imageRemovalSomeReferences.filling(machines) : machines
     }
 
     private func removeImages(_ removal: ImageRemoval, force: Bool) {
@@ -158,13 +161,13 @@ extension MainWindowController {
 
     private func askForce(_ ids: [String], in removal: ImageRemoval) {
         let alert = AlertBuilder.destructive(
-            id: "force-remove-image", message: ids.count == 1 ? "The image has several references." : "\(ids.count) images have several references.",
+            id: "force-remove-image", message: ids.count == 1 ? Texts.imageForceOne : Texts.imageForceMany.filling("\(ids.count)"),
             info: ids.map { id in
                 let count = removal.referenceCount(of: id)
                 return (count == 2 ? Texts.imageTaggedTwice : Texts.imageTaggedMany)
                     .replacingOccurrences(of: "{id}", with: Format.shortID(id)).replacingOccurrences(of: "{count}", with: "\(count)")
             }.joined(separator: " "),
-            confirmTitle: "Force Remove")
+            confirmTitle: Texts.imageForceConfirm)
         confirm(alert) { [self] in removeImages(removal.forcing(ids), force: true) }
     }
 }

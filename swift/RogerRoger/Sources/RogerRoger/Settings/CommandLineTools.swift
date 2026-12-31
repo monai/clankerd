@@ -22,21 +22,21 @@ enum CommandLineTools {
         do {
             switch CommandLineLinks.installPlan(try CommandLineLinks.read(directory: directory, programs: programs)) {
             case .alreadyInstalled:
-                await show(notice: "Command line tools are already installed.", info: "\(names(programs)) link into this app.")
+                await show(notice: Texts.cliAlreadyInstalled, info: Texts.cliAlreadyInstalledInfo.filling(names(programs)))
             case .blocked(let blocked):
-                let list = blocked.map { "\($0.path) is a \($0.state == .folder ? "folder" : "file")" }.joined(separator: "\n")
-                await show(notice: "The command line tools were not installed.", info: "\(list)\n\nMove it away, then install again.")
+                let list = blocked.map { ($0.state == .folder ? Texts.cliBlockedFolder : Texts.cliBlockedFile).filling($0.path) }.joined(separator: "\n")
+                await show(notice: Texts.cliNotInstalled, info: Texts.cliBlockedInfo.filling(list))
             case .install(let write, let replacing):
                 if !replacing.isEmpty {
                     let list = replacing.map { "\($0.path) → \($0.state.destination)" }.joined(separator: "\n")
                     let alert = AlertBuilder.destructive(
-                        id: "cli-replace", message: "Replace the existing links?", info: "\(list)\n\nBoth links will point into this app.", confirmTitle: "Replace")
+                        id: "cli-replace", message: Texts.cliReplace, info: Texts.cliReplaceInfo.filling(list), confirmTitle: Texts.cliReplaceConfirm)
                     guard await alert.presentOnCurrentWindow() == .alertSecondButtonReturn else { return }
                 }
                 try await Self.write(write)
             }
         } catch {
-            _ = await AlertBuilder.error(PlainError(error), headline: "The command line tools were not installed.").presentOnCurrentWindow()
+            _ = await AlertBuilder.error(PlainError(error), headline: Texts.cliNotInstalled).presentOnCurrentWindow()
         }
     }
 
@@ -51,14 +51,14 @@ enum CommandLineTools {
                 guard try await run(privileged: removeScript(plan.remove), unprivileged: { try CommandLineLinks.remove(plan.remove) }) else { return }
             }
             if plan.remove.isEmpty || !plan.notLinks.isEmpty {
-                var info = plan.remove.isEmpty ? "No links into this app were found." : "Removed \(names(plan.remove.map(\.path)))."
+                var info = plan.remove.isEmpty ? Texts.cliNoneFound : Texts.cliRemoved.filling(names(plan.remove.map(\.path)))
                 if !plan.notLinks.isEmpty {
-                    info += "\n\nLeft alone, because it is not a link:\n" + plan.notLinks.map(\.path).joined(separator: "\n")
+                    info += "\n\n" + Texts.cliLeftAlone.filling(plan.notLinks.map(\.path).joined(separator: "\n"))
                 }
-                await show(notice: "Command line tools uninstalled.", info: info)
+                await show(notice: Texts.cliUninstalled, info: info)
             }
         } catch {
-            _ = await AlertBuilder.error(PlainError(error), headline: "The command line tools were not removed.").presentOnCurrentWindow()
+            _ = await AlertBuilder.error(PlainError(error), headline: Texts.cliNotRemoved).presentOnCurrentWindow()
         }
     }
 
@@ -82,7 +82,7 @@ enum CommandLineTools {
         let q = AdminPrompt.quoted
         var lines = ["set -e", "mkdir -p \(q(directory))"]
         for link in links {
-            lines.append("if [ -e \(q(link.path)) ] && [ ! -L \(q(link.path)) ]; then echo \(q(link.path + " exists and is not a link.")) >&2; exit 1; fi")
+            lines.append("if [ -e \(q(link.path)) ] && [ ! -L \(q(link.path)) ]; then echo \(q(Texts.cliNotALink.filling(link.path))) >&2; exit 1; fi")
         }
         for link in links { lines.append("ln -sfn \(q(link.program)) \(q(link.path))") }
         return lines.joined(separator: "\n")

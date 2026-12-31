@@ -78,7 +78,7 @@ enum CommandLineLinks {
     static func create(_ links: [CommandLineLink], directory: String) throws {
         let previous = try links.map { try classify($0.path, program: $0.program) }
         for (link, state) in zip(links, previous) where state == .file || state == .folder {
-            throw Failure(message: "\(link.path) exists and is not a link.")
+            throw Failure(message: Texts.cliNotALink.filling(link.path))
         }
         try makeFolder(directory)
         var staged: [String] = []
@@ -120,7 +120,7 @@ enum CommandLineLinks {
     /// Every link must read back as its bundled program.
     static func verify(_ links: [CommandLineLink]) throws {
         for link in links where try FileManager.default.destinationOfSymbolicLink(atPath: link.path) != link.program {
-            throw Failure(message: "\(link.path) does not point to \(link.program).")
+            throw Failure(message: Texts.cliLinkMismatch.filling(link.path, link.program))
         }
     }
 

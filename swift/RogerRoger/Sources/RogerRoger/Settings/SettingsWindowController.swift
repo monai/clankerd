@@ -366,17 +366,17 @@ final class CommandLinePane: SettingsPane {
         path.isSelectable = true
         path.preferredMaxLayoutWidth = 400
         path.setAccessibilityIdentifier("settings.command_line.mcp_path")
-        row("MCP server:", [path])
+        row(Texts.cliPaneServer, [path])
         let snippet = NSTextField(wrappingLabelWithString: CommandLineTools.mcpSnippet)
         snippet.isSelectable = true
         snippet.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         snippet.preferredMaxLayoutWidth = 400
         snippet.setAccessibilityIdentifier("settings.command_line.mcp_snippet")
-        row("Config:", [snippet])
-        let copy = NSButton(title: "Copy Config", target: self, action: #selector(copySnippet))
+        row(Texts.cliPaneConfig, [snippet])
+        let copy = NSButton(title: Texts.cliPaneCopy, target: self, action: #selector(copySnippet))
         copy.setAccessibilityIdentifier("settings.command_line.copy_snippet")
         row("", [copy])
-        note(NSTextField.message("Add this to an agent's MCP settings. Install Command Line Tools… in the app menu links the programs into /usr/local/bin."))
+        note(NSTextField.message(Texts.cliPaneNote))
     }
 
     @objc private func copySnippet() {

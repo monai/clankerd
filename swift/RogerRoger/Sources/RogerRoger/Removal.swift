@@ -64,8 +64,8 @@ enum DeletableResource: String {
 
     func confirmationInfo(many: Bool, unused: Bool) -> String {
         switch self {
-        case .volume: "All data on \(many ? "them is" : "it is") permanently deleted. You can’t undo this."
-        case .network: unused ? "No machine uses \(many ? "them" : "it")." : "You can’t undo this."
+        case .volume: many ? Texts.volumeDeleteInfoMany : Texts.volumeDeleteInfoOne
+        case .network: unused ? (many ? Texts.networkDeleteUnusedMany : Texts.networkDeleteUnusedOne) : Texts.networkDeleteInfo
         }
     }
 

@@ -1,17 +1,75 @@
 # Regenerate the Swift in Generated/ after editing: `cmake --build --preset default --target generate-app`
 # Placeholders: `{app}` in a menu label is the app name, `{exit_code}` in a
-# status word is the machine's exit code.
+# status word is the machine's exit code. `{1}`, `{2}` in a `[texts]` entry are the
+# values the code that shows it passes to `filling`, in order.
 # Every `[exclusions]` entry needs a reason, the table value.
 
 [constants]
 refresh_interval = 10
 min_memory = 134217728
+mount_target_folder = "/mnt/"
 
 [texts]
 memory_raised = "⚠ clankerd raises this to {size}."
 image_tagged_twice = "{id} is tagged twice. Force removes the image with both references."
 image_tagged_many = "{id} is tagged {count} times. Force removes the image with all its references."
 machine_removed_elsewhere = "No machine named {name} (removed elsewhere)."
+empty_value = "—"
+network_mode_host_only = "Host-only"
+network_mode_shared = "Shared"
+network_mode_bridged = "Bridged ({1})"
+volume_delete_info_one = "All data on it is permanently deleted. You can’t undo this."
+volume_delete_info_many = "All data on them is permanently deleted. You can’t undo this."
+network_delete_info = "You can’t undo this."
+network_delete_unused_one = "No machine uses it."
+network_delete_unused_many = "No machine uses them."
+image_remove_one = "Remove “{1}”?"
+image_remove_many = "Remove {1} images or references?"
+image_removal_machines_none = "Existing machines are not affected."
+image_removal_machine_one_it = "The machine {1} was created from it and keeps working."
+image_removal_machine_one_them = "The machine {1} was created from them and keeps working."
+image_removal_machines_it = "The machines {1} were created from it and keep working."
+image_removal_machines_them = "The machines {1} were created from them and keep working."
+image_removal_reference_only = "Only this reference is removed; the image stays under its other reference. {1}"
+image_removal_some_references = "Only a reference is removed where an image stays under another reference. {1}"
+image_force_one = "The image has several references."
+image_force_many = "{1} images have several references."
+image_force_confirm = "Force Remove"
+template_network_bridged = "Bridged on {1}"
+template_network_bridged_unnamed = "Bridged on an interface"
+template_network_automatic = "{1}, automatic subnet"
+template_network_subnets = "{1}, subnet {2}"
+template_no_network = "no network"
+template_network_named = "network {1}: {2}"
+template_folders_one = "1 folder"
+template_folders_many = "{1} folders"
+template_storage_and_network = "{1}; {2}"
+template_start = "Start after creating"
+template_name_label = "Template name"
+template_pattern_label = "Name pattern"
+template_copied = "Copied: {1}\nAll settings except the name are copied from {2}."
+template_save = "Save"
+template_edit_all = "Edit All Settings…"
+cli_not_installed = "The command line tools were not installed."
+cli_not_removed = "The command line tools were not removed."
+cli_already_installed = "Command line tools are already installed."
+cli_already_installed_info = "{1} link into this app."
+cli_blocked_info = "{1}\n\nMove it away, then install again."
+cli_blocked_folder = "{1} is a folder"
+cli_blocked_file = "{1} is a file"
+cli_replace = "Replace the existing links?"
+cli_replace_info = "{1}\n\nBoth links will point into this app."
+cli_replace_confirm = "Replace"
+cli_uninstalled = "Command line tools uninstalled."
+cli_none_found = "No links into this app were found."
+cli_removed = "Removed {1}."
+cli_left_alone = "Left alone, because it is not a link:\n{1}"
+cli_not_a_link = "{1} exists and is not a link."
+cli_link_mismatch = "{1} does not point to {2}."
+cli_pane_server = "MCP server:"
+cli_pane_config = "Config:"
+cli_pane_copy = "Copy Config"
+cli_pane_note = "Add this to an agent's MCP settings. Install Command Line Tools… in the app menu links the programs into /usr/local/bin."
 
 [[diagnostics]]
 argument = "machine.create.name"
