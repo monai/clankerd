@@ -43,6 +43,22 @@ enum Format {
         subnets.isEmpty ? "automatic" : subnets.map(subnet).joined(separator: ", ")
     }
 
+    static func networkMode(_ network: VirtualNetworkRecord) -> String {
+        switch network.mode {
+        case "host-only": "Host-only"
+        case "bridged": "Bridged (\(network.bridgeInterface ?? "?"))"
+        default: "Shared"
+        }
+    }
+
+    static func networkSubnets(_ subnets: [SubnetRecord], of network: VirtualNetworkRecord) -> String {
+        network.mode == "bridged" ? "—" : Format.subnets(subnets)
+    }
+
+    static func statusWord(_ machine: MachineRecord) -> String {
+        machine.summary.isRunning && machine.workload.isExited ? StatusWord.workloadExited : StatusWord.word(for: machine.summary.state)
+    }
+
     static func names(_ names: [String]) -> String {
         names.isEmpty ? "—" : names.joined(separator: ", ")
     }

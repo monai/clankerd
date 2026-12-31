@@ -7,7 +7,7 @@ enum MachineInspector {
     static func sections(for record: MachineRecord) -> [InspectorSection] {
         [
             InspectorSection(id: "state", title: "State", rows: [
-                InspectorRow.rows(id: "status", label: "Status", values: [record.summary.state.status]),
+                InspectorRow.rows(id: "status", label: "Status", values: [Format.statusWord(record)]),
                 InspectorRow.rows(id: "workload", label: "Workload", values: (record.workload).map { [Format.workload($0)] } ?? []),
                 ["exited", "dead"].contains(record.summary.state.status) ? InspectorRow.rows(id: "exit_code", label: "Exit code", values: [String(record.summary.state.exitCode)]) : [],
                 InspectorRow.rows(id: "error", label: "Error", values: [record.summary.state.error]),

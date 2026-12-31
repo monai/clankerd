@@ -348,7 +348,7 @@
         {
           "op": "exists",
           "role": "AXStaticText",
-          "contains": "is tagged 2 times. Force removes the image with all its references.",
+          "contains": "is tagged twice. Force removes the image with both references.",
           "in": "alert.force-remove-image"
         }
       ],

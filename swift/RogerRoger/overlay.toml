@@ -9,6 +9,8 @@ min_memory = 134217728
 
 [texts]
 memory_raised = "⚠ clankerd raises this to {size}."
+image_tagged_twice = "{id} is tagged twice. Force removes the image with both references."
+image_tagged_many = "{id} is tagged {count} times. Force removes the image with all its references."
 
 [[diagnostics]]
 argument = "machine.create.name"
@@ -106,9 +108,9 @@ symbol = "network"
 list = "network.ls"
 columns = [
     { id = "name", label = "Name", field = "name" },
-    { id = "mode", label = "Mode", field = "mode" },
-    { id = "ipv4", label = "IPv4", field = "ipv4.subnets", format = "subnets" },
-    { id = "ipv6", label = "IPv6", field = "ipv6.subnets", format = "subnets" },
+    { id = "mode", label = "Mode", field = "mode", format = "network_mode" },
+    { id = "ipv4", label = "IPv4", field = "ipv4.subnets", format = "network_subnets" },
+    { id = "ipv6", label = "IPv6", field = "ipv6.subnets", format = "network_subnets" },
     { id = "members", label = "Machines", derived = "members" },
 ]
 
@@ -438,7 +440,7 @@ fields = ["volume.create.name", "volume.create.size"]
 [[inspector]]
 section = "State"
 fields = [
-    "result.machine.state.status",
+    { field = "result.machine.state.status", format = "status_word" },
     { field = "result.machine.workload", format = "workload" },
     { field = "result.machine.state.exit_code", statuses = ["exited", "dead"] },
     "result.machine.state.error",

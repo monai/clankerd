@@ -90,7 +90,8 @@ extension MainWindowController {
         let many = names.count > 1
         let alert = AlertBuilder.destructive(
             id: "delete-\(resource.noun)", message: many ? "Delete \(names.count) \(resource.noun)s?" : "Delete the \(resource.noun) “\(names[0])”?",
-            info: resource.confirmationInfo(many: many), confirmTitle: MenuCommands.Edit.delete.label)
+            info: resource.confirmationInfo(many: many, unused: resource == .network && names.allSatisfy { machineNames(using: resource, named: $0).isEmpty }),
+            confirmTitle: MenuCommands.Edit.delete.label)
         confirm(alert) { [self] in
             Task {
                 for problem in await store.remove(resource, names: names) { showDeleteFailure(problem, of: resource) }
@@ -128,7 +129,13 @@ extension MainWindowController {
     }
 
     private func removalInfo(_ removal: ImageRemoval) -> String {
-        let machines = "Existing machines are not affected."
+        let users = store.machineNames(usingImages: removal.affectedImageIDs)
+        let many = removal.arguments.count > 1
+        let machines = switch users.count {
+        case 0: "Existing machines are not affected."
+        case 1: "The machine \(users[0]) was created from \(many ? "them" : "it") and keeps working."
+        default: "The machines \(users.joined(separator: ", ")) were created from \(many ? "them" : "it") and keep working."
+        }
         if removal.arguments.count == 1, removal.imageIDs.isEmpty { return "Only this reference is removed; the image stays under its other reference. \(machines)" }
         return removal.isPartial ? "Only a reference is removed where an image stays under another reference. \(machines)" : machines
     }
@@ -152,8 +159,11 @@ extension MainWindowController {
     private func askForce(_ ids: [String], in removal: ImageRemoval) {
         let alert = AlertBuilder.destructive(
             id: "force-remove-image", message: ids.count == 1 ? "The image has several references." : "\(ids.count) images have several references.",
-            info: ids.map { "\(Format.shortID($0)) is tagged \(removal.referenceCount(of: $0)) times." }.joined(separator: " ")
-                + " Force removes \(ids.count == 1 ? "the image" : "each image") with all its references.",
+            info: ids.map { id in
+                let count = removal.referenceCount(of: id)
+                return (count == 2 ? Texts.imageTaggedTwice : Texts.imageTaggedMany)
+                    .replacingOccurrences(of: "{id}", with: Format.shortID(id)).replacingOccurrences(of: "{count}", with: "\(count)")
+            }.joined(separator: " "),
             confirmTitle: "Force Remove")
         confirm(alert) { [self] in removeImages(removal.forcing(ids), force: true) }
     }

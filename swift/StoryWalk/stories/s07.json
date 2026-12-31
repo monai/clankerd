@@ -157,7 +157,7 @@
         {
           "op": "value",
           "id": "inspector.machine.status",
-          "equals": "running"
+          "equals": "Running \u2014 workload exited"
         },
         {
           "op": "value",
@@ -347,7 +347,7 @@
         {
           "op": "value",
           "id": "inspector.machine.status",
-          "equals": "dead"
+          "equals": "Dead"
         },
         {
           "op": "value",

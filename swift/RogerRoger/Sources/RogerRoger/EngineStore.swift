@@ -194,6 +194,10 @@ final class EngineStore {
         machines.filter { $0.hostConfig.virtualNetwork == network.id }.map(\.name)
     }
 
+    func machineNames(usingImages ids: Set<String>) -> [String] {
+        machines.filter { ids.contains($0.imageId) }.map(\.name)
+    }
+
     func machineNames(using volume: VolumeRecord) -> [String] {
         machines.filter { $0.uses(volume: volume.name) }.map(\.name)
     }

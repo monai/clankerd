@@ -139,7 +139,7 @@
         {
           "op": "value",
           "id": "inspector.machine.status",
-          "equals": "running"
+          "equals": "Running"
         }
       ],
       "cli": [

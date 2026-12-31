@@ -42,6 +42,11 @@ struct ImageRemoval {
         return references.count == 1 ? references[0] : Format.shortID(argument)
     }
 
+    /// The IDs of the images the removal touches, whether it names them or one of their references.
+    var affectedImageIDs: Set<String> {
+        Set(arguments.compactMap { argument in imageIDs.contains(argument) ? argument : references.first { $0.value.contains(argument) }?.key })
+    }
+
     func forcing(_ ids: [String]) -> ImageRemoval {
         ImageRemoval(arguments: ids, imageIDs: ids, references: references)
     }
@@ -57,10 +62,10 @@ enum DeletableResource: String {
 
     var noun: String { rawValue }
 
-    func confirmationInfo(many: Bool) -> String {
+    func confirmationInfo(many: Bool, unused: Bool) -> String {
         switch self {
         case .volume: "All data on \(many ? "them is" : "it is") permanently deleted. You can’t undo this."
-        case .network: "You can’t undo this."
+        case .network: unused ? "No machine uses \(many ? "them" : "it")." : "You can’t undo this."
         }
     }
 

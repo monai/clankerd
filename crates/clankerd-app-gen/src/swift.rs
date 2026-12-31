@@ -333,6 +333,10 @@ fn value(contract: &Contract, schema: &str, column: &Column, expand: Option<&str
         (Format::ShortId, _) => apply("Format.shortID"),
         (Format::Time, _) => apply("Format.time"),
         (Format::Subnets, _) => apply("Format.subnets"),
+        (Format::NetworkMode, _) => "Format.networkMode(row)".to_owned(),
+        (Format::NetworkSubnets, _) => {
+            format!("Format.networkSubnets({access}, of: row)")
+        }
         (Format::List, _) => format!("{access}.joined(separator: \", \")"),
         (Format::Text, Kind::String) if !node.nullable => access,
         (Format::Text, Kind::String) => format!("{access} ?? \"\""),
@@ -345,8 +349,10 @@ fn texts(overlay: &Overlay) -> String {
     let mut out = String::from("enum Texts {\n");
     let _ = writeln!(
         out,
-        "    static let memoryRaised = {}\n}}\n",
-        literal(&overlay.texts.memory_raised)
+        "    static let memoryRaised = {}\n    static let imageTaggedTwice = {}\n    static let imageTaggedMany = {}\n}}\n",
+        literal(&overlay.texts.memory_raised),
+        literal(&overlay.texts.image_tagged_twice),
+        literal(&overlay.texts.image_tagged_many)
     );
     out.push_str("struct DiagnosticText {\n    let argument: Argument\n    /// The engine's error kind.\n    let kind: String\n    /// `{value}` is the value the error names.\n    let text: String\n    /// The same finding, worded for while the user types.\n    let live: String?\n}\n\nenum DiagnosticTexts {\n    static let all = [\n");
     for rule in &overlay.diagnostics {

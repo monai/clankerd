@@ -31,6 +31,10 @@ pub struct Constants {
 #[serde(deny_unknown_fields)]
 pub struct Texts {
     pub memory_raised: String,
+    /// `{id}` is the image ID.
+    pub image_tagged_twice: String,
+    /// `{id}` is the image ID, `{count}` the number of references.
+    pub image_tagged_many: String,
 }
 
 /// How an error of `kind` on `argument`'s value reads in the app. `{value}` is the value the error names.
@@ -115,6 +119,10 @@ pub enum Format {
     ShortId,
     Time,
     Subnets,
+    /// Network rows only: the mode word, with the bridge interface.
+    NetworkMode,
+    /// Network rows only: subnets, a dash for a bridged network.
+    NetworkSubnets,
 }
 
 #[derive(Deserialize)]
@@ -174,6 +182,8 @@ pub enum InspectorFormat {
     Command,
     Subnet,
     Count,
+    /// Machine only: the status word the table shows.
+    StatusWord,
 }
 
 #[derive(Deserialize)]

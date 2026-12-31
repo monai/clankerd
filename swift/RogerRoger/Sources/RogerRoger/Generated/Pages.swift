@@ -104,9 +104,9 @@ enum SidebarPage: String, CaseIterable {
             let records = try engine.networkLs(args: NetworkLsArgs())
             return records.map { row in PageRow(key: row.name, cells: [
                 "name": row.name,
-                "mode": row.mode,
-                "ipv4": Format.subnets(row.ipv4.subnets),
-                "ipv6": Format.subnets(row.ipv6.subnets),
+                "mode": Format.networkMode(row),
+                "ipv4": Format.networkSubnets(row.ipv4.subnets, of: row),
+                "ipv6": Format.networkSubnets(row.ipv6.subnets, of: row),
                 "members": String(machines.filter { $0.hostConfig.virtualNetwork == row.id }.count),
             ]) }
         case .images:
@@ -129,6 +129,8 @@ enum Constants {
 
 enum Texts {
     static let memoryRaised = "⚠ clankerd raises this to {size}."
+    static let imageTaggedTwice = "{id} is tagged twice. Force removes the image with both references."
+    static let imageTaggedMany = "{id} is tagged {count} times. Force removes the image with all its references."
 }
 
 struct DiagnosticText {

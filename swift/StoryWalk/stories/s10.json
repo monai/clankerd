@@ -108,7 +108,7 @@
               "table": "table.networks",
               "has": [
                 "team",
-                "shared",
+                "Shared",
                 "automatic"
               ],
               "selected": [
@@ -214,7 +214,7 @@
               "table": "table.networks",
               "has": [
                 "lab",
-                "host-only",
+                "Host-only",
                 "192.168.120.0/24",
                 "fd42:1::/64"
               ],
@@ -312,7 +312,9 @@
               "table": "table.networks",
               "has": [
                 "lan",
-                "bridged"
+                "Bridged (en0)",
+                "\u2014",
+                "\u2014"
               ],
               "selected": [
                 "lan"
@@ -423,7 +425,6 @@
       "id": "s10-step-4-words",
       "title": "The Mode column reads Shared, Host-only and Bridged (en0) as on the design page",
       "criteria": "a/s10 steps 3 and 4 table",
-      "continue": true,
       "expect": [
         {
           "op": "rows",
