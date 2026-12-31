@@ -89,7 +89,7 @@ extension MainWindowController {
     private func delete(_ resource: DeletableResource, named names: [String]) {
         let many = names.count > 1
         let alert = AlertBuilder.destructive(
-            id: "delete-\(resource.noun)", message: many ? "Delete \(names.count) \(resource.noun)s?" : "Delete the \(resource.noun) “\(names[0])”?",
+            id: "delete-\(resource.noun)", message: resource.deleteTitle(names),
             info: resource.confirmationInfo(many: many, unused: resource == .network && names.allSatisfy { machineNames(using: resource, named: $0).isEmpty }),
             confirmTitle: MenuCommands.Edit.delete.label)
         confirm(alert) { [self] in
@@ -108,7 +108,7 @@ extension MainWindowController {
 
     private func showDeleteFailure(_ problem: Problem, of resource: DeletableResource) {
         var failed = PendingError(error: problem.error)
-        failed.headline = problem.target.map { "“\($0)” cannot be deleted." }
+        failed.headline = problem.target.map { Texts.deleteFailed.filling($0) }
         if problem.error.kind == .conflict, let target = problem.target {
             let machines = machineNames(using: resource, named: target)
             if !machines.isEmpty { failed.info = resource.inUseInfo(by: machines) }
@@ -149,7 +149,7 @@ extension MainWindowController {
                 let outcome = try await store.remove(removal, force: force)
                 for problem in outcome.failures {
                     var failed = PendingError(error: problem.error)
-                    failed.headline = problem.target.map { "“\($0)” cannot be removed." }
+                    failed.headline = problem.target.map { Texts.imageRemoveFailed.filling($0) }
                     showError(failed)
                 }
                 if !outcome.refused.isEmpty { askForce(outcome.refused, in: removal) }

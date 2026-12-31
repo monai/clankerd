@@ -69,11 +69,22 @@ enum DeletableResource: String {
         }
     }
 
+    func deleteTitle(_ names: [String]) -> String {
+        switch (self, names.count) {
+        case (.volume, 1): Texts.volumeDeleteTitleOne.filling(names[0])
+        case (.volume, _): Texts.volumeDeleteTitleMany.filling("\(names.count)")
+        case (.network, 1): Texts.networkDeleteTitleOne.filling(names[0])
+        case (.network, _): Texts.networkDeleteTitleMany.filling("\(names.count)")
+        }
+    }
+
     func inUseInfo(by machines: [String]) -> String {
         let names = machines.joined(separator: ", ")
-        switch self {
-        case .volume: return "It is in use by machine\(machines.count == 1 ? "" : "s") \(names). Remove \(machines.count == 1 ? "that machine" : "those machines") first (stopping is not enough)."
-        case .network: return "It is in use by the machine\(machines.count == 1 ? "" : "s") \(names). Move or remove \(machines.count == 1 ? "that machine" : "those machines") first."
+        switch (self, machines.count) {
+        case (.volume, 1): return Texts.volumeInUseOne.filling(names)
+        case (.volume, _): return Texts.volumeInUseMany.filling(names)
+        case (.network, 1): return Texts.networkInUseOne.filling(names)
+        case (.network, _): return Texts.networkInUseMany.filling(names)
         }
     }
 
