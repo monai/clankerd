@@ -3,6 +3,8 @@
 
 use super::common;
 
+use std::io::{Read, Write};
+
 use common::{command, guestd, vmctl};
 
 #[test]
@@ -133,7 +135,15 @@ fn fake_guestd_starts_a_machine_with_a_socket_binding() {
     let fake = test_support::prebuilt_binary("clankerd-internal-fake-guestd");
     let _cleanup = common::cleanup_on_drop(dir.path(), &fake);
     let v = |args: &[&str]| vmctl(dir.path(), &fake, args);
-    let socket = format!("host={}/h.sock,guest=/run/g.sock", dir.path().display());
+    let host = dir.path().join("h.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&host).unwrap();
+    std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        let mut seen = String::new();
+        conn.read_to_string(&mut seen).unwrap();
+        write!(conn, "host got {seen}").unwrap();
+    });
+    let socket = format!("host={},guest=/run/g.sock", host.display());
     let run = v(&[
         "run", "-d", "--name", "bound", "--socket", &socket, "img", "sleep", "100",
     ]);
@@ -141,4 +151,17 @@ fn fake_guestd_starts_a_machine_with_a_socket_binding() {
     let inspected: serde_json::Value =
         serde_json::from_slice(&v(&["inspect", "bound"]).stdout).unwrap();
     assert_eq!(inspected[0]["state"]["status"], "running");
+
+    let id = inspected[0]["id"].as_str().unwrap();
+    let guest = dir
+        .path()
+        .join("run")
+        .join(format!("{}.guest/run/g.sock", &id[..12]));
+    common::wait_for("the guest socket", || guest.exists());
+    let mut conn = std::os::unix::net::UnixStream::connect(&guest).unwrap();
+    conn.write_all(b"through the tunnel").unwrap();
+    conn.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut reply = String::new();
+    conn.read_to_string(&mut reply).unwrap();
+    assert_eq!(reply, "host got through the tunnel");
 }
