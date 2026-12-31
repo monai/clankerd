@@ -28,6 +28,7 @@ pub struct StatusWords {
     pub workload_exited: String,
     pub starting: String,
     pub stopping: String,
+    pub removing: String,
 }
 
 #[derive(Deserialize)]
@@ -53,6 +54,8 @@ pub struct Column {
     pub field: Option<String>,
     pub argument: Option<String>,
     pub derived: Option<Derived>,
+    /// Points; the others share the rest, the first most of all.
+    pub width: Option<u32>,
     #[serde(default)]
     pub format: Format,
 }

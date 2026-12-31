@@ -55,8 +55,11 @@ final class PageViewController: NSViewController, NSTableViewDataSource, NSTable
         for column in page.columns {
             let tableColumn = PageTableColumn(column)
             tableColumn.title = column.title
-            tableColumn.minWidth = 80
-            if column.derived == .statusWord { tableColumn.width = 190 }
+            tableColumn.minWidth = 50
+            if let width = column.width {
+                tableColumn.width = width
+                tableColumn.resizingMask = .userResizingMask
+            }
             tableColumn.headerCell.setAccessibilityIdentifier("table.\(page.rawValue).column.\(column.id)")
             table.addTableColumn(tableColumn)
         }

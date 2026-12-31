@@ -2,11 +2,15 @@ import AppKit
 
 struct BatchResult {
     let target: String
-    let error: String?
+    let result: String
+    let error: String
+    var failed: Bool { !error.isEmpty }
 }
 
 @MainActor
 final class BatchResultSheet: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    private static let columns: [(id: String, title: String, width: CGFloat)] = [("target", "Target", 110), ("result", "Result", 80), ("error", "Error", 370)]
+    private static let tableWidth = columns.reduce(0) { $0 + $1.width }
     private let results: [BatchResult]
     private let id: String
     private var window: NSWindow?
@@ -24,10 +28,10 @@ final class BatchResultSheet: NSObject, NSTableViewDataSource, NSTableViewDelega
         heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize + 2)
 
         let table = NSTableView()
-        for (column, title) in [("target", "Target"), ("result", "Result")] {
-            let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column))
-            tableColumn.title = title
-            tableColumn.width = column == "target" ? 110 : 440
+        for column in Self.columns {
+            let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.id))
+            tableColumn.title = column.title
+            tableColumn.width = column.width
             table.addTableColumn(tableColumn)
         }
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
@@ -37,21 +41,31 @@ final class BatchResultSheet: NSObject, NSTableViewDataSource, NSTableViewDelega
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.borderType = .bezelBorder
+        let copy = NSButton(title: MenuCommands.Edit.copy.label, target: sheet, action: #selector(copyRows))
+        copy.setAccessibilityIdentifier("sheet.\(id).copy")
         let done = NSButton(title: "Done", target: sheet, action: #selector(close))
         done.keyEquivalent = "\r"
         done.setAccessibilityIdentifier("sheet.\(id).done")
+        let buttons = NSStackView(views: [NSView(), copy, done])
+        buttons.spacing = 12
 
-        let content = verticalStack([heading, scroll, done], spacing: 12)
-        content.alignment = .trailing
+        let content = verticalStack([heading, scroll, buttons], spacing: 12)
         content.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
-        scroll.widthAnchor.constraint(equalToConstant: 560).isActive = true
+        scroll.widthAnchor.constraint(equalToConstant: Self.tableWidth).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 140).isActive = true
         heading.widthAnchor.constraint(equalTo: scroll.widthAnchor).isActive = true
+        buttons.widthAnchor.constraint(equalTo: scroll.widthAnchor).isActive = true
         window.contentView = content
         window.setContentSize(content.fittingSize)
         sheet.window = window
         // The completion handler keeps the sheet alive until it ends; AppKit holds targets and delegates weakly.
         parent.beginSheet(window) { _ in withExtendedLifetime(sheet) {} }
+    }
+
+    @objc private func copyRows() {
+        let rows = [["Target", "Result", "Error"]] + results.map { [$0.target, $0.result, $0.error] }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(rows.map { $0.joined(separator: "\t") }.joined(separator: "\n"), forType: .string)
     }
 
     @objc private func close() {
@@ -63,10 +77,16 @@ final class BatchResultSheet: NSObject, NSTableViewDataSource, NSTableViewDelega
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let result = results[row]
-        let text = tableColumn!.identifier.rawValue == "target" ? result.target : (result.error ?? "Succeeded")
+        let column = tableColumn!.identifier.rawValue
+        let text =
+            switch column {
+            case "target": result.target
+            case "result": result.result
+            default: result.error
+            }
         let label = NSTextField(labelWithString: text)
-        label.setAccessibilityIdentifier("sheet.\(id).\(tableColumn!.identifier.rawValue).\(row)")
-        if result.error != nil, tableColumn!.identifier.rawValue == "result" { label.textColor = .systemRed }
+        label.setAccessibilityIdentifier("sheet.\(id).\(column).\(row)")
+        if result.failed, column != "target" { label.textColor = .systemRed }
         return label
     }
 }

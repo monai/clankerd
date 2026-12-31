@@ -5,6 +5,7 @@ extension MainWindowController {
     var canDeleteSelection: Bool {
         switch store.page {
         case .volumes, .networks, .images: !content.selectedKeys.isEmpty && !store.isRemoving
+        case .machines, .running: !eligibleNames(MenuCommands.Machine.remove).isEmpty
         default: false
         }
     }
@@ -67,9 +68,9 @@ extension MainWindowController {
 
     @objc func deleteSelection(_ sender: Any?) {
         guard window?.attachedSheet == nil else { return }
-        if store.page == .machines || store.page == .running { return removeMachine(sender) }
         guard canDeleteSelection else { return }
         switch store.page {
+        case .machines, .running: removeMachine(sender)
         case .volumes: delete(.volume, named: content.selectedKeys)
         case .networks: delete(.network, named: content.selectedKeys)
         case .images: removeImages(ImageRemoval(selecting: content.selectedRows, among: store.rows))

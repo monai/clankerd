@@ -157,7 +157,6 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
                 ToolbarButton(id: "toolbar.machine.shell", label: machine.shell.label, symbol: "terminal", action: {}),
             ],
             extras: [ToolbarButton(id: "toolbar.machine.remove", label: machine.remove.label, symbol: "trash", action: {})],
-            centerOnly: [],
             add: ToolbarAdd(id: "toolbar.add", label: "Add", primary: { [weak self] in self?.lastAction.stringValue = "primary" }, menu: addMenu),
             validator: self)
         toolbarFactory = factory
@@ -187,9 +186,9 @@ final class GalleryWindowController: NSWindowController, NSToolbarItemValidation
 
     @objc private func showBatch() {
         BatchResultSheet.present(on: window!, id: "batch-result", title: "Stop 3 machines", results: [
-            BatchResult(target: "alpha", error: nil),
-            BatchResult(target: "beta", error: nil),
-            BatchResult(target: "gamma", error: "machine is not running"),
+            BatchResult(target: "alpha", result: "Stopped", error: ""),
+            BatchResult(target: "beta", result: "Stopped", error: ""),
+            BatchResult(target: "gamma", result: "Failed", error: "machine is not running"),
         ])
     }
 

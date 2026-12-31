@@ -23,7 +23,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         inspector = InspectorViewController(store: store)
         inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         super.init(window: window)
@@ -40,7 +40,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         inspectorItem.minimumThickness = 260
         splitViewController.addSplitViewItem(inspectorItem)
         window.contentViewController = splitViewController
-        window.setContentSize(NSSize(width: 960, height: 600))
+        window.setContentSize(NSSize(width: 1100, height: 600))
         window.center()
 
         installToolbar(on: window)
@@ -57,6 +57,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
 
     func storeDidChange(_ store: EngineStore) {
         content.render()
+        window?.toolbar?.validateVisibleItems()
         switch store.page {
         case .machines, .running: window?.subtitle = "\(store.runningCount) running"
         default: window?.subtitle = ""
@@ -100,7 +101,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         commandsByToolbarIdentifier = Dictionary(
             uniqueKeysWithValues: [machine.start, machine.stop, machine.shell, machine.kill, machine.remove].map { ($0.toolbarIdentifier, $0) })
         let factory = ToolbarFactory(
-            groupLabel: "Machine", center: [start, stop, shell], extras: [kill, remove], centerOnly: [remove.id],
+            groupLabel: "Machine", center: [start, stop, shell], extras: [kill, remove],
             add: ToolbarAdd(
                 id: Self.addIdentifier, label: MenuCommands.File.newMachine.label,
                 primary: { [unowned self] in if let action = addCommand(for: store.page).action { _ = perform(action, with: nil) } }, menu: nil),
@@ -113,7 +114,7 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         command.eligible(from: content.selectedMachines, pending: store.pending, workloadExited: store.workloadExited)
     }
 
-    private func eligibleNames(_ command: MenuCommand) -> [String] {
+    func eligibleNames(_ command: MenuCommand) -> [String] {
         eligibleMachines(command).map(\.name)
     }
 
@@ -131,14 +132,12 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         guard window?.attachedSheet == nil else { return false }
         if item.itemIdentifier.rawValue == Self.addIdentifier { return addCommand(for: store.page).action != nil }
-        if item.itemIdentifier.rawValue == MenuCommands.Machine.remove.toolbarIdentifier, store.isRemoving { return false }
         return commandsByToolbarIdentifier[item.itemIdentifier.rawValue].map { !eligibleNames($0).isEmpty } ?? true
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard window?.attachedSheet == nil else { return false }
         if item.action == #selector(deleteSelection) { return canDeleteSelection }
-        if item.action == #selector(removeMachine), store.isRemoving { return false }
         return item.action.flatMap { commandsBySelector[$0] }.map { !eligibleNames($0).isEmpty } ?? true
     }
 
@@ -333,56 +332,71 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
         let names = names ?? eligibleNames(command)
         Task {
             let outcomes = await store.run(StatusWord.stopping, on: names) { try $0.machineStop(args: MachineStopArgs(time: timeout, machines: names)) }
-            report(outcomes, title: "Stopped \(outcomes.count - outcomes.failures.count) of \(outcomes.count) machines", failuresOnly: true)
+            report(outcomes, BatchReport(done: "Stopped"))
         }
     }
 
     @objc func removeMachine(_ sender: Any?) {
         let machines = eligibleMachines(MenuCommands.Machine.remove)
-        guard !machines.isEmpty, window?.attachedSheet == nil, !store.isRemoving else { return }
+        guard !machines.isEmpty, window?.attachedSheet == nil else { return }
         let names = machines.map(\.name)
         let running = machines.filter(\.isRunning).map(\.name)
+        let forcedByAlert = machines.count == 1 && !running.isEmpty
         let force = NSButton(checkboxWithTitle: "\(Arguments.machineRmForce.label): stop running machines first", target: nil, action: nil)
         force.setAccessibilityIdentifier("alert.remove-machine.force")
-        var info = "\(names.count == 1 ? "Its root disk is" : "Their root disks are") deleted. Named volumes and host folders are kept."
-        if names.count > 1 { info = "\(names.joined(separator: ", ")). \(info)" }
-        if !running.isEmpty { info += " \(running.joined(separator: ", ")) \(running.count == 1 ? "is" : "are") running." }
+        let text = Self.removalText(machines)
         let alert = AlertBuilder.destructive(
-            id: "remove-machine", message: names.count == 1 ? "Remove “\(names[0])”?" : "Remove \(names.count) machines?",
-            info: info, confirmTitle: MenuCommands.Machine.remove.label, accessory: running.isEmpty ? nil : force)
+            id: "remove-machine", message: text.message, info: text.info,
+            confirmTitle: forcedByAlert ? "\(Arguments.machineRmForce.label) \(MenuCommands.Machine.remove.label)" : MenuCommands.Machine.remove.label,
+            accessory: running.isEmpty || forcedByAlert ? nil : force)
         alert.beginSheetModal(for: window!) { [self] response in
             guard response == .alertSecondButtonReturn else { return }
-            let forced = force.state == .on
+            let forced = forcedByAlert || force.state == .on
             Task {
                 let outcomes = await store.removeMachines(names, force: forced)
-                report(outcomes, title: "Removed \(outcomes.count - outcomes.failures.count) of \(outcomes.count) machines", failuresOnly: false, removing: true)
+                let report = BatchReport(
+                    done: "Removed", cannot: "cannot be removed", showsSuccess: true,
+                    runningText: "It is running. Stop it, or remove with Force.", running: forced ? [] : Set(running))
+                self.report(outcomes, report)
             }
         }
     }
 
-    /// A batch of several targets gets the result sheet; one target's failure is an alert.
-    private func report(_ outcomes: [Outcome], title: String, failuresOnly: Bool, removing: Bool = false) {
-        guard let window else { return }
+    /// One running machine gets its own alert that names its volumes; any other selection gets the Force checkbox.
+    private static func removalText(_ machines: [MachineSummaryRecord]) -> (message: String, info: String) {
+        let kept = "Named volumes and host folders are kept."
+        if let machine = machines.first, machines.count == 1 {
+            guard machine.isRunning else { return ("Remove “\(machine.name)”?", "Its root disk is deleted. \(kept)") }
+            let volumes = machine.volumeNames
+            let keptVolumes = volumes.count == 1 ? "The volume \(volumes[0]) is kept." : "The volumes \(volumes.joined(separator: ", ")) are kept."
+            return ("“\(machine.name)” is running. Force stop and remove it?", "The root disk is deleted. \(volumes.isEmpty ? kept : keptVolumes)")
+        }
+        let running = machines.filter(\.isRunning).map(\.name)
+        var info = "\(machines.map(\.name).joined(separator: ", ")). Their root disks are deleted. \(kept)"
+        if !running.isEmpty { info += " \(running.joined(separator: ", ")) \(running.count == 1 ? "is" : "are") running." }
+        return ("Remove \(machines.count) machines?", info)
+    }
+
+    private func report(_ outcomes: [Outcome], _ report: BatchReport) {
         let failures = outcomes.failures
-        if outcomes.count > 1, outcomes.allSatisfy({ $0.target != nil }), !(failuresOnly && failures.isEmpty) {
-            let results = outcomes.map { BatchResult(target: $0.target!, error: $0.error.map { Self.resultText($0, removing: removing) }) }
-            BatchResultSheet.present(on: window, id: "batch-result", title: title, results: results)
+        if outcomes.count > 1, outcomes.allSatisfy({ $0.target != nil }), report.showsSuccess || !failures.isEmpty {
+            let results = outcomes.map { outcome in
+                BatchResult(
+                    target: outcome.target!, result: outcome.error == nil ? report.done : "Failed",
+                    error: outcome.error.map { report.runningInfo(of: outcome.target!, $0) ?? "\($0.headline). \($0.text)" } ?? "")
+            }
+            let title = "\(report.done) \(outcomes.count - failures.count) of \(outcomes.count) machines"
+            BatchResultSheet.present(on: window!, id: "batch-result", title: title, results: results)
             return
         }
         for problem in failures {
             var failed = PendingError(error: problem.error)
-            if removing, let target = problem.target {
-                failed.headline = "“\(target)” cannot be removed."
-                if problem.error.kind == .conflict { failed.info = Self.runningText }
+            if let target = problem.target, let cannot = report.cannot {
+                failed.headline = "“\(target)” \(cannot)."
+                failed.info = report.runningInfo(of: target, problem.error)
             }
             showError(failed)
         }
-    }
-
-    private static let runningText = "Not stopped: it is running. Stop it, or remove with Force."
-
-    private static func resultText(_ error: PlainError, removing: Bool) -> String {
-        removing && error.kind == .conflict ? runningText : "\(error.headline). \(error.text)"
     }
 
     private func perform(_ word: String?, on names: [String], startFailed: Bool = false, _ call: @escaping @Sendable (ClankerdEngine) throws -> [ClankerdFFI.Operation]) {
@@ -423,6 +437,19 @@ final class MainWindowController: NSWindowController, NSToolbarItemValidation, N
             // The alert's sheet is still attached while this runs.
             if response == .alertSecondButtonReturn, let name = failed.logsOf { Task { self?.presentLogs(of: name) } }
         }
+    }
+}
+
+/// How a batch of machines reports: the word for a success, and for a refusal because a machine was running.
+struct BatchReport {
+    let done: String
+    var cannot: String?
+    var showsSuccess = false
+    var runningText: String?
+    var running: Set<String> = []
+
+    func runningInfo(of target: String, _ error: PlainError) -> String? {
+        error.kind == .conflict && running.contains(target) ? runningText : nil
     }
 }
 

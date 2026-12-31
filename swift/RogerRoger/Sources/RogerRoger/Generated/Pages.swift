@@ -12,6 +12,7 @@ struct PageColumn {
     let id: String
     let title: String
     let derived: DerivedColumn?
+    let width: CGFloat?
 }
 
 struct PageRow {
@@ -54,12 +55,12 @@ enum SidebarPage: String, CaseIterable {
 
     var columns: [PageColumn] {
         switch self {
-        case .machines: [PageColumn(id: "name", title: "Name", derived: nil), PageColumn(id: "image", title: "Image", derived: nil), PageColumn(id: "status", title: "Status", derived: .statusWord), PageColumn(id: "cpus", title: "CPUs", derived: nil), PageColumn(id: "memory", title: "Memory", derived: nil), PageColumn(id: "network", title: "Network", derived: .networkName)]
-        case .running: [PageColumn(id: "name", title: "Name", derived: nil), PageColumn(id: "image", title: "Image", derived: nil), PageColumn(id: "status", title: "Status", derived: .statusWord), PageColumn(id: "cpus", title: "CPUs", derived: nil), PageColumn(id: "memory", title: "Memory", derived: nil), PageColumn(id: "network", title: "Network", derived: .networkName)]
-        case .templates: [PageColumn(id: "name", title: "Name", derived: nil), PageColumn(id: "image", title: "Image", derived: nil), PageColumn(id: "cpus", title: "CPUs", derived: nil), PageColumn(id: "memory", title: "Memory", derived: nil), PageColumn(id: "network", title: "Network", derived: nil)]
-        case .volumes: [PageColumn(id: "name", title: "Name", derived: nil), PageColumn(id: "size", title: "Size", derived: nil), PageColumn(id: "users", title: "Used By", derived: .users), PageColumn(id: "created", title: "Created", derived: nil)]
-        case .networks: [PageColumn(id: "name", title: "Name", derived: nil), PageColumn(id: "mode", title: "Mode", derived: nil), PageColumn(id: "ipv4", title: "IPv4", derived: nil), PageColumn(id: "ipv6", title: "IPv6", derived: nil), PageColumn(id: "members", title: "Machines", derived: .members)]
-        case .images: [PageColumn(id: "reference", title: "Reference", derived: nil), PageColumn(id: "id", title: "Image ID", derived: nil), PageColumn(id: "size", title: "Size", derived: nil), PageColumn(id: "pulled", title: "Pulled", derived: nil)]
+        case .machines: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "image", title: "Image", derived: nil, width: 90), PageColumn(id: "status", title: "Status", derived: .statusWord, width: 175), PageColumn(id: "cpus", title: "CPUs", derived: nil, width: 45), PageColumn(id: "memory", title: "Memory", derived: nil, width: 65), PageColumn(id: "network", title: "Network", derived: .networkName, width: 70)]
+        case .running: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "image", title: "Image", derived: nil, width: 90), PageColumn(id: "status", title: "Status", derived: .statusWord, width: 175), PageColumn(id: "cpus", title: "CPUs", derived: nil, width: 45), PageColumn(id: "memory", title: "Memory", derived: nil, width: 65), PageColumn(id: "network", title: "Network", derived: .networkName, width: 70)]
+        case .templates: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "image", title: "Image", derived: nil, width: nil), PageColumn(id: "cpus", title: "CPUs", derived: nil, width: nil), PageColumn(id: "memory", title: "Memory", derived: nil, width: nil), PageColumn(id: "network", title: "Network", derived: nil, width: nil)]
+        case .volumes: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "size", title: "Size", derived: nil, width: nil), PageColumn(id: "users", title: "Used By", derived: .users, width: nil), PageColumn(id: "created", title: "Created", derived: nil, width: nil)]
+        case .networks: [PageColumn(id: "name", title: "Name", derived: nil, width: nil), PageColumn(id: "mode", title: "Mode", derived: nil, width: nil), PageColumn(id: "ipv4", title: "IPv4", derived: nil, width: nil), PageColumn(id: "ipv6", title: "IPv6", derived: nil, width: nil), PageColumn(id: "members", title: "Machines", derived: .members, width: nil)]
+        case .images: [PageColumn(id: "reference", title: "Reference", derived: nil, width: nil), PageColumn(id: "id", title: "Image ID", derived: nil, width: nil), PageColumn(id: "size", title: "Size", derived: nil, width: nil), PageColumn(id: "pulled", title: "Pulled", derived: nil, width: nil)]
         }
     }
 
@@ -129,6 +130,7 @@ enum StatusWord {
     static let workloadExited = "Running — workload exited"
     static let starting = "Starting…"
     static let stopping = "Stopping…"
+    static let removing = "Removing…"
 
     static func word(for state: StateRecord) -> String {
         switch state.status {

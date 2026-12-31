@@ -21,7 +21,6 @@ struct Problem {
     let error: PlainError
 }
 
-/// One target's result of a batch; a call that failed as a whole has no target.
 struct Outcome {
     let target: String?
     let error: PlainError?
@@ -47,10 +46,12 @@ struct StartedMachine {
 extension MachineSummaryRecord {
     var isRunning: Bool { state.status == "running" }
 
+    var volumeNames: [String] {
+        hostConfig.mounts.compactMap { if case .volume(let volume, _) = $0 { volume } else { nil } }
+    }
+
     func uses(volume name: String) -> Bool {
-        hostConfig.mounts.contains { mount in
-            if case .volume(let volume, _) = mount { volume == name } else { false }
-        }
+        volumeNames.contains(name)
     }
 }
 
@@ -88,6 +89,7 @@ final class EngineStore {
     private(set) var resources = ResourceRecords()
     /// The rows are the current page's, loaded after it was shown.
     private(set) var isLoaded = false
+    /// A volume, network or image removal is running.
     private(set) var isRemoving = false
     /// A refresh has been running for a while, as when another process holds the image cache.
     private(set) var isLoadingSlowly = false
@@ -195,27 +197,34 @@ final class EngineStore {
         } catch {
             outcomes = [Outcome(target: nil, error: PlainError(error))]
         }
-        owned.forEach { pending[$0] = nil }
         await refreshInBackground()
+        owned.forEach { pending[$0] = nil }
         notify()
         return outcomes
     }
 
-    func remove(_ resource: DeletableResource, names: [String]) async -> [Problem] {
+    private func removing<T>(_ body: () async throws -> T) async rethrows -> T {
         isRemoving = true
-        defer { isRemoving = false }
-        return await run(nil, on: []) { try resource.remove(names, with: $0) }.failures
+        defer {
+            isRemoving = false
+            notify()
+        }
+        return try await body()
+    }
+
+    func remove(_ resource: DeletableResource, names: [String]) async -> [Problem] {
+        await removing { await run(nil, on: []) { try resource.remove(names, with: $0) }.failures }
     }
 
     func removeMachines(_ names: [String], force: Bool) async -> [Outcome] {
-        isRemoving = true
-        defer { isRemoving = false }
-        return await run(nil, on: []) { try $0.machineRm(args: MachineRmArgs(force: force, machines: names)) }
+        await run(StatusWord.removing, on: names) { try $0.machineRm(args: MachineRmArgs(force: force, machines: names)) }
     }
 
     func remove(_ removal: ImageRemoval, force: Bool) async throws -> ImageRemovalOutcome {
-        isRemoving = true
-        defer { isRemoving = false }
+        try await removing { try await removeImages(removal, force: force) }
+    }
+
+    private func removeImages(_ removal: ImageRemoval, force: Bool) async throws -> ImageRemovalOutcome {
         let operations = try await perform { try $0.imageRm(args: ImageRmArgs(force: force, images: removal.arguments)) }
         await refreshInBackground()
         var outcome = ImageRemovalOutcome()

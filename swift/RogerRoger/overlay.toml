@@ -10,6 +10,7 @@ refresh_interval = 10
 workload_exited = "Running — workload exited"
 starting = "Starting…"
 stopping = "Stopping…"
+removing = "Removing…"
 
 [status_words.state]
 created = "Created"
@@ -27,11 +28,11 @@ list = "machine.ls"
 args = { all = true }
 columns = [
     { id = "name", label = "Name", field = "name" },
-    { id = "image", label = "Image", field = "config.image" },
-    { id = "status", label = "Status", derived = "status_word" },
-    { id = "cpus", label = "CPUs", field = "host_config.cpus" },
-    { id = "memory", label = "Memory", field = "host_config.memory", format = "bytes" },
-    { id = "network", label = "Network", derived = "network_name" },
+    { id = "image", label = "Image", field = "config.image", width = 90 },
+    { id = "status", label = "Status", derived = "status_word", width = 175 },
+    { id = "cpus", label = "CPUs", field = "host_config.cpus", width = 45 },
+    { id = "memory", label = "Memory", field = "host_config.memory", format = "bytes", width = 65 },
+    { id = "network", label = "Network", derived = "network_name", width = 70 },
 ]
 
 [[pages]]
@@ -44,11 +45,11 @@ list = "machine.ls"
 args = { all = false }
 columns = [
     { id = "name", label = "Name", field = "name" },
-    { id = "image", label = "Image", field = "config.image" },
-    { id = "status", label = "Status", derived = "status_word" },
-    { id = "cpus", label = "CPUs", field = "host_config.cpus" },
-    { id = "memory", label = "Memory", field = "host_config.memory", format = "bytes" },
-    { id = "network", label = "Network", derived = "network_name" },
+    { id = "image", label = "Image", field = "config.image", width = 90 },
+    { id = "status", label = "Status", derived = "status_word", width = 175 },
+    { id = "cpus", label = "CPUs", field = "host_config.cpus", width = 45 },
+    { id = "memory", label = "Memory", field = "host_config.memory", format = "bytes", width = 65 },
+    { id = "network", label = "Network", derived = "network_name", width = 70 },
 ]
 
 [[pages]]
@@ -187,7 +188,7 @@ items = [
     { id = "reimage", label = "Reimage…", selector = "reimageMachine:", actions = ["machine.reimage"], selection = { statuses = ["created", "running", "exited", "dead"], exactly_one = true } },
     { id = "save_as_template", label = "Save as Template…", actions = ["machine.inspect", "network.inspect", "volume.inspect"] },
     { separator = true },
-    { id = "remove", label = "Remove", key = "cmd+backspace", selector = "removeMachine:", actions = ["machine.rm"], selection = { statuses = ["created", "running", "exited", "dead"] } },
+    { id = "remove", label = "Remove", selector = "removeMachine:", actions = ["machine.rm"], selection = { statuses = ["created", "running", "exited", "dead"] } },
 ]
 
 [[menus]]

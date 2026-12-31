@@ -129,7 +129,7 @@ pub fn forms(contract: &Contract, overlay: &Overlay) -> String {
 
 pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
     let mut out = String::from(HEADER);
-    out.push_str("\nimport ClankerdFFI\nimport Foundation\n\nenum DerivedColumn {\n    case statusWord, members, users, networkName\n}\n\nstruct PageColumn {\n    let id: String\n    let title: String\n    let derived: DerivedColumn?\n}\n\nstruct PageRow {\n    let key: String\n    var group = \"\"\n    let cells: [String: String]\n}\n\n");
+    out.push_str("\nimport ClankerdFFI\nimport Foundation\n\nenum DerivedColumn {\n    case statusWord, members, users, networkName\n}\n\nstruct PageColumn {\n    let id: String\n    let title: String\n    let derived: DerivedColumn?\n    let width: CGFloat?\n}\n\nstruct PageRow {\n    let key: String\n    var group = \"\"\n    let cells: [String: String]\n}\n\n");
     out.push_str("enum SidebarPage: String, CaseIterable {\n    case ");
     out.push_str(
         &overlay
@@ -168,10 +168,11 @@ pub fn pages(contract: &Contract, overlay: &Overlay) -> String {
             .iter()
             .map(|c| {
                 format!(
-                    "PageColumn(id: {}, title: {}, derived: {})",
+                    "PageColumn(id: {}, title: {}, derived: {}, width: {})",
                     literal(&c.id),
                     literal(&c.label),
-                    c.derived.map_or("nil", Derived::case)
+                    c.derived.map_or("nil", Derived::case),
+                    c.width.map_or("nil".to_owned(), |width| width.to_string())
                 )
             })
             .collect();
@@ -257,6 +258,7 @@ fn rows(contract: &Contract, page: &Page) -> String {
         field: page.key.clone(),
         argument: None,
         derived: None,
+        width: None,
         format: Format::Text,
     };
     let expand = page.expand.as_deref();
@@ -339,6 +341,7 @@ fn status_words(overlay: &Overlay) -> String {
         ("workloadExited", &words.workload_exited),
         ("starting", &words.starting),
         ("stopping", &words.stopping),
+        ("removing", &words.removing),
     ] {
         let _ = writeln!(out, "    static let {name} = {}", literal(text));
     }

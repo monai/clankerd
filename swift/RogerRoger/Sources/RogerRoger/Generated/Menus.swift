@@ -206,7 +206,7 @@ enum GeneratedMenus {
             item("Reimage…", id: "\(prefix).reimage", selector: Selector(("reimageMachine:"))),
             item("Save as Template…", id: "\(prefix).save_as_template"),
             NSMenuItem.separator(),
-            item("Remove", id: "\(prefix).remove", selector: Selector(("removeMachine:")), key: "\u{8}", modifiers: [.command]),
+            item("Remove", id: "\(prefix).remove", selector: Selector(("removeMachine:"))),
         ]
     }
 
