@@ -187,7 +187,8 @@ fn values(contract: &Contract, root: &Root, path: &str, format: Option<Inspector
     let kind = contract.results[path].kind;
     let render = |value: &str| -> String {
         use InspectorFormat::{
-            Bytes, Command, Count, Mount, NetworkMode, Route, Socket, StatusWord, Subnet, Time, Workload,
+            Bytes, Command, Count, Mount, NetworkMode, Route, Socket, StatusWord, Subnet, Time,
+            Workload,
         };
         match (kind, format) {
             (Kind::Integer, Some(Bytes)) => format!("Format.bytes({value})"),
