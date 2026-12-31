@@ -1,0 +1,373 @@
+{
+  "title": "S17 Stay in sync with the CLI (alpine:3.20)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "clankerd",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "clankerd"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "worker",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "defaults",
+      "write": {
+        "refreshInterval": 2
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "s17-step-1",
+      "title": "Before: clankerd runs and is selected; its inspector reads Running",
+      "criteria": "a/s17 step 1; ticket 05 Sync",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            [
+              "clankerd"
+            ]
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "count": 2,
+          "has": [
+            "clankerd",
+            "Running"
+          ],
+          "selected": [
+            "clankerd"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "worker",
+            "Created"
+          ]
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.status",
+          "equals": "Running"
+        }
+      ],
+      "show": [
+        "table.machines",
+        "inspector.machine.status"
+      ]
+    },
+    {
+      "id": "s17-step-2",
+      "title": "The CLI stops clankerd and creates a machine: within the refresh interval the rows update in place and the selection is kept",
+      "criteria": "a/s17 steps 2-3; ticket 05 Sync",
+      "do": [
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "stop",
+            "clankerd"
+          ]
+        },
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "create",
+            "--name",
+            "extra",
+            "alpine:3.20",
+            "sleep",
+            "3600"
+          ]
+        },
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "start",
+            "extra"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "~Stopped (exited"
+          ],
+          "selected": [
+            "clankerd"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "extra",
+            "Running"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "count": 3
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.status",
+          "contains": "Stopped (exited"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "exited"
+        }
+      ],
+      "show": [
+        "table.machines",
+        "inspector.machine.status"
+      ],
+      "timeout": 15
+    },
+    {
+      "id": "s17-step-3",
+      "title": "Reload: \u2318R shows a machine started by the CLI at once, with the interval set to its slowest",
+      "criteria": "a/s17 step 3; ticket 05 Sync (View \u25b8 Reload)",
+      "do": [
+        {
+          "op": "defaults",
+          "write": {
+            "refreshInterval": 60
+          }
+        },
+        {
+          "op": "relaunch"
+        },
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            [
+              "clankerd"
+            ]
+          ]
+        },
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "start",
+            "worker"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.view.reload"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "worker",
+            "Running"
+          ],
+          "selected": [
+            "clankerd"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "worker"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ],
+      "show": [
+        "table.machines"
+      ],
+      "timeout": 3
+    },
+    {
+      "id": "s17-step-3-slow",
+      "title": "A slow refresh: Updating\u2026 while another process holds a lock, the old list marked with its age",
+      "criteria": "a/s17 step 3",
+      "notProvable": "no CLI call holds the machine list's lock long enough to show Updating\u2026 under the fake; the design page marks it as needing verification on macOS"
+    },
+    {
+      "id": "s17-step-4",
+      "title": "Acting on stale state: a machine stopped outside the app already reads Stopped and Kill is disabled, so no stale Kill can be sent",
+      "criteria": "a/s17 step 4; ticket 05 Stale action",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            [
+              "extra"
+            ]
+          ]
+        },
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "stop",
+            "extra"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "extra",
+            "~Stopped (exited"
+          ],
+          "selected": [
+            "extra"
+          ]
+        },
+        {
+          "op": "disabled",
+          "id": "menu.machine.kill"
+        },
+        {
+          "op": "gone",
+          "id": "alert.error"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "extra"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "exited"
+        }
+      ],
+      "show": [
+        "table.machines"
+      ],
+      "timeout": 10
+    },
+    {
+      "id": "s17-step-4-conflict",
+      "title": "Acting on stale state: Kill sent in the window before the app reloads shows the plain conflict",
+      "criteria": "a/s17 step 4; ticket 05 Stale action",
+      "notProvable": "the app reloads within about 100 ms of a CLI stop (machine events), so no Kill can be sent on stale state; a frozen app resumes and reloads before the menu press lands"
+    },
+    {
+      "id": "s17-step-5",
+      "title": "Removed elsewhere: a selected machine removed by the CLI leaves the table and the inspector empties",
+      "criteria": "a/s17 step 5; ticket 05 Removed elsewhere",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            [
+              "extra"
+            ]
+          ]
+        },
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "rm",
+            "extra"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "hasNot": [
+            "extra"
+          ],
+          "count": 2
+        },
+        {
+          "op": "exists",
+          "id": "inspector.machine.empty"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "-a"
+          ],
+          "jq": "[.[].name]|sort|join(\",\")",
+          "equals": "clankerd,worker"
+        }
+      ],
+      "show": [
+        "table.machines",
+        "inspector"
+      ],
+      "timeout": 15
+    }
+  ]
+}

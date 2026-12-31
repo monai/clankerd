@@ -231,6 +231,10 @@ enum Ops {
             if let count = op["count"] as? Int, rows.count != count { throw Fail("\(table.id) has \(rows.count) rows, expected \(count): \(Table.describe(rows))") }
             if let has = op["has"] as? [String], Table.match(rows, has) == nil { throw Fail("no row of \(table.id) has \(has): \(Table.describe(rows))") }
             if let none = op["hasNot"] as? [String], Table.match(rows, none) != nil { throw Fail("a row of \(table.id) has \(none): \(Table.describe(rows))") }
+            if let selected = op["selectedSet"] as? [String] {
+                let names = Set(rows.filter(\.selected).map { $0.cellTexts.first ?? "" })
+                if names != Set(selected) { throw Fail("\(table.id) selection is \(names.sorted()), expected \(selected.sorted())") }
+            }
             if let selected = op["selected"] as? [String] {
                 let chosen = rows.filter(\.selected)
                 let names = chosen.map { $0.cellTexts.first ?? "" }

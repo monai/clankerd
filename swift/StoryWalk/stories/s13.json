@@ -1,0 +1,820 @@
+{
+  "title": "S13 Manage templates (alpine:3.20 stands in for the sandbox image)",
+  "setup": [
+    {
+      "op": "sh",
+      "cmd": "mkdir -p $R/src/a"
+    },
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "network",
+        "create",
+        "team"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "volume",
+        "create",
+        "--size",
+        "32G",
+        "clankerd-home"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "clankerd",
+        "--memory",
+        "8G",
+        "--network",
+        "team",
+        "--mount",
+        "type=volume,source=clankerd-home,target=/home/agent",
+        "--mount",
+        "type=bind,source=$R/src/a,target=/workspace",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "templates",
+      "templates": [
+        {
+          "name": "Debian scratch",
+          "pattern": "scratch-{n}",
+          "startAfterCreating": false,
+          "image": "alpine:3.20",
+          "cmd": [
+            "sleep",
+            "3600"
+          ],
+          "env": [],
+          "tty": false,
+          "interactive": false,
+          "cpus": 2,
+          "memory": 1073741824,
+          "pull": "missing",
+          "network": "scratch-net",
+          "networkSettings": {
+            "mode": "shared",
+            "subnets": []
+          },
+          "mounts": [],
+          "sockets": []
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s13-step-1",
+      "title": "New Template\u2026: + on Templates reads New Template\u2026 and opens the New Machine sheet's fields plus name pattern and Start after creating",
+      "criteria": "a/s13 step 1; ticket 12 Editor",
+      "do": [
+        {
+          "op": "click",
+          "id": "sidebar.templates"
+        },
+        {
+          "op": "press",
+          "role": "AXButton",
+          "in": "toolbar.add"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "toolbar.add",
+          "equals": "New Template\u2026"
+        },
+        {
+          "op": "value",
+          "role": "AXButton",
+          "in": "toolbar.add",
+          "equals": "New Template\u2026"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.template.edit"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.template.edit.tab.general"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.template.edit.tab.storage"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.template.edit.tab.network"
+        },
+        {
+          "op": "exists",
+          "id": "sheet.template.edit.tab.advanced"
+        },
+        {
+          "op": "exists",
+          "id": "template.edit.name"
+        },
+        {
+          "op": "exists",
+          "id": "template.edit.pattern"
+        },
+        {
+          "op": "exists",
+          "id": "template.edit.start"
+        },
+        {
+          "op": "exists",
+          "id": "machine.create.image"
+        },
+        {
+          "op": "exists",
+          "id": "machine.create.memory"
+        },
+        {
+          "op": "disabled",
+          "id": "sheet.template.edit.confirm"
+        },
+        {
+          "op": "rows",
+          "table": "table.templates",
+          "count": 1,
+          "has": [
+            "Debian scratch"
+          ]
+        }
+      ],
+      "show": [
+        "sheet.template.edit",
+        "table.templates"
+      ]
+    },
+    {
+      "id": "s13-step-2",
+      "title": "The editor is the New Machine sheet: name Agent sandbox, pattern sandbox-{n}, image and memory 8G with the parsed bytes",
+      "criteria": "a/s13 step 2; ticket 12 Editor",
+      "do": [
+        {
+          "op": "type",
+          "id": "template.edit.name",
+          "text": "Agent sandbox"
+        },
+        {
+          "op": "type",
+          "id": "template.edit.pattern",
+          "text": "sandbox-{n}"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.image",
+          "text": "alpine:3.20"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.memory",
+          "text": "8G"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "8 GiB (8,589,934,592 bytes)",
+          "in": "sheet.template.edit"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.template.edit.confirm"
+        },
+        {
+          "op": "value",
+          "id": "template.edit.pattern",
+          "equals": "sandbox-{n}"
+        }
+      ],
+      "show": [
+        "sheet.template.edit"
+      ]
+    },
+    {
+      "id": "s13-step-3",
+      "title": "Storage and Network are saved too: a volume row and the network team; Save selects the new template, and Edit shows them again",
+      "criteria": "a/s13 step 3; ticket 12 Editor",
+      "do": [
+        {
+          "op": "click",
+          "id": "sheet.template.edit.tab.storage"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Add Row",
+          "in": "machine.create.mount"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "Add Volume"
+        },
+        {
+          "op": "type",
+          "id": "source",
+          "text": "clankerd-home"
+        },
+        {
+          "op": "type",
+          "id": "target",
+          "text": "/home/agent"
+        },
+        {
+          "op": "type",
+          "id": "volume-size",
+          "text": "16G"
+        },
+        {
+          "op": "click",
+          "id": "sheet.template.edit.tab.network"
+        },
+        {
+          "op": "type",
+          "id": "template.edit.network",
+          "text": "team"
+        },
+        {
+          "op": "press",
+          "id": "sheet.template.edit.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "sheet.template.edit"
+        },
+        {
+          "op": "rows",
+          "table": "table.templates",
+          "count": 2,
+          "has": [
+            "Agent sandbox",
+            "alpine:3.20",
+            "sandbox-{n}",
+            "8 GiB",
+            "team",
+            "1"
+          ],
+          "selected": [
+            "Agent sandbox"
+          ]
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '.[]|select(.name==\"Agent sandbox\")|.network' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "equals": "team"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "menu",
+              "id": "menu.edit.edit_template"
+            },
+            {
+              "op": "click",
+              "id": "sheet.template.edit.tab.storage"
+            }
+          ],
+          "expect": [
+            {
+              "op": "value",
+              "id": "source",
+              "equals": "clankerd-home"
+            },
+            {
+              "op": "value",
+              "id": "target",
+              "equals": "/home/agent"
+            },
+            {
+              "op": "value",
+              "id": "volume-size",
+              "equals": "16G"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "click",
+              "id": "sheet.template.edit.tab.network"
+            }
+          ],
+          "expect": [
+            {
+              "op": "value",
+              "id": "machine.create.network",
+              "equals": "team"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.template.edit.cancel"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.template.edit"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "table.templates"
+      ]
+    },
+    {
+      "id": "s13-step-4",
+      "title": "Edit: memory 12G; Save changes the template row and the store file",
+      "criteria": "a/s13 step 4; ticket 12 Edit",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.edit.edit_template"
+        },
+        {
+          "op": "click",
+          "id": "sheet.template.edit.tab.general"
+        },
+        {
+          "op": "type",
+          "id": "machine.create.memory",
+          "text": "12G"
+        },
+        {
+          "op": "press",
+          "id": "sheet.template.edit.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "sheet.template.edit"
+        },
+        {
+          "op": "rows",
+          "table": "table.templates",
+          "has": [
+            "Agent sandbox",
+            "12 GiB"
+          ]
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '.[]|select(.name==\"Agent sandbox\")|.memory' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "equals": "12884901888"
+        }
+      ],
+      "show": [
+        "table.templates"
+      ]
+    },
+    {
+      "id": "s13-step-5",
+      "title": "Rename: Debian scratch becomes Debian throwaway in the table and the store file",
+      "criteria": "a/s13 step 5; ticket 12 Rename",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.templates",
+          "rows": [
+            [
+              "Debian scratch"
+            ]
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.edit.rename"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.rename-template"
+        },
+        {
+          "op": "value",
+          "id": "template.name",
+          "equals": "Debian scratch"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "template.name",
+              "text": "Debian throwaway"
+            },
+            {
+              "op": "press",
+              "id": "alert.rename-template.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.rename-template"
+            },
+            {
+              "op": "rows",
+              "table": "table.templates",
+              "has": [
+                "Debian throwaway"
+              ],
+              "selected": [
+                "Debian throwaway"
+              ]
+            },
+            {
+              "op": "rows",
+              "table": "table.templates",
+              "hasNot": [
+                "Debian scratch"
+              ]
+            },
+            {
+              "op": "sh",
+              "cmd": "jq -r '[.[].name]|sort|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "equals": "Agent sandbox,Debian throwaway"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "table.templates"
+      ]
+    },
+    {
+      "id": "s13-step-6",
+      "title": "Duplicate: \u2318D on Agent sandbox adds a copy with the same settings",
+      "criteria": "a/s13 step 6; ticket 12 Duplicate",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.templates",
+          "rows": [
+            [
+              "Agent sandbox"
+            ]
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.edit.duplicate"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.templates",
+          "count": 3,
+          "has": [
+            "Agent sandbox copy",
+            "alpine:3.20",
+            "12 GiB",
+            "team"
+          ]
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '[.[].name]|sort|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+          "equals": "Agent sandbox,Agent sandbox copy,Debian throwaway"
+        }
+      ],
+      "show": [
+        "table.templates"
+      ]
+    },
+    {
+      "id": "s13-step-7",
+      "title": "Delete: the alert names the template and says machines are not affected; confirming removes it from table and file",
+      "criteria": "a/s13 step 7; ticket 12 Delete",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.templates",
+          "rows": [
+            [
+              "Debian throwaway"
+            ]
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.edit.delete"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.delete-template"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Delete the template \u201cDebian throwaway\u201d?",
+          "in": "alert.delete-template"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Machines created from it are not affected.",
+          "in": "alert.delete-template"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "key",
+              "keys": "return"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.delete-template"
+            },
+            {
+              "op": "rows",
+              "table": "table.templates",
+              "has": [
+                "Debian throwaway"
+              ]
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "menu",
+              "id": "menu.edit.delete"
+            },
+            {
+              "op": "press",
+              "id": "alert.delete-template.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.delete-template"
+            },
+            {
+              "op": "rows",
+              "table": "table.templates",
+              "hasNot": [
+                "Debian throwaway"
+              ],
+              "count": 2
+            },
+            {
+              "op": "sh",
+              "cmd": "jq -r '[.[].name]|sort|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "equals": "Agent sandbox,Agent sandbox copy"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "alert.delete-template",
+        "table.templates"
+      ]
+    },
+    {
+      "id": "s13-step-8",
+      "title": "Save as Template from clankerd (network team, volume clankerd-home at 32G): the template keeps image, memory, mounts, network and the volume size",
+      "criteria": "a/s13 step 8; a/s02 step 12; ticket 12 Save as Template",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.templates",
+          "rows": [
+            [
+              "Agent sandbox"
+            ],
+            [
+              "Agent sandbox copy"
+            ]
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.edit.delete"
+        },
+        {
+          "op": "press",
+          "id": "alert.delete-template.confirm"
+        },
+        {
+          "op": "click",
+          "id": "sidebar.machines"
+        },
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            [
+              "clankerd"
+            ]
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.machine.save_as_template"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.save-template"
+        },
+        {
+          "op": "exists",
+          "id": "template.name"
+        },
+        {
+          "op": "exists",
+          "role": "AXButton",
+          "title": "Edit All Settings\u2026"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "type",
+              "id": "template.name",
+              "text": "Agent sandbox"
+            },
+            {
+              "op": "press",
+              "id": "alert.save-template.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.save-template"
+            },
+            {
+              "op": "rows",
+              "table": "table.templates",
+              "count": 1,
+              "has": [
+                "Agent sandbox",
+                "alpine:3.20",
+                "8 GiB",
+                "team"
+              ],
+              "selected": [
+                "Agent sandbox"
+              ]
+            },
+            {
+              "op": "sh",
+              "cmd": "jq -r '.[0].image' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "equals": "alpine:3.20"
+            },
+            {
+              "op": "sh",
+              "cmd": "jq -r '.[0].memory' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "equals": "8589934592"
+            },
+            {
+              "op": "sh",
+              "cmd": "jq -r '.[0].mounts|length' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "equals": "2"
+            },
+            {
+              "op": "sh",
+              "cmd": "jq -r '.[0].network' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "equals": "team"
+            },
+            {
+              "op": "sh",
+              "cmd": "jq -r '.[0].networkSettings.mode' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "equals": "shared"
+            },
+            {
+              "op": "sh",
+              "cmd": "jq -r '[.[0].mounts[]|select(.kind==\"volume\")|.size]|map(tostring)|join(\",\")' \"$HOME/Library/Application Support/io.clankerd.rogerroger.dev/templates.json\"",
+              "equals": "34359738368"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "network",
+            "inspect",
+            "team"
+          ],
+          "jq": ".[0].mode",
+          "equals": "shared"
+        },
+        {
+          "args": [
+            "volume",
+            "inspect",
+            "clankerd-home"
+          ],
+          "jq": ".[0].disk_size",
+          "equals": "34359738368"
+        }
+      ],
+      "show": [
+        "table.templates"
+      ]
+    },
+    {
+      "id": "s13-step-8-plus",
+      "title": "On Templates the \u25be beside + offers New Template from Machine \u25b8 with the machines; picking one opens Save as Template",
+      "criteria": "ticket 12 What to build (Templates page)",
+      "do": [
+        {
+          "op": "click",
+          "role": "AXMenuButton",
+          "in": "toolbar.add"
+        },
+        {
+          "op": "click",
+          "role": "AXMenuItem",
+          "title": "New Template from Machine"
+        },
+        {
+          "op": "press",
+          "role": "AXMenuItem",
+          "title": "clankerd"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.save-template"
+        },
+        {
+          "op": "exists",
+          "id": "template.name"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.save-template.cancel"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.save-template"
+            },
+            {
+              "op": "rows",
+              "table": "table.templates",
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "show": [
+        "alert.save-template"
+      ]
+    }
+  ]
+}

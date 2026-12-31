@@ -1,0 +1,469 @@
+{
+  "title": "S16 Settings: refresh interval, registries, folders and the helper pane (alpine:3.20)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "sh",
+      "cmd": "mkdir -p $R/alt-state"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s16-step-1",
+      "title": "General: the refresh interval is set to 2 seconds; a machine started by the CLI shows Running without \u2318R",
+      "criteria": "a/s16 step 1; ticket 13 Settings General",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.app.settings"
+        },
+        {
+          "op": "choose",
+          "id": "settings.general.refresh_interval",
+          "item": "2 seconds",
+          "in": "settings"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "settings.general.refresh_interval",
+          "equals": "2 seconds"
+        },
+        {
+          "op": "sh",
+          "cmd": "defaults read io.clankerd.rogerroger.dev refreshInterval",
+          "equals": "2"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "key",
+              "keys": "cmd+w"
+            },
+            {
+              "op": "cli",
+              "args": [
+                "machine",
+                "create",
+                "--name",
+                "w",
+                "alpine:3.20",
+                "sleep",
+                "3600"
+              ]
+            },
+            {
+              "op": "cli",
+              "args": [
+                "machine",
+                "start",
+                "w"
+              ]
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "settings"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "w",
+                "Running"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "w"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ],
+      "show": [
+        "settings",
+        "table.machines"
+      ],
+      "timeout": 8
+    },
+    {
+      "id": "s16-step-2",
+      "title": "Registries: add localhost:5001; it survives a relaunch",
+      "criteria": "a/s16 step 2; ticket 13 Registries",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.app.settings"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Registries",
+          "in": "settings"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Add Row",
+          "in": "settings.registries.list"
+        },
+        {
+          "op": "type",
+          "role": "AXTextField",
+          "in": "settings.registries.list",
+          "text": "localhost:5001"
+        },
+        {
+          "op": "key",
+          "keys": "return"
+        }
+      ],
+      "expect": [
+        {
+          "op": "sh",
+          "cmd": "defaults read io.clankerd.rogerroger.dev insecureRegistries | tr -d ' \\n()\\\"'",
+          "equals": "localhost:5001"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "relaunch"
+            },
+            {
+              "op": "menu",
+              "id": "menu.app.settings"
+            },
+            {
+              "op": "click",
+              "role": "AXButton",
+              "title": "Registries",
+              "in": "settings"
+            }
+          ],
+          "expect": [
+            {
+              "op": "rows",
+              "table": "settings.registries.list",
+              "count": 1,
+              "has": [
+                "localhost:5001"
+              ]
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "key",
+              "keys": "cmd+w"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "settings"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "settings.registries.list"
+      ],
+      "timeout": 20
+    },
+    {
+      "id": "s16-step-2-pull",
+      "title": "Registries: the engine uses it; an app pull of localhost:5001/none:latest fails over plain HTTP (the text is recorded)",
+      "criteria": "a/s16 step 2; ticket 13 Registries",
+      "do": [
+        {
+          "op": "click",
+          "id": "sidebar.images"
+        },
+        {
+          "op": "press",
+          "id": "toolbar.add"
+        },
+        {
+          "op": "type",
+          "id": "image.pull.image",
+          "text": "localhost:5001/none:latest"
+        },
+        {
+          "op": "press",
+          "id": "sheet.image.pull.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "sheet.image.pull.error",
+          "contains": "http://localhost:5001/"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.image.pull.cancel"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.image.pull"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "sheet.image.pull"
+      ],
+      "timeout": 40
+    },
+    {
+      "id": "s16-step-3",
+      "title": "Advanced: a new state folder empties the table; a machine made in the app lands in that folder",
+      "criteria": "a/s16 step 3; ticket 13 Advanced",
+      "do": [
+        {
+          "op": "click",
+          "id": "sidebar.machines"
+        },
+        {
+          "op": "menu",
+          "id": "menu.app.settings"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Advanced",
+          "in": "settings"
+        },
+        {
+          "op": "type",
+          "id": "settings.advanced.state_dir",
+          "text": "$R/alt-state"
+        },
+        {
+          "op": "key",
+          "keys": "return"
+        },
+        {
+          "op": "key",
+          "keys": "cmd+w"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "settings"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "count": 0
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "menu",
+              "id": "menu.file.new_machine"
+            },
+            {
+              "op": "type",
+              "id": "machine.create.name",
+              "text": "alt-1"
+            },
+            {
+              "op": "type",
+              "id": "machine.create.image",
+              "text": "alpine:3.20"
+            },
+            {
+              "op": "press",
+              "id": "sheet.machine.create.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.machine.create"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "alt-1"
+              ]
+            },
+            {
+              "op": "sh",
+              "cmd": "CLANKERD_STATE_DIR=$R/alt-state \"$VMCTL\" machine ls -a --output json | jq -r '[.[].name]|join(\",\")'",
+              "equals": "alt-1"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "-a"
+          ],
+          "jq": "[.[].name]|join(\",\")",
+          "equals": "w"
+        }
+      ],
+      "show": [
+        "table.machines"
+      ],
+      "timeout": 60
+    },
+    {
+      "id": "s16-step-3-reset",
+      "title": "Advanced: Restore Defaults brings the default folder and its machines back",
+      "criteria": "a/s16 step 3; ticket 13 Advanced",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.app.settings"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "General",
+          "in": "settings"
+        },
+        {
+          "op": "press",
+          "id": "settings.general.restore"
+        },
+        {
+          "op": "key",
+          "keys": "cmd+w"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "settings"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "count": 1,
+          "has": [
+            "w"
+          ]
+        },
+        {
+          "op": "sh",
+          "cmd": "defaults read io.clankerd.rogerroger.dev stateDir 2>&1 | grep -c 'does not exist'",
+          "equals": "1"
+        }
+      ],
+      "timeout": 20
+    },
+    {
+      "id": "s16-step-4",
+      "title": "Network Helper pane: status, installed version and app version (helper not installed)",
+      "criteria": "a/s16 step 4; ticket 13 Network helper pane",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.app.settings"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Network Helper",
+          "in": "settings"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "helper.status",
+          "equals": "Not installed",
+          "in": "settings"
+        },
+        {
+          "op": "value",
+          "id": "helper.installed_version",
+          "equals": "\u2014",
+          "in": "settings"
+        },
+        {
+          "op": "value",
+          "id": "helper.app_version",
+          "matches": "^[0-9]+\\.[0-9]+\\.[0-9]+",
+          "in": "settings"
+        },
+        {
+          "op": "value",
+          "id": "helper.reinstall",
+          "equals": "Install\u2026",
+          "in": "settings"
+        },
+        {
+          "op": "disabled",
+          "id": "helper.restart"
+        },
+        {
+          "op": "disabled",
+          "id": "helper.uninstall"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Without it, machines with a network cannot start.",
+          "in": "settings"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "key",
+              "keys": "cmd+w"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "settings"
+            }
+          ]
+        }
+      ],
+      "show": [
+        "settings"
+      ]
+    }
+  ]
+}

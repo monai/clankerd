@@ -193,6 +193,8 @@ final class Walk {
             for app in NSWorkspace.shared.runningApplications where app.bundleIdentifier == ctx.bundleID { app.forceTerminate() }
             usleep(500_000)
             try launch()
+        } else if op["op"] as? String == "defaults" {
+            try setup(op)
         } else {
             try Ops.run(op, ctx)
         }

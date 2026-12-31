@@ -1,0 +1,525 @@
+{
+  "title": "S15 Clean up: the running worker, then its volume, network and image (alpine:3.20)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "network",
+        "create",
+        "team"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "volume",
+        "create",
+        "--size",
+        "32G",
+        "data"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "worker",
+        "--network",
+        "team",
+        "--mount",
+        "type=volume,source=data,target=/data",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "worker"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "sandbox",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s15-step-1",
+      "title": "Remove the running machine: the alert offers Force Remove and says the volume data is kept; Return cancels it",
+      "criteria": "a/s15 step 1; ticket 11 Remove running",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            [
+              "worker"
+            ]
+          ]
+        },
+        {
+          "op": "key",
+          "keys": "cmd+delete"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.remove-machine"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "\u201cworker\u201d is running. Force stop and remove it?",
+          "in": "alert.remove-machine"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "The root disk is deleted. The volume data is kept.",
+          "in": "alert.remove-machine"
+        },
+        {
+          "op": "exists",
+          "role": "AXButton",
+          "title": "Force Remove",
+          "in": "alert.remove-machine"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "key",
+              "keys": "return"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.remove-machine"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "worker",
+                "Running"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "worker"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ],
+      "show": [
+        "alert.remove-machine"
+      ]
+    },
+    {
+      "id": "s15-step-1-force",
+      "title": "Force Remove: the machine goes and its volume stays",
+      "criteria": "a/s15 step 1; ticket 11 Remove running",
+      "do": [
+        {
+          "op": "key",
+          "keys": "cmd+delete"
+        },
+        {
+          "op": "press",
+          "id": "alert.remove-machine.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "alert.remove-machine"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "hasNot": [
+            "worker"
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "-a"
+          ],
+          "jq": "[.[].name]|join(\",\")",
+          "equals": "sandbox"
+        },
+        {
+          "args": [
+            "volume",
+            "ls"
+          ],
+          "jq": "[.[].name]|join(\",\")",
+          "equals": "data"
+        }
+      ]
+    },
+    {
+      "id": "s15-step-2",
+      "title": "Then the volume: data shows no user; the alert warns about permanent deletion",
+      "criteria": "a/s15 step 2; ticket 11 Cleanup walk",
+      "do": [
+        {
+          "op": "click",
+          "id": "sidebar.volumes"
+        },
+        {
+          "op": "select",
+          "table": "table.volumes",
+          "rows": [
+            [
+              "data"
+            ]
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.edit.delete"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.volumes",
+          "has": [
+            "data",
+            "32 GiB",
+            "\u2014"
+          ]
+        },
+        {
+          "op": "exists",
+          "id": "alert.delete-volume"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Delete the volume \u201cdata\u201d?",
+          "in": "alert.delete-volume"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "All data on it is permanently deleted. You can\u2019t undo this.",
+          "in": "alert.delete-volume"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.delete-volume.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.delete-volume"
+            },
+            {
+              "op": "rows",
+              "table": "table.volumes",
+              "count": 0
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "volume",
+            "ls"
+          ],
+          "jq": "length",
+          "equals": "0"
+        }
+      ],
+      "show": [
+        "alert.delete-volume"
+      ]
+    },
+    {
+      "id": "s15-step-3",
+      "title": "Then the network: team has no machines; the alert says so",
+      "criteria": "a/s15 step 3; ticket 11 Cleanup walk",
+      "do": [
+        {
+          "op": "click",
+          "id": "sidebar.networks"
+        },
+        {
+          "op": "select",
+          "table": "table.networks",
+          "rows": [
+            [
+              "team"
+            ]
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.edit.delete"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.networks",
+          "has": [
+            "team",
+            "Shared",
+            "0"
+          ]
+        },
+        {
+          "op": "exists",
+          "id": "alert.delete-network"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Delete the network \u201cteam\u201d?",
+          "in": "alert.delete-network"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "No machine uses it.",
+          "in": "alert.delete-network"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.delete-network.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.delete-network"
+            },
+            {
+              "op": "rows",
+              "table": "table.networks",
+              "hasNot": [
+                "team"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "network",
+            "ls"
+          ],
+          "jq": "[.[].name]|index(\"team\")|tostring",
+          "equals": "null"
+        }
+      ],
+      "show": [
+        "alert.delete-network"
+      ]
+    },
+    {
+      "id": "s15-step-4",
+      "title": "Then the image: the alert says existing machines keep working",
+      "criteria": "a/s15 step 4; ticket 11 Cleanup walk",
+      "do": [
+        {
+          "op": "click",
+          "id": "sidebar.images"
+        },
+        {
+          "op": "select",
+          "table": "table.images",
+          "rows": [
+            [
+              "docker.io/library/alpine:3.20"
+            ]
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.edit.delete"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.remove-image"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Remove \u201cdocker.io/library/alpine:3.20\u201d?",
+          "in": "alert.remove-image"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "The machine sandbox was created from it and keeps working.",
+          "in": "alert.remove-image"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.remove-image.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.remove-image"
+            },
+            {
+              "op": "rows",
+              "table": "table.images",
+              "count": 0
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "image",
+            "ls"
+          ],
+          "jq": "length",
+          "equals": "0"
+        },
+        {
+          "args": [
+            "machine",
+            "ls",
+            "-a"
+          ],
+          "jq": "[.[].name]|join(\",\")",
+          "equals": "sandbox"
+        }
+      ],
+      "show": [
+        "alert.remove-image"
+      ]
+    },
+    {
+      "id": "s15-step-5",
+      "title": "Optional: View \u25b8 Customize Toolbar\u2026 offers Remove in the palette; the default toolbar has no Remove",
+      "criteria": "a/s15 step 5; ticket 11 Customize",
+      "do": [
+        {
+          "op": "click",
+          "id": "sidebar.machines"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "toolbar.machine.remove"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "menu",
+              "id": "menu.view.customize_toolbar"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "role": "AXSheet"
+            },
+            {
+              "op": "exists",
+              "role": "AXImage",
+              "title": "Remove toolbar item"
+            },
+            {
+              "op": "exists",
+              "role": "AXImage",
+              "title": "Kill toolbar item"
+            },
+            {
+              "op": "gone",
+              "role": "AXImage",
+              "title": "Delete toolbar item"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "press",
+              "role": "AXButton",
+              "title": "Done"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "role": "AXImage",
+              "title": "Remove toolbar item"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s15-step-5-drag",
+      "title": "Dragging Remove into the center area adds toolbar.machine.remove",
+      "criteria": "a/s15 step 5; ticket 11 Customize",
+      "notProvable": "synthetic mouse drags (CGEvent from the walk, and the VM pointer) do not start the toolbar palette's drag session; ticket 11 verified it by hand"
+    }
+  ]
+}

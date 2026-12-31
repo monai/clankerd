@@ -1,0 +1,387 @@
+{
+  "title": "S16 Network Helper pane: install, restart, version mismatch, reinstall, uninstall",
+  "superuser": true,
+  "cleanup": [
+    {
+      "op": "helper",
+      "state": "absent"
+    }
+  ],
+  "setup": [
+    {
+      "op": "helper",
+      "state": "absent"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s16-helper-1",
+      "title": "Install from the pane: the status reads Installed and running and the versions match",
+      "criteria": "a/s16 step 4; ticket 13 Network helper pane (Reinstall)",
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.app.settings"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Network Helper",
+          "in": "settings"
+        },
+        {
+          "op": "press",
+          "id": "helper.reinstall"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.helper-install"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "administrator password",
+          "in": "alert.helper-install"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.helper-install.confirm"
+            },
+            {
+              "op": "admin",
+              "action": "submit"
+            }
+          ],
+          "expect": [
+            {
+              "op": "value",
+              "id": "helper.status",
+              "equals": "Installed and running",
+              "in": "settings"
+            },
+            {
+              "op": "value",
+              "id": "helper.installed_version",
+              "equalsOutputOf": "\"$VMCTL\" helper status --output json | jq -j .version",
+              "in": "settings"
+            },
+            {
+              "op": "value",
+              "id": "helper.reinstall",
+              "equals": "Reinstall\u2026",
+              "in": "settings"
+            },
+            {
+              "op": "enabled",
+              "id": "helper.restart"
+            },
+            {
+              "op": "enabled",
+              "id": "helper.uninstall"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "helper",
+            "status"
+          ],
+          "jq": "\"\\(.installed) \\(.running) \\(.matches)\"",
+          "equals": "true true true"
+        }
+      ],
+      "show": [
+        "settings"
+      ],
+      "timeout": 60
+    },
+    {
+      "id": "s16-helper-2",
+      "title": "Restart asks first; after confirming, the helper still runs",
+      "criteria": "a/s16 step 5; ticket 13 Network helper pane (Restart)",
+      "do": [
+        {
+          "op": "press",
+          "id": "helper.restart"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.helper-restart"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Restart the network helper?",
+          "in": "alert.helper-restart"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Running machines lose networking until each is stopped and started.",
+          "in": "alert.helper-restart"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "key",
+              "keys": "return"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.helper-restart"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "helper.restart"
+            },
+            {
+              "op": "press",
+              "id": "alert.helper-restart.confirm"
+            },
+            {
+              "op": "admin",
+              "action": "submit"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.helper-restart"
+            },
+            {
+              "op": "value",
+              "id": "helper.status",
+              "equals": "Installed and running",
+              "in": "settings"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "helper",
+            "status"
+          ],
+          "jq": "\"\\(.installed) \\(.running)\"",
+          "equals": "true true"
+        }
+      ],
+      "show": [
+        "settings"
+      ],
+      "timeout": 60
+    },
+    {
+      "id": "s16-helper-3",
+      "title": "Version mismatch: an installed helper that reports another version shows both versions and the Reinstall fix",
+      "criteria": "ticket 13 Version mismatch",
+      "do": [
+        {
+          "op": "sh",
+          "cmd": "P=/Library/PrivilegedHelperTools/$(ls /Library/PrivilegedHelperTools | grep -i network | head -1); printf '#!/bin/sh\\necho \"clankerd-network 9.9.9 (dev)\"\\n' > /tmp/rr-shim && chmod 755 /tmp/rr-shim && printf '%s\\n' \"$STORYWALK_ADMIN_PASSWORD\" | sudo -S -p '' cp /tmp/rr-shim \"$P\""
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "General",
+          "in": "settings"
+        },
+        {
+          "op": "click",
+          "role": "AXButton",
+          "title": "Network Helper",
+          "in": "settings"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "helper.status",
+          "equals": "Installed and running, version mismatch",
+          "in": "settings"
+        },
+        {
+          "op": "value",
+          "id": "helper.installed_version",
+          "equals": "9.9.9",
+          "in": "settings"
+        },
+        {
+          "op": "value",
+          "id": "helper.app_version",
+          "matches": "^[0-9]+\\.[0-9]+\\.[0-9]+",
+          "in": "settings"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Reinstall to update it.",
+          "in": "settings"
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "helper",
+            "status"
+          ],
+          "jq": ".matches",
+          "equals": "false"
+        }
+      ],
+      "show": [
+        "settings"
+      ],
+      "timeout": 30
+    },
+    {
+      "id": "s16-helper-3-fix",
+      "title": "Reinstall fixes the mismatch",
+      "criteria": "ticket 13 Version mismatch",
+      "do": [
+        {
+          "op": "press",
+          "id": "helper.reinstall"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.helper-reinstall"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.helper-reinstall.confirm"
+            },
+            {
+              "op": "admin",
+              "action": "submit"
+            }
+          ],
+          "expect": [
+            {
+              "op": "value",
+              "id": "helper.status",
+              "equals": "Installed and running",
+              "in": "settings"
+            },
+            {
+              "op": "value",
+              "id": "helper.installed_version",
+              "equalsOutputOf": "\"$VMCTL\" helper status --output json | jq -j .version",
+              "in": "settings"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "helper",
+            "status"
+          ],
+          "jq": ".matches",
+          "equals": "true"
+        }
+      ],
+      "show": [
+        "settings"
+      ],
+      "timeout": 60
+    },
+    {
+      "id": "s16-helper-4",
+      "title": "Uninstall: through the admin prompt the status reads Not installed and nothing stays registered",
+      "criteria": "a/s16 step 4; ticket 13 Network helper pane (Uninstall) and Restore",
+      "do": [
+        {
+          "op": "press",
+          "id": "helper.uninstall"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.helper-uninstall"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Uninstall the network helper?",
+          "in": "alert.helper-uninstall"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.helper-uninstall.confirm"
+            },
+            {
+              "op": "admin",
+              "action": "submit"
+            }
+          ],
+          "expect": [
+            {
+              "op": "value",
+              "id": "helper.status",
+              "equals": "Not installed",
+              "in": "settings"
+            },
+            {
+              "op": "value",
+              "id": "helper.installed_version",
+              "equals": "\u2014",
+              "in": "settings"
+            },
+            {
+              "op": "value",
+              "id": "helper.reinstall",
+              "equals": "Install\u2026",
+              "in": "settings"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "helper",
+            "status"
+          ],
+          "jq": "\"\\(.installed) \\(.running)\"",
+          "equals": "false false"
+        }
+      ],
+      "show": [
+        "settings"
+      ],
+      "timeout": 60
+    }
+  ]
+}

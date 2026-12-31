@@ -1,0 +1,592 @@
+{
+  "title": "S14 Act on many at once (alpine:3.20)",
+  "setup": [
+    {
+      "op": "cli",
+      "args": [
+        "image",
+        "pull",
+        "alpine:3.20"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "m1",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "m2",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "m3",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "create",
+        "--name",
+        "m4",
+        "alpine:3.20",
+        "sleep",
+        "3600"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "m1"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "m2"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "m3"
+      ]
+    },
+    {
+      "op": "cli",
+      "args": [
+        "machine",
+        "start",
+        "m4"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "s14-step-1",
+      "title": "Select three: the table reports three selected rows; Stop is enabled, Shell and the single-machine items are not",
+      "criteria": "a/s14 step 1; ticket 11 multi-select",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            [
+              "m1"
+            ],
+            [
+              "m2"
+            ],
+            [
+              "m3"
+            ]
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "count": 4,
+          "selectedSet": [
+            "m1",
+            "m2",
+            "m3"
+          ]
+        },
+        {
+          "op": "enabled",
+          "id": "toolbar.machine.stop"
+        },
+        {
+          "op": "disabled",
+          "id": "toolbar.machine.shell"
+        },
+        {
+          "op": "disabled",
+          "id": "menu.machine.edit"
+        },
+        {
+          "op": "disabled",
+          "id": "menu.machine.show_logs"
+        },
+        {
+          "op": "disabled",
+          "id": "menu.machine.reimage"
+        },
+        {
+          "op": "disabled",
+          "id": "menu.machine.shell"
+        }
+      ],
+      "show": [
+        "table.machines",
+        "toolbar.machine.stop",
+        "toolbar.machine.shell"
+      ]
+    },
+    {
+      "id": "s14-step-2",
+      "title": "One fails: a stop of the three, with m3 removed elsewhere, shows the result sheet: m1 and m2 Stopped, m3 Failed",
+      "criteria": "a/s14 step 2; ticket 11 One fails",
+      "do": [
+        {
+          "op": "sh",
+          "cmd": "pkill -STOP -f 'Roger Roger Dev.app/Contents/MacOS'"
+        },
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "rm",
+            "-f",
+            "m3"
+          ]
+        },
+        {
+          "op": "key",
+          "keys": "cmd+."
+        },
+        {
+          "op": "sh",
+          "cmd": "pkill -CONT -f 'Roger Roger Dev.app/Contents/MacOS'"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "sheet.batch-result"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Stopped 2 of 3 machines",
+          "in": "sheet.batch-result"
+        },
+        {
+          "op": "rows",
+          "table": "sheet.batch-result.table",
+          "count": 3,
+          "has": [
+            "m1",
+            "Stopped"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "sheet.batch-result.table",
+          "has": [
+            "m2",
+            "Stopped"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "sheet.batch-result.table",
+          "has": [
+            "m3",
+            "Failed",
+            "~removed"
+          ]
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.batch-result.done"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.batch-result"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "m1",
+                "~Stopped (exited"
+              ],
+              "hasNot": [
+                "m3"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "-a"
+          ],
+          "jq": "[.[]|select(.name==\"m1\" or .name==\"m2\")|.state.status]|join(\",\")",
+          "equals": "exited,exited"
+        },
+        {
+          "args": [
+            "machine",
+            "ls",
+            "-a"
+          ],
+          "jq": "[.[].name]|sort|join(\",\")",
+          "equals": "m1,m2,m4"
+        }
+      ],
+      "show": [
+        "sheet.batch-result",
+        "table.machines"
+      ]
+    },
+    {
+      "id": "s14-step-3",
+      "title": "Remove several: the alert names both machines and says named volumes are kept; Return cancels it",
+      "criteria": "a/s14 step 3; ticket 11 Remove several",
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            [
+              "m1"
+            ],
+            [
+              "m2"
+            ]
+          ]
+        },
+        {
+          "op": "key",
+          "keys": "cmd+delete"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.remove-machine"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Remove 2 machines?",
+          "in": "alert.remove-machine"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "m1",
+          "in": "alert.remove-machine"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "m2",
+          "in": "alert.remove-machine"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Named volumes and host folders are kept.",
+          "in": "alert.remove-machine"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "key",
+              "keys": "return"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "alert.remove-machine"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "m1"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "-a"
+          ],
+          "jq": "length",
+          "equals": "3"
+        }
+      ],
+      "show": [
+        "alert.remove-machine"
+      ]
+    },
+    {
+      "id": "s14-step-3-confirm",
+      "title": "Confirming removes both; the result sheet lists each",
+      "criteria": "a/s14 step 3; ticket 11 Remove several",
+      "do": [
+        {
+          "op": "key",
+          "keys": "cmd+delete"
+        },
+        {
+          "op": "press",
+          "id": "alert.remove-machine.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "gone",
+          "id": "alert.remove-machine"
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "hasNot": [
+            "m1"
+          ]
+        },
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "hasNot": [
+            "m2"
+          ]
+        }
+      ],
+      "then": [
+        {
+          "expect": [
+            {
+              "op": "exists",
+              "id": "sheet.batch-result"
+            },
+            {
+              "op": "rows",
+              "table": "sheet.batch-result.table",
+              "count": 2,
+              "has": [
+                "m1",
+                "Removed"
+              ]
+            },
+            {
+              "op": "rows",
+              "table": "sheet.batch-result.table",
+              "has": [
+                "m2",
+                "Removed"
+              ]
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.batch-result.done"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.batch-result"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "-a"
+          ],
+          "jq": "[.[].name]|join(\",\")",
+          "equals": "m4"
+        }
+      ],
+      "show": [
+        "sheet.batch-result"
+      ]
+    },
+    {
+      "id": "s14-step-4",
+      "title": "Partial result: a running machine without Force fails, the failed target stays selected",
+      "criteria": "a/s14 step 4; ticket 11 Remove several",
+      "do": [
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "create",
+            "--name",
+            "m5",
+            "alpine:3.20",
+            "sleep",
+            "3600"
+          ]
+        },
+        {
+          "op": "menu",
+          "id": "menu.view.reload"
+        },
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            [
+              "m4"
+            ],
+            [
+              "m5"
+            ]
+          ]
+        },
+        {
+          "op": "key",
+          "keys": "cmd+delete"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "alert.remove-machine"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "Remove 2 machines?",
+          "in": "alert.remove-machine"
+        },
+        {
+          "op": "exists",
+          "role": "AXStaticText",
+          "contains": "m4 is running.",
+          "in": "alert.remove-machine"
+        },
+        {
+          "op": "exists",
+          "id": "alert.remove-machine.force"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "alert.remove-machine.confirm"
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "id": "sheet.batch-result"
+            },
+            {
+              "op": "exists",
+              "role": "AXStaticText",
+              "contains": "Removed 1 of 2 machines",
+              "in": "sheet.batch-result"
+            },
+            {
+              "op": "rows",
+              "table": "sheet.batch-result.table",
+              "has": [
+                "m5",
+                "Removed"
+              ]
+            },
+            {
+              "op": "rows",
+              "table": "sheet.batch-result.table",
+              "has": [
+                "m4",
+                "Failed",
+                "It is running. Stop it, or remove with Force."
+              ]
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.batch-result.done"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.batch-result"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "count": 1,
+              "selectedSet": [
+                "m4"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "-a"
+          ],
+          "jq": "[.[].name]|join(\",\")",
+          "equals": "m4"
+        }
+      ],
+      "show": [
+        "sheet.batch-result",
+        "table.machines"
+      ]
+    }
+  ]
+}
