@@ -2,10 +2,10 @@
 import PackageDescription
 
 // UniFFI Swift bindings for the `clankerd-ffi` static library.
-// The generated Swift and C headers live under Sources/; the two C
-// targets expose the low-level FFI modules `clankerd_ffiFFI` and
+// The generated Swift and C headers live under Sources/; the two system
+// library targets expose the low-level FFI modules `clankerd_ffiFFI` and
 // `clankerd_commandsFFI` (the latter holds the commands crate's result
-// records). The static library itself is built by the CMake
+// records). They have no sources, so every SwiftPM build system accepts them. The static library itself is built by the CMake
 // `verify-ffi-smoke` target and linked with `-L` on `swift build`; there is
 // no XCFramework and no `xcodebuild`.
 let package = Package(
@@ -15,19 +15,13 @@ let package = Package(
         .library(name: "ClankerdFFI", targets: ["ClankerdFFI"]),
     ],
     targets: [
-        .target(
-            name: "ClankerdFFIFFI",
-            path: "Sources/ClankerdFFIFFI",
-            linkerSettings: [.linkedLibrary("clankerd_ffi")]
-        ),
-        .target(
-            name: "ClankerdCommandsFFI",
-            path: "Sources/ClankerdCommandsFFI"
-        ),
+        .systemLibrary(name: "ClankerdFFIFFI", path: "Sources/ClankerdFFIFFI/include"),
+        .systemLibrary(name: "ClankerdCommandsFFI", path: "Sources/ClankerdCommandsFFI/include"),
         .target(
             name: "ClankerdFFI",
             dependencies: ["ClankerdFFIFFI", "ClankerdCommandsFFI"],
-            path: "Sources/ClankerdFFI"
+            path: "Sources/ClankerdFFI",
+            linkerSettings: [.linkedLibrary("clankerd_ffi")]
         ),
         .executableTarget(
             name: "clankerd-ffi-smoke",
