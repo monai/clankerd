@@ -62,7 +62,6 @@ enum CommandLineTools {
         }
     }
 
-    /// Creates the links, with privileges only when the folder denies it, then reads each link back.
     private static func write(_ links: [CommandLineLink]) async throws {
         guard try await run(privileged: installScript(links), unprivileged: { try CommandLineLinks.create(links, directory: directory) }) else { return }
         try CommandLineLinks.verify(links)

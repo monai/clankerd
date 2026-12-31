@@ -1,6 +1,5 @@
 import AppKit
 
-/// A text field whose state follows its text.
 @MainActor
 protocol TextEntry: NSView {
     var field: NSTextField { get }

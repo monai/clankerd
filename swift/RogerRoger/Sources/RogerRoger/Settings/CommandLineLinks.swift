@@ -117,7 +117,6 @@ enum CommandLineLinks {
         for link in links { try check(unlink(link.path)) }
     }
 
-    /// Every link must read back as its bundled program.
     static func verify(_ links: [CommandLineLink]) throws {
         for link in links where try FileManager.default.destinationOfSymbolicLink(atPath: link.path) != link.program {
             throw Failure(message: Texts.cliLinkMismatch.filling(link.path, link.program))
