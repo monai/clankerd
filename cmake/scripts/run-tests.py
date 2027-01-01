@@ -48,7 +48,8 @@ def run(crate, executable, arguments, programs, superuser=False):
                CLANKERD_INTERNAL_TEST_BINARIES=json.dumps(programs))
     command = [executable, "-q", *arguments]
     if superuser:
-        command = ["sudo", "-E", "env", f"PATH={os.environ['PATH']}", *command]
+        # Not `sudo -E`: sudo-rs ignores it. `env` sets the variables after sudo resets them.
+        command = ["sudo", "env", *(f"{key}={value}" for key, value in env.items()), *command]
     ran = 0
     with subprocess.Popen(command, cwd=crate, env=env,
                           stdout=subprocess.PIPE, text=True, errors="replace") as process:
