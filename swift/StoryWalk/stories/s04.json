@@ -108,7 +108,70 @@
       "id": "s04-step-2-starting",
       "title": "Starting…: the row shows the app-only status while the call blocks",
       "criteria": "a/s04 step 2",
-      "notProvable": "the fake starts the machine faster than the AX poll"
+      "requires": "real",
+      "notProvable": "the fake starts the machine faster than the AX poll",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "clankerd"
+          ]
+        },
+        {
+          "op": "sh",
+          "cmd": "id=$(\"$VMCTL\" machine inspect clankerd | jq -r '.[0].id'); perl -e 'use Fcntl \":flock\"; open(F, \">>\", $ARGV[0]) or die; flock(F, LOCK_EX); print \"held\\n\"; sleep 600' \"$CLANKERD_STATE_DIR/machines/$id/lifecycle.lock\" >\"$R/held\" 2>&1 & echo $! >\"$R/hold.pid\"; until [ -s \"$R/held\" ]; do sleep 0.1; done"
+        },
+        {
+          "op": "press",
+          "id": "toolbar.machine.start"
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "Starting\u2026"
+          ]
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "sh",
+              "cmd": "kill \"$(cat \"$R/hold.pid\")\""
+            }
+          ],
+          "expect": [
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "clankerd",
+                "Running"
+              ]
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].state.status",
+          "equals": "running"
+        }
+      ],
+      "show": [
+        "table.machines"
+      ]
     },
     {
       "id": "s04-step-3",
@@ -163,7 +226,49 @@
       "id": "s04-step-3-address",
       "title": "Running: the address follows",
       "criteria": "a/s04 step 3",
-      "notProvable": "fake has no network"
+      "requires": "real",
+      "notProvable": "fake has no network",
+      "timeout": 30,
+      "do": [
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "start",
+            "clankerd"
+          ],
+          "allowFail": true
+        },
+        {
+          "op": "click",
+          "id": "sidebar.machines"
+        },
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "clankerd"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "clankerd",
+            "Running"
+          ]
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.addresses.0",
+          "equalsOutputOf": "\"$VMCTL\" machine inspect clankerd | jq -r '.[0].network_status.addresses[0]'"
+        }
+      ],
+      "show": [
+        "inspector"
+      ]
     },
     {
       "id": "s04-step-4",

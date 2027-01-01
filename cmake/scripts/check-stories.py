@@ -5,7 +5,7 @@ Usage: check-stories.py <stories-dir>
 
 Checks that each file parses, step ids are unique across all files, every op
 is one the story walker implements, every CLI check has arguments and a
-filter, and no file contains the administrator password. Quiet on success.
+filter, a step's \"requires\" is fake or real (a real step may keep notProvable for the fake walk), and no file contains the administrator password. Quiet on success.
 """
 
 import json
@@ -52,8 +52,12 @@ def check_file(path, seen, problems):
         if step_id in seen:
             problems.append(f"{path.name}: step id {step_id} is also in {seen[step_id]}")
         seen[step_id] = path.name
-        if step.get("notProvable"):
+        if step.get("requires") not in (None, "fake", "real"):
+            problems.append(f"{path.name}: {step_id}: requires must be \"fake\" or \"real\"")
+        if step.get("notProvable") and step.get("requires") != "real":
             continue
+        if step.get("requires") == "real" and not (step.get("do") or step.get("expect")):
+            problems.append(f"{path.name}: {step_id}: a real step has nothing to do or expect")
         for block in [step] + step.get("then", []):
             for key in ("do", "expect"):
                 ops = ops_of(block, key)

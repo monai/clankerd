@@ -247,7 +247,7 @@
       "id": "s17-step-3-slow",
       "title": "A slow refresh: Updating\u2026 while another process holds a lock, the old list marked with its age",
       "criteria": "a/s17 step 3",
-      "notProvable": "no CLI call holds the machine list's lock long enough to show Updating\u2026 under the fake; the design page marks it as needing verification on macOS"
+      "notProvable": "the app has no Updating\u2026 notice or data age: a slow refresh only shows the empty-list waiting message on Images; the design page marks it as needing verification on macOS"
     },
     {
       "id": "s17-step-4",
@@ -313,7 +313,115 @@
       "id": "s17-step-4-conflict",
       "title": "Acting on stale state: Kill sent in the window before the app reloads shows the plain conflict",
       "criteria": "a/s17 step 4; ticket 05 Stale action",
-      "notProvable": "the app reloads within about 100 ms of a CLI stop (machine events), so no Kill can be sent on stale state; a frozen app resumes and reloads before the menu press lands"
+      "requires": "real",
+      "notProvable": "the app reloads within about 100 ms of a CLI stop (machine events), so no Kill can be sent on stale state; a frozen app resumes and reloads before the menu press lands",
+      "timeout": 60,
+      "do": [
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "start",
+            "worker"
+          ],
+          "allowFail": true
+        },
+        {
+          "op": "click",
+          "id": "sidebar.machines"
+        },
+        {
+          "op": "menu",
+          "id": "menu.view.reload"
+        },
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "clankerd"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "worker",
+            "Running"
+          ],
+          "selected": [
+            "clankerd"
+          ]
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "sh",
+              "cmd": "id=$(\"$VMCTL\" machine inspect worker | jq -r '.[0].id'); perl -e 'use Fcntl \":flock\"; open(F, \">>\", $ARGV[0]) or die; flock(F, LOCK_EX); print \"held\\n\"; sleep 600' \"$CLANKERD_STATE_DIR/machines/$id/lifecycle.lock\" >\"$R/held\" 2>&1 & echo $! >\"$R/hold.pid\"; until [ -s \"$R/held\" ]; do sleep 0.1; done; pid=$(\"$VMCTL\" machine inspect worker | jq -r '.[0].state.pid'); kill -9 \"$pid\"; while kill -0 \"$pid\" 2>/dev/null; do sleep 0.1; done"
+            },
+            {
+              "op": "menu",
+              "id": "menu.view.reload"
+            },
+            {
+              "op": "sh",
+              "cmd": "\"$VMCTL\" machine stop clankerd >\"$R/stop.out\" 2>&1 &"
+            }
+          ],
+          "expect": [
+            {
+              "op": "sh",
+              "cmd": "\"$VMCTL\" machine inspect clankerd | jq -r '.[0].state.status'",
+              "equals": "exited"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "clankerd",
+                "Running"
+              ]
+            },
+            {
+              "op": "enabled",
+              "id": "menu.machine.kill"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "menu",
+              "id": "menu.machine.kill"
+            },
+            {
+              "op": "sh",
+              "cmd": "kill \"$(cat \"$R/hold.pid\")\""
+            }
+          ],
+          "expect": [
+            {
+              "op": "exists",
+              "id": "alert.error"
+            },
+            {
+              "op": "rows",
+              "table": "table.machines",
+              "has": [
+                "clankerd",
+                "~Stopped (exited"
+              ]
+            }
+          ]
+        }
+      ],
+      "show": [
+        "alert.error",
+        "table.machines"
+      ]
     },
     {
       "id": "s17-step-5",

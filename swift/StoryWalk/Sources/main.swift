@@ -3,9 +3,10 @@ import ApplicationServices
 import Foundation
 
 let usage = """
-usage: storywalk run [--root DIR] [--out DIR] [--app BUNDLE.app] [--superuser] story.json...
+usage: storywalk run [--root DIR] [--out DIR] [--app BUNDLE.app] [--superuser] [--real] story.json...
        storywalk op '<json op>' [--app-id BUNDLE_ID | --pid N]
        storywalk dump [--app-id BUNDLE_ID | --pid N] [id]
+--real runs the steps marked "requires": "real" against the real hypervisor, not the fake guest.
 Stories with "superuser": true run only with --superuser, and only those then.
 Needs STORYWALK_ADMIN_PASSWORD (user STORYWALK_ADMIN_USER, default the current user) for admin prompts and the helper setup.
 """
@@ -32,7 +33,7 @@ func flag(_ name: String) -> Bool {
     return true
 }
 
-guard AXIsProcessTrusted() else { fail("storywalk is not trusted for Accessibility; grant it (see memory/vm-workbench.md)") }
+guard AXIsProcessTrusted() else { fail("the terminal running storywalk is not trusted for Accessibility: allow it in System Settings > Privacy & Security > Accessibility, then run again") }
 
 func target() -> Context {
     let ctx = Context()
@@ -64,13 +65,14 @@ case "run":
     let out = option("--out") ?? "/tmp/storywalk-evidence"
     let app = option("--app") ?? NSHomeDirectory() + "/work/clankerd/build/app-dev/Roger Roger Dev.app"
     let superuser = flag("--superuser")
+    let real = flag("--real")
     try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
     let started = Date()
     var results: [StoryResult] = []
     for file in arguments {
         let walk: Walk
-        do { walk = try Walk(file: file, root: root, appPath: app, outDir: out) } catch { fail("\(file): \(error)") }
-        if walk.superuser != superuser { continue }
+        do { walk = try Walk(file: file, root: root, appPath: app, outDir: out, real: real) } catch { fail("\(file): \(error)") }
+        if walk.superuser != superuser || (real && !walk.hasRealSteps) { continue }
         let result = walk.run()
         results.append(result)
         let failed = result.steps.filter { $0.verdict == "FAIL" }
@@ -88,6 +90,7 @@ case "run":
     }
     summary += String(format: "\nTOTAL pass %d, fail %d, not provable %d; wall-clock %.1f s\n", totals["PASS"]!, totals["FAIL"]!, totals["NOT PROVABLE"]!, Date().timeIntervalSince(started))
     try summary.write(toFile: out + "/summary.txt", atomically: true, encoding: .utf8)
+    if real { print("\n" + summary) }
     if totals["FAIL"]! > 0 { exit(1) }
 default:
     fail(usage)

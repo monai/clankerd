@@ -22,8 +22,11 @@ final class Walk {
     let name: String
     let root: String
     let channelDefaults: String
+    /// The real hypervisor: no fake guest, and only the steps marked `"requires": "real"`.
+    let real: Bool
 
-    init(file: String, root: String, appPath: String, outDir: String) throws {
+    init(file: String, root: String, appPath: String, outDir: String, real: Bool) throws {
+        self.real = real
         let text = try String(contentsOfFile: file, encoding: .utf8)
         name = URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
         self.root = root
@@ -45,18 +48,30 @@ final class Walk {
             "R": runDir, "CLANKERD_STATE_DIR": runDir + "/state", "CLANKERD_CACHE_DIR": runDir + "/cache", "CLANKERD_RUNTIME_DIR": runDir + "/run",
             "VMCTL": (try? ctx.cliProgram()) ?? "",
             "MCP": (try? ctx.mcpProgram()) ?? "",
-            "CLANKERD_INTERNAL_HYPERVISOR_GUESTD": appPath + "/Contents/Helpers/clankerd-internal-fake-guestd",
         ]
+        if !real { ctx.env["CLANKERD_INTERNAL_HYPERVISOR_GUESTD"] = appPath + "/Contents/Helpers/clankerd-internal-fake-guestd" }
     }
 
     var superuser: Bool { (story["superuser"] as? Bool) == true }
+
+    /// A story with nothing to prove under the real hypervisor is skipped in a real walk.
+    var hasRealSteps: Bool { ((story["steps"] as? [JSON]) ?? []).contains { ($0["requires"] as? String) == "real" } }
+
+    /// `"requires": "fake"` needs the dev app's fake guest; `"requires": "real"` needs a real walk. Real steps show as not provable in a fake walk.
+    private func applies(_ item: JSON) -> Bool {
+        switch item["requires"] as? String {
+        case "fake": return !real && hasFake
+        case "real": return real
+        default: return !real
+        }
+    }
 
     func run() -> StoryResult {
         let started = Date()
         var results: [StepResult] = []
         var blocked: String?
         do { try prepare() } catch { blocked = "setup failed: \(error)" }
-        for step in ((story["steps"] as? [JSON]) ?? []) where (step["requires"] as? String) != "fake" || hasFake {
+        for step in ((story["steps"] as? [JSON]) ?? []) where real ? (step["requires"] as? String) == "real" : (step["requires"] as? String) != "fake" || hasFake {
             let id = step["id"] as? String ?? "?"
             if let blocked {
                 results.append(finish(step, id: id, verdict: "FAIL", reason: blocked, action: [], cli: "", seconds: 0, shown: false))
@@ -90,11 +105,11 @@ final class Walk {
         if (story["launch"] as? Bool) != false { try launch() }
     }
 
-    /// Only the dev app bundles the fake guest; `"requires": "fake"` skips a setup op or step in the stable app.
+    /// Only the dev app bundles the fake guest.
     private var hasFake: Bool { FileManager.default.fileExists(atPath: ctx.appPath + "/Contents/Helpers/clankerd-internal-fake-guestd") }
 
     private func setup(_ op: JSON) throws {
-        if (op["requires"] as? String) == "fake" && !hasFake { return }
+        if op["requires"] != nil && !applies(op) { return }
         switch op["op"] as? String {
         case "templates":
             let dir = NSHomeDirectory() + "/Library/Application Support/\(ctx.bundleID)"
@@ -175,7 +190,7 @@ final class Walk {
         var cliText = ""
         var verdict = "PASS"
         var reason = ""
-        if let why = step["notProvable"] as? String {
+        if !real, let why = step["notProvable"] as? String {
             return finish(step, id: id, verdict: "NOT PROVABLE", reason: why, action: [], cli: "", seconds: 0, shown: false)
         }
         do {

@@ -376,6 +376,10 @@ prompt (the network helper) run with `test-app-walk-superuser` and the password 
 `STORYWALK_ADMIN_PASSWORD`. On a guest without a shared folder, run
 `sh swift/StoryWalk/run.sh --tar > evidence.tar` (add `--superuser` for those walks).
 `lint` checks the story files. The terminal needs Accessibility permission.
+`test-app-walk-real` (`mise exec -- cmake --build --preset dev --target test-app-walk-real`) walks only
+the steps marked `"requires": "real"` (Starting…, addresses, SIGINT wait, stale Kill, toolbar drag)
+against the real hypervisor, not the fake guest: it needs libkrun, the installed network helper and
+registry access, checks them first, and prints a PASS/FAIL line per step.
 
 On a Mac, run `verify-package` (from the `stable` preset) for the packaged
 binaries in both channels and layouts, with machine flows under

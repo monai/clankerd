@@ -458,7 +458,74 @@
       "id": "s10-step-5",
       "title": "A running member's addresses",
       "criteria": "a/s10 step 5",
-      "notProvable": "fake has no network"
+      "requires": "real",
+      "notProvable": "fake has no network",
+      "timeout": 60,
+      "do": [
+        {
+          "op": "cli",
+          "args": [
+            "network",
+            "create",
+            "team"
+          ],
+          "allowFail": true
+        },
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "create",
+            "--name",
+            "worker",
+            "--network",
+            "team",
+            "alpine:3.20",
+            "sleep",
+            "3600"
+          ],
+          "allowFail": true
+        },
+        {
+          "op": "cli",
+          "args": [
+            "machine",
+            "start",
+            "worker"
+          ],
+          "allowFail": true
+        },
+        {
+          "op": "click",
+          "id": "sidebar.machines"
+        },
+        {
+          "op": "select",
+          "table": "table.machines",
+          "rows": [
+            "worker"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "op": "rows",
+          "table": "table.machines",
+          "has": [
+            "worker",
+            "Running",
+            "team"
+          ]
+        },
+        {
+          "op": "value",
+          "id": "inspector.machine.addresses.0",
+          "equalsOutputOf": "\"$VMCTL\" machine inspect worker | jq -r '.[0].network_status.addresses[0]'"
+        }
+      ],
+      "show": [
+        "inspector"
+      ]
     },
     {
       "id": "s10-step-6",

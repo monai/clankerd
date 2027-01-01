@@ -1,6 +1,6 @@
 if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     add_custom_target(roger-roger-app COMMAND "${CMAKE_COMMAND}" -E echo "roger-roger-app requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
-    foreach(target test-app-walk test-app-walk-superuser)
+    foreach(target test-app-walk test-app-walk-superuser test-app-walk-real)
         add_custom_target(${target} COMMAND "${CMAKE_COMMAND}" -E echo "${target} requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
     endforeach()
     add_custom_target(test-app COMMAND "${CMAKE_COMMAND}" -E echo "test-app requires Apple Silicon macOS" COMMAND "${CMAKE_COMMAND}" -E false)
@@ -56,4 +56,8 @@ add_custom_target(test-app-walk
     DEPENDS roger-roger-app WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
 add_custom_target(test-app-walk-superuser
     COMMAND "${CMAKE_COMMAND}" -E env "STORYWALK_APP=${CKBUILD_APP_DIR}/${CKBUILD_APP_BUNDLE_NAME}" sh swift/StoryWalk/run.sh --superuser
+    DEPENDS roger-roger-app WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)
+# Only the steps marked "requires": "real", against the real hypervisor; see swift/StoryWalk/run.sh for the prerequisites it checks.
+add_custom_target(test-app-walk-real
+    COMMAND "${CMAKE_COMMAND}" -E env "STORYWALK_APP=${CKBUILD_APP_DIR}/${CKBUILD_APP_BUNDLE_NAME}" sh swift/StoryWalk/run.sh --real
     DEPENDS roger-roger-app WORKING_DIRECTORY "${CLANKERD_SOURCE_DIR}" USES_TERMINAL VERBATIM)

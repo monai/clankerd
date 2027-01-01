@@ -519,7 +519,40 @@
       "id": "s15-step-5-drag",
       "title": "Dragging Remove into the center area adds toolbar.machine.remove",
       "criteria": "a/s15 step 5; ticket 11 Customize",
-      "notProvable": "synthetic mouse drags (CGEvent from the walk, and the VM pointer) do not start the toolbar palette's drag session; ticket 11 verified it by hand"
+      "requires": "real",
+      "notProvable": "synthetic mouse drags (CGEvent from the walk, and the VM pointer) do not start the toolbar palette's drag session; ticket 11 verified it by hand",
+      "continue": true,
+      "do": [
+        {
+          "op": "click",
+          "id": "sidebar.machines"
+        },
+        {
+          "op": "menu",
+          "id": "menu.view.customize_toolbar"
+        },
+        {
+          "op": "drag",
+          "from": {
+            "role": "AXImage",
+            "title": "Remove toolbar item"
+          },
+          "to": {
+            "id": "toolbar.machine.stop"
+          }
+        },
+        {
+          "op": "press",
+          "role": "AXButton",
+          "title": "Done"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "toolbar.machine.remove"
+        }
+      ]
     }
   ]
 }

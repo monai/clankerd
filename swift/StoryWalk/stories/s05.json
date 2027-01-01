@@ -252,7 +252,109 @@
       "id": "s05-step-3-sigint-wait",
       "title": "Stop pressed once sends SIGINT and waits; a second press force-stops",
       "criteria": "a/s05 step 3",
-      "notProvable": "the fake ends the command on the first SIGINT, so the waiting state never shows"
+      "requires": "real",
+      "notProvable": "the fake ends the command on the first SIGINT, so the waiting state never shows",
+      "timeout": 60,
+      "do": [
+        {
+          "op": "menu",
+          "id": "menu.file.run_command"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.image",
+          "text": "alpine:3.20"
+        },
+        {
+          "op": "type",
+          "id": "machine.run.cmd",
+          "text": "sh -c \"trap '' INT; while :; do sleep 1; done\""
+        },
+        {
+          "op": "press",
+          "id": "sheet.machine.run.confirm"
+        }
+      ],
+      "expect": [
+        {
+          "op": "value",
+          "id": "machine.run.state",
+          "contains": "Running"
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.machine.run.stop"
+            }
+          ],
+          "expect": [
+            {
+              "op": "value",
+              "id": "machine.run.state",
+              "contains": "SIGINT sent"
+            },
+            {
+              "op": "value",
+              "id": "sheet.machine.run.stop",
+              "contains": "Force"
+            },
+            {
+              "op": "gone",
+              "id": "machine.run.exit-code"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.machine.run.stop"
+            }
+          ],
+          "expect": [
+            {
+              "op": "value",
+              "id": "machine.run.exit-code",
+              "equals": "130"
+            },
+            {
+              "op": "exists",
+              "id": "sheet.machine.run.done"
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "op": "press",
+              "id": "sheet.machine.run.done"
+            }
+          ],
+          "expect": [
+            {
+              "op": "gone",
+              "id": "sheet.machine.run"
+            }
+          ]
+        }
+      ],
+      "cli": [
+        {
+          "args": [
+            "machine",
+            "ls",
+            "--all"
+          ],
+          "jq": "length",
+          "equals": "0"
+        }
+      ],
+      "show": [
+        "sheet.machine.run"
+      ]
     },
     {
       "id": "s05-step-5",
