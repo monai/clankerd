@@ -124,7 +124,7 @@ docker pull --platform linux/arm64 hello-world:latest
 docker save -o "$inner_archive" hello-world:latest
 
 DIND_INNER_IMAGE_ARCHIVE="$inner_archive" \
-OUT="$PWD/build/artifact" CARGO_TARGET_DIR="$PWD/build/cmake/cargo/build" mise exec -- python3 cmake/scripts/run-tests.py cargo native \
+OUT="$PWD/build/artifact" CARGO_TARGET_DIR="$PWD/build/cmake-Darwin/cargo/build" mise exec -- python3 cmake/scripts/run-tests.py cargo native \
   vmctl::native_verification::foreground_dockerd_runs_as_workload_pid_one_and_stops_cleanly --exact --ignored --nocapture --test-threads=1
 ```
 

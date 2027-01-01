@@ -8,7 +8,15 @@ pub fn emit() -> BTreeMap<String, String> {
     println!("cargo:rustc-check-cfg=cfg(clankerd_stable)");
     // Plain cargo and rust-analyzer run without CMake's environment.
     let file = env::var_os("CKBUILD_CHANNELS_FILE").map_or_else(
-        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../build/cmake/channels.json"),
+        || {
+            let host = if cfg!(target_os = "macos") {
+                "Darwin"
+            } else {
+                "Linux"
+            };
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../../build/cmake-{host}/channels.json"))
+        },
         PathBuf::from,
     );
     println!("cargo:rerun-if-changed={}", file.display());

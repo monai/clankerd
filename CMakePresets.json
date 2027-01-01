@@ -4,7 +4,7 @@
     {
       "name": "default",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/cmake",
+      "binaryDir": "${sourceDir}/build/cmake-${hostSystemName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CKBUILD_CHANNEL": "dev"
@@ -13,7 +13,7 @@
     {
       "name": "dev",
       "inherits": "default",
-      "binaryDir": "${sourceDir}/build/cmake-dev",
+      "binaryDir": "${sourceDir}/build/cmake-dev-${hostSystemName}",
       "cacheVariables": {
         "CKBUILD_CHANNEL": "dev",
         "CLANKERD_ARTIFACT_DIR": "${sourceDir}/build/artifact-dev"
@@ -22,7 +22,7 @@
     {
       "name": "stable",
       "inherits": "default",
-      "binaryDir": "${sourceDir}/build/cmake-stable",
+      "binaryDir": "${sourceDir}/build/cmake-stable-${hostSystemName}",
       "cacheVariables": {
         "CKBUILD_CHANNEL": "stable",
         "CLANKERD_ARTIFACT_DIR": "${sourceDir}/build/artifact-stable"

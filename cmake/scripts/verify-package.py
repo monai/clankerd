@@ -807,7 +807,7 @@ def verify(args) -> int:
         if var not in notarized.stdout + notarized.stderr:
             fail("notarize-no-credentials", f"missing variable {var} named",
                  notarized.stdout[-400:] + notarized.stderr[-400:])
-    zip_path = (source / f"build/cmake-{args.channel}/notarize/{bases[args.channel]}.zip")
+    zip_path = (source / f"build/cmake-{args.channel}-Darwin/notarize/{bases[args.channel]}.zip")
     if not zip_path.is_file():
         fail("notarize-zip", f"zip at {zip_path}", "missing")
     elif args.channel in listings:
