@@ -67,6 +67,18 @@ case "run":
     let superuser = flag("--superuser")
     let real = flag("--real")
     try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+    var interrupts: [DispatchSourceSignal] = []
+    for number in [SIGINT, SIGTERM] {
+        signal(number, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+        source.setEventHandler {
+            say("interrupted: stopping lock holders, the app and the machines of this walk…")
+            Walk.current?.interrupted()
+            exit(130)
+        }
+        source.resume()
+        interrupts.append(source)
+    }
     let started = Date()
     var results: [StoryResult] = []
     for file in arguments {

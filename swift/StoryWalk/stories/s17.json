@@ -359,8 +359,12 @@
         {
           "do": [
             {
+              "op": "hold-lock",
+              "machine": "worker"
+            },
+            {
               "op": "sh",
-              "cmd": "id=$(\"$VMCTL\" machine inspect worker | jq -r '.[0].id'); perl -e 'use Fcntl \":flock\"; open(F, \">>\", $ARGV[0]) or die; flock(F, LOCK_EX); print \"held\\n\"; sleep 600' \"$CLANKERD_STATE_DIR/machines/$id/lifecycle.lock\" >\"$R/held\" 2>&1 & echo $! >\"$R/hold.pid\"; until [ -s \"$R/held\" ]; do sleep 0.1; done; pid=$(\"$VMCTL\" machine inspect worker | jq -r '.[0].state.pid'); kill -9 \"$pid\"; while kill -0 \"$pid\" 2>/dev/null; do sleep 0.1; done"
+              "cmd": "pid=$(\"$VMCTL\" machine inspect worker | jq -r '.[0].state.pid'); kill -9 \"$pid\"; i=0; while kill -0 \"$pid\" 2>/dev/null; do i=$((i+1)); [ $i -le 100 ] || { echo \"machine process $pid still alive 10 s after kill -9\" >&2; exit 1; }; sleep 0.1; done"
             },
             {
               "op": "menu",
@@ -398,8 +402,7 @@
               "id": "menu.machine.kill"
             },
             {
-              "op": "sh",
-              "cmd": "kill \"$(cat \"$R/hold.pid\")\""
+              "op": "release-lock"
             }
           ],
           "expect": [

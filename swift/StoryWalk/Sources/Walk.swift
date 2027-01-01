@@ -52,6 +52,15 @@ final class Walk {
         if !real { ctx.env["CLANKERD_INTERNAL_HYPERVISOR_GUESTD"] = appPath + "/Contents/Helpers/clankerd-internal-fake-guestd" }
     }
 
+    /// The walk in progress, for the interrupt handler.
+    static var current: Walk?
+
+    /// Ends what an interrupted walk started: lock holders, the app, real machines and networks.
+    func interrupted() {
+        quit()
+        teardown()
+    }
+
     var superuser: Bool { (story["superuser"] as? Bool) == true }
 
     /// A story with nothing to prove under the real hypervisor is skipped in a real walk.
@@ -68,6 +77,7 @@ final class Walk {
 
     func run() -> StoryResult {
         let started = Date()
+        Walk.current = self
         var results: [StepResult] = []
         var blocked: String?
         say("story \(name)")
@@ -85,6 +95,7 @@ final class Walk {
             }
         }
         quit()
+        teardown()
         for op in (story["cleanup"] as? [JSON]) ?? [] {
             say("  cleanup \(Ops.describe(op))")
             do { try setup(op) } catch { results.append(StepResult(id: "\(name)-cleanup", title: "cleanup", verdict: "FAIL", reason: "\(error)", seconds: 0)) }
@@ -92,8 +103,26 @@ final class Walk {
         return StoryResult(name: name, steps: results, seconds: Date().timeIntervalSince(started))
     }
 
+    /// A real walk starts machines that outlive the app: remove the ones this walk's state holds (a failed or interrupted run may have left some) before its state directory goes.
+    func teardown() {
+        Holders.releaseAll()
+        guard real, let program = try? ctx.cliProgram() else { return }
+        func ids(_ noun: String, _ args: [String]) -> [String] {
+            guard let out = try? ctx.run(program, [noun, "ls"] + args + ["--output", "json"], limit: 30), out.status == 0,
+                  let records = try? JSONSerialization.jsonObject(with: Data(out.out.utf8)) as? [JSON] else { return [] }
+            return records.compactMap { $0["id"] as? String }
+        }
+        for (noun, args, remove) in [("machine", ["--all"], ["rm", "-f"]), ("network", [], ["rm"]), ("volume", [], ["rm"])] {
+            for id in ids(noun, args) {
+                say("  teardown \(noun) \(id)")
+                if let out = try? ctx.run(program, [noun] + remove + [id], limit: 60), out.status != 0 { say("  teardown \(noun) \(id) failed: \(out.err)") }
+            }
+        }
+    }
+
     private func prepare() throws {
         quit()
+        teardown()
         let fm = FileManager.default
         for path in [ctx.runDir, NSHomeDirectory() + "/Library/Saved Application State/\(ctx.bundleID).savedState",
                      NSHomeDirectory() + "/Library/Application Support/\(ctx.bundleID)/templates.json"] where fm.fileExists(atPath: path) {
@@ -222,6 +251,7 @@ final class Walk {
             verdict = "FAIL"
             reason = "\(error)"
         }
+        Holders.releaseAll()
         return finish(step, id: id, verdict: verdict, reason: reason, action: action, cli: cliText, seconds: Date().timeIntervalSince(started), shown: true)
     }
 

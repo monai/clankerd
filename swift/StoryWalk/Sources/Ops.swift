@@ -50,8 +50,10 @@ final class Context {
         return appPath + "/Contents/Helpers/" + program
     }
 
-    func run(_ launch: String, _ args: [String], stdin: String? = nil) throws -> (status: Int32, out: String, err: String) {
+    /// `limit` kills a command that runs longer and fails with what it was running.
+    func run(_ launch: String, _ args: [String], stdin: String? = nil, limit: TimeInterval? = nil) throws -> (status: Int32, out: String, err: String) {
         let process = Process()
+        var timedOut = false
         // Progress ticker: a command still running after 5 s is named every 10 s.
         let began = Date()
         let label = ((launch as NSString).lastPathComponent + " " + args.joined(separator: " ")).prefix(120)
@@ -60,24 +62,38 @@ final class Context {
         ticker.setEventHandler { say("  still running: \(label) (\(Int(Date().timeIntervalSince(began))) s)") }
         ticker.resume()
         defer { ticker.cancel() }
+        let killer = DispatchSource.makeTimerSource(queue: .global())
+        killer.setEventHandler { timedOut = true; Holders.stop(process) }
+        defer { killer.cancel() }
         process.executableURL = URL(fileURLWithPath: launch)
         process.arguments = args
+        // A bounded command leads its own process group, so stopping it stops what it started.
+        if limit != nil {
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+            process.arguments = ["-e", "setpgrp(0, 0); exec @ARGV", launch] + args
+        }
         process.environment = ProcessInfo.processInfo.environment.merging(env) { $1 }
         let out = Pipe(), err = Pipe(), input = Pipe()
         process.standardOutput = out
         process.standardError = err
         process.standardInput = input
         try process.run()
+        if limit != nil { Holders.track(process) }
+        defer { if limit != nil { Holders.untrack(process) } }
         if let stdin { input.fileHandleForWriting.write(Data(stdin.utf8)) }
         input.fileHandleForWriting.closeFile()
+        killer.schedule(deadline: limit.map { .now() + $0 } ?? .distantFuture)
+        killer.resume()
         let outData = out.fileHandleForReading.readDataToEndOfFile()
         let errData = err.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        if timedOut { throw Fail("`\(label)` still running after \(Int(limit ?? 0)) s; stopped it. Output so far: \(String(decoding: outData + errData, as: UTF8.self).suffix(300))") }
         return (process.terminationStatus, String(decoding: outData, as: UTF8.self), String(decoding: errData, as: UTF8.self))
     }
 
+    /// A shell command never waits longer than the step's timeout.
     func shell(_ command: String) throws -> (status: Int32, out: String, err: String) {
-        try run("/bin/sh", ["-c", command])
+        try run("/bin/sh", ["-c", command], limit: timeout)
     }
 }
 
@@ -205,6 +221,10 @@ enum Ops {
             Input.drag(from: try Input.center(source), to: try Input.center(target))
         case "sh":
             try shell(op, ctx)
+        case "hold-lock":
+            try Holders.hold(op["machine"] as? String ?? "", ctx)
+        case "release-lock":
+            Holders.releaseAll()
         case "cli":
             let result = try ctx.run(ctx.cliProgram(), op["args"] as? [String] ?? [])
             if result.status != 0 && (op["allowFail"] as? Bool) != true { throw Fail("\(describe(op)) exited \(result.status): \(result.err)") }
@@ -360,6 +380,62 @@ enum Ops {
             throw Fail("`\(op["cmd"] as? String ?? "")` exited \(result.status): \(result.err.isEmpty ? result.out : result.err)")
         }
         try Matching.check(result.out.trimmingCharacters(in: .whitespacesAndNewlines), op, "output of `\(op["cmd"] as? String ?? "")`")
+    }
+}
+
+/// Processes that hold a machine's lifecycle lock so a call blocks. They end when the step ends, fails or the walk is interrupted.
+enum Holders {
+    private static let lock = NSLock()
+    private static var processes: [Process] = []
+
+    static func hold(_ machine: String, _ ctx: Context) throws {
+        let program = try ctx.cliProgram()
+        let inspect = try ctx.run(program, ["machine", "inspect", machine, "--output", "json"], limit: ctx.timeout)
+        guard inspect.status == 0, let records = try? JSONSerialization.jsonObject(with: Data(inspect.out.utf8)) as? [JSON], let id = records.first?["id"] as? String else {
+            throw Fail("hold-lock: no machine \(machine) in \(ctx.env["CLANKERD_STATE_DIR"] ?? "?"): \(inspect.err)")
+        }
+        let held = ctx.runDir + "/held"
+        try? FileManager.default.removeItem(atPath: held)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        process.arguments = ["-e", "$|=1; use Fcntl ':flock'; open(F, '>>', $ARGV[0]) or die \"$ARGV[0]: $!\"; flock(F, LOCK_EX); print \"held\\n\"; sleep 600",
+                             (ctx.env["CLANKERD_STATE_DIR"] ?? "") + "/machines/\(id)/lifecycle.lock"]
+        FileManager.default.createFile(atPath: held, contents: nil)
+        let log = try FileHandle(forWritingTo: URL(fileURLWithPath: held))
+        process.standardOutput = log
+        process.standardError = log
+        try process.run()
+        track(process)
+        do {
+            try poll(ctx.timeout) {
+                let text = (try? String(contentsOfFile: held, encoding: .utf8)) ?? ""
+                if !process.isRunning { throw Fail("lock holder for \(machine) exited early: \(text)") }
+                if !text.contains("held") { throw Fail("lock of \(machine) not acquired within \(Int(ctx.timeout)) s (another process holds it)") }
+            }
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
+    static func track(_ process: Process) { lock.lock(); processes.append(process); lock.unlock() }
+
+    static func untrack(_ process: Process) { lock.lock(); processes.removeAll { $0 === process }; lock.unlock() }
+
+    /// Stops the process and its process group (a group of its own only for bounded commands).
+    static func stop(_ process: Process) {
+        guard process.isRunning else { return }
+        killpg(process.processIdentifier, SIGTERM)
+        process.terminate()
+    }
+
+    static func releaseAll() {
+        lock.lock()
+        let running = processes
+        processes = []
+        lock.unlock()
+        for process in running { stop(process) }
+        for process in running { process.waitUntilExit() }
     }
 }
 

@@ -113,6 +113,10 @@
       "timeout": 30,
       "do": [
         {
+          "op": "click",
+          "id": "sidebar.machines"
+        },
+        {
           "op": "select",
           "table": "table.machines",
           "rows": [
@@ -120,8 +124,8 @@
           ]
         },
         {
-          "op": "sh",
-          "cmd": "id=$(\"$VMCTL\" machine inspect clankerd | jq -r '.[0].id'); perl -e 'use Fcntl \":flock\"; open(F, \">>\", $ARGV[0]) or die; flock(F, LOCK_EX); print \"held\\n\"; sleep 600' \"$CLANKERD_STATE_DIR/machines/$id/lifecycle.lock\" >\"$R/held\" 2>&1 & echo $! >\"$R/hold.pid\"; until [ -s \"$R/held\" ]; do sleep 0.1; done"
+          "op": "hold-lock",
+          "machine": "clankerd"
         },
         {
           "op": "press",
@@ -142,8 +146,7 @@
         {
           "do": [
             {
-              "op": "sh",
-              "cmd": "kill \"$(cat \"$R/hold.pid\")\""
+              "op": "release-lock"
             }
           ],
           "expect": [
