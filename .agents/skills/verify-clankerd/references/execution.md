@@ -9,7 +9,7 @@ mise exec -- cmake --preset default
 mise exec -- cmake --build --preset default --target test-code
 ```
 
-`lint` checks formatting, Clippy and structure; `check` adds the code tests of changed crates; `test-code` runs lint and all ordinary code tests; `test-build` runs the Python build-tool tests; `test-end-to-end` runs the ordinary tests that start programs, and `test-code-superuser` and `test-end-to-end-superuser` the superuser tests with `sudo`; run these three only at the end of a ticket. `coverage` is the extended instrumented run. Coverage installs a separate pinned nightly toolchain and writes `build/coverage/coverage.json` and `build/coverage/html/index.html`.
+`lint` checks formatting, Clippy and structure; `check` adds the code tests of changed crates; `test-code` runs lint and all ordinary code tests; `test-build` runs the Python build-tool tests; `test-end-to-end` runs the ordinary tests that start programs, and `test-code-superuser` and `test-end-to-end-superuser` the superuser tests with `sudo`. `coverage` is the extended instrumented run. Coverage installs a separate pinned nightly toolchain and writes `build/coverage/coverage.json` and `build/coverage/html/index.html`.
 
 Linux needs liblzma development/linker files and e2fsprogs. `CLANKERD_INTERNAL_TEST_TOOLS`, when set, must contain executable filesystem tools compatible with the test machine. Superuser tests require loop devices and mount permissions. Keep temporary files and build output on the container root filesystem when the workspace is shared.
 
@@ -30,6 +30,34 @@ vmctl=build/artifact/darwin-arm64/vmctl-dev
 Keep `darwin-arm64/` and `linux-arm64/guest-management-environment/` together. Retain the source revision, dirty patch and build output. Version alone does not identify a dirty build. The read-only doctor is version plus contract metadata from that exact executable. Once isolated state is selected, `machine ls --all --output json` checks that it can be read before driving it.
 
 `CLANKERD_STATE_DIR`, `CLANKERD_RUNTIME_DIR` and `CLANKERD_CACHE_DIR` select independent state, sockets and cache. Use short temporary runtime paths for Unix sockets. The network helper picks subnets at first start and treats the Mac's interface subnets and every network it is running as in use, so separate state directories do not prevent native network conflicts. Installing or restarting the system network helper requires administrator authorization. The VM runs as the operator's user.
+
+## Test VM
+
+`clankerd-test` is a macOS 15 arm64 VM driven with the `vmpal_*` tools. It has SIP off, no Xcode, no signing identity, and no nested virtualization, so real boots, signing, and network addresses are not provable there. The dev app runs machines through `CLANKERD_INTERNAL_HYPERVISOR_GUESTD`. Start and SIGINT finish too fast to show transient states.
+
+The repo copy is `$W` (`/Users/agenttest/work/clankerd`). The container's `/workspace` is `/Volumes/My Shared Files/clankerd` in the VM. `$W` has no `.git`.
+
+- Sync from the container with `rsync -a --exclude /build/ --exclude /target/ --exclude /.git/ --exclude /tmp/ "/Volumes/My Shared Files/clankerd/" $W/`.
+- Iterate in `$W`, then copy the changed files to the shared folder and commit once in the container.
+- If the VM reads an edited shared file stale or truncated even after `touch`, stage it as `tar -cf tmp/push-<n>.tar <paths>` under a fresh name and extract it in `$W`. Always name the paths.
+- Build the app in `$W` with `mise exec -- cmake --build --preset default --target roger-roger-app`. Use `--preset stable` for the stable app. The dev app lands in `build/app-dev/Roger Roger Dev.app`.
+- Run stories in `$W` with `sh swift/StoryWalk/run.sh [--superuser] swift/StoryWalk/stories/sNN.json ...`. A story edit needs no rebuild. Stories that need administrator rights need `STORYWALK_ADMIN_PASSWORD` in the exec `env`. `s13-channels` passes on the stable app only.
+- For a change to stories, `run.sh`, or lint only, run `python3 cmake/scripts/check-stories.py` and the affected stories. Skip the `check` build.
+- Run `check` in the container. In the VM it fails at `run-tests.py --changed` because `$W` has no git.
+- A story that needs another version bumps it in `$W` and runs `cargo update --workspace --offline`, because builds use `--locked`. Afterwards revert both files and `cmp` them with the shared-folder originals. Use `vmpal_exec`, not `vmpal_exec_admin`, which leaves root-owned files.
+
+Tool habits.
+
+- A `&` job inside `vmpal_exec` dies when the call returns. Start it with `waitSeconds: 0` and read it with `vmpal_exec_result`.
+- Take window shots with `vmpal_screenshot` (region, png, maxWidth 2576) and copy the file from the tool-results path. `screencapture` in the VM shows only the wallpaper.
+- Screen lock and display sleep are off. If a run reports "no window readable", check for a lock with `vmpal_tree` and sign in with `vmpal_type_password`.
+- Do not `find` or `ls` into `~/Desktop`, `~/Documents`, or `~/Downloads`, and do not script System Events or Finder with `osascript`. Each raises a privacy or permission prompt that steals focus from story runs.
+- Tables re-sort newest first. Select rows by content, not index.
+- Use the images `alpine:3.20` and `busybox:1.36`. `ghcr.io/monai/sandbox:full` cannot be pulled, and `debian:trixie` cannot be created on the case-insensitive volume.
+- The VM disk limit is 80 GB. Above 70 GB used, raise the limit with `vmpal_update_vm` while the VM is shut down. The VM has no snapshots.
+- Evidence tars made in the VM carry macOS xattr warnings. Ignore them.
+
+A full container disk freezes the VM (tools disconnect, the display goes black). Before a long VM run, delete old `tmp/push-<n>.tar` files by name and `build/cmake-Linux/cargo/build/debug/incremental`. To recover a frozen VM, free the space, run `vmpal_stop_vm` with force, then `vmpal_start_vm`. Type the password at "verify startup disk" and at the login screen with `vmpal_act` and `lockScreen`. `/tmp` is empty afterwards.
 
 ## Network helper
 
