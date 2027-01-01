@@ -608,6 +608,50 @@
       ]
     },
     {
+      "id": "s02-step-5-ownership",
+      "title": "Folder rows have an Ownership pop-up, Simplified by default; volume rows have none; pi is set to Complete",
+      "criteria": "a/s02 step 5; ticket 18 mount ownership",
+      "do": [
+        {
+          "op": "choose",
+          "id": "ownership",
+          "nth": 1,
+          "item": "Complete"
+        }
+      ],
+      "expect": [
+        {
+          "op": "exists",
+          "id": "ownership",
+          "nth": 4
+        },
+        {
+          "op": "gone",
+          "id": "ownership",
+          "nth": 5
+        },
+        {
+          "op": "value",
+          "id": "ownership",
+          "nth": 0,
+          "equals": "Simplified"
+        },
+        {
+          "op": "value",
+          "id": "ownership",
+          "nth": 1,
+          "equals": "Complete"
+        },
+        {
+          "op": "enabled",
+          "id": "sheet.machine.create.confirm"
+        }
+      ],
+      "show": [
+        "machine.create.mount"
+      ]
+    },
+    {
       "id": "s02-step-6",
       "title": "Network tab: popup of existing networks plus None, default kept",
       "criteria": "a/s02 step 6",
@@ -786,6 +830,24 @@
           ],
           "jq": "[.[]|.name]|sort|join(\",\")",
           "equals": "clankerd-home,clankerd-storage"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].host_config.mounts[]|select(.target==\"/mnt/pi\")|.semantics",
+          "equals": "complete"
+        },
+        {
+          "args": [
+            "machine",
+            "inspect",
+            "clankerd"
+          ],
+          "jq": ".[0].host_config.mounts[]|select(.target==\"/mnt/root\")|.semantics",
+          "equals": "simplified"
         }
       ]
     },
@@ -1028,6 +1090,11 @@
           "op": "sh",
           "cmd": "jq -r '.[0].pattern' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
           "equals": "clankerd-{n}"
+        },
+        {
+          "op": "sh",
+          "cmd": "jq -r '[.[0].mounts[]|select(.target==\"/mnt/pi\")|.keepsOwnership]|join(\",\")' \"$HOME/Library/Application Support/$BUNDLE_ID/templates.json\"",
+          "equals": "true"
         }
       ],
       "show": [

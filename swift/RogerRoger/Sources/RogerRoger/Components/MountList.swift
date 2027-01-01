@@ -60,7 +60,7 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
     }
     private let table = NSTableView()
     private let list = DropScrollView()
-    private let bar = AddRemoveBar(width: 520)
+    private let bar = AddRemoveBar(width: 560)
     private let errorLabel = NSTextField.message(color: .systemRed)
 
     init(mounts: [Mount] = []) {
@@ -80,7 +80,7 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         list.hasVerticalScroller = true
         list.borderType = .bezelBorder
         list.onDrop = { [weak self] urls in self?.addBinds(urls) }
-        list.widthAnchor.constraint(equalToConstant: 520).isActive = true
+        list.widthAnchor.constraint(equalToConstant: 560).isActive = true
         list.heightAnchor.constraint(equalToConstant: 160).isActive = true
 
         let menu = NSMenu()
@@ -137,14 +137,14 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         }
         source.isEnabled = isEnabled
         source.identifier = NSUserInterfaceItemIdentifier("source")
-        source.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        source.widthAnchor.constraint(equalToConstant: 140).isActive = true
         let arrow = NSImageView(image: NSImage(systemSymbolName: "arrow.right", accessibilityDescription: "Mounted at")!)
         let target = DropPassthroughField(string: mount.target)
         target.isEnabled = isEnabled
         target.identifier = NSUserInterfaceItemIdentifier("target")
         target.placeholderString = "Path in machine"
         target.delegate = self
-        target.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        target.widthAnchor.constraint(equalToConstant: 140).isActive = true
         let stack = NSStackView(views: [icon, source, arrow, target])
         if showsSize, !isBind {
             let size = DropPassthroughField(string: mount.sizeText)
@@ -160,6 +160,15 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
             readOnly.state = mount.readOnly ? .on : .off
             readOnly.isEnabled = isEnabled
             stack.addArrangedSubview(readOnly)
+            let ownership = NSPopUpButton()
+            ownership.addItems(withTitles: [Texts.mountOwnershipSimplified, Texts.mountOwnershipComplete])
+            ownership.target = self
+            ownership.action = #selector(ownershipChosen)
+            ownership.selectItem(at: mount.keepsOwnership ? 1 : 0)
+            ownership.isEnabled = isEnabled
+            ownership.identifier = NSUserInterfaceItemIdentifier("ownership")
+            ownership.setAccessibilityLabel(Texts.mountOwnershipLabel)
+            stack.addArrangedSubview(ownership)
         }
         stack.alignment = .centerY
         return stack
@@ -184,6 +193,12 @@ final class MountList: NSStackView, NSTableViewDataSource, NSTableViewDelegate, 
         let row = table.row(for: sender)
         guard mounts.indices.contains(row) else { return }
         mounts[row].readOnly = sender.state == .on
+    }
+
+    @objc private func ownershipChosen(_ sender: NSPopUpButton) {
+        let row = table.row(for: sender)
+        guard mounts.indices.contains(row) else { return }
+        mounts[row].keepsOwnership = sender.indexOfSelectedItem == 1
     }
 
     private func removeSelected() {
