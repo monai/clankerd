@@ -20,6 +20,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/cache@v4
+        with:
+          path: ~/.rustup/toolchains
+          key: rustup-${{ runner.os }}-${{ hashFiles('mise.toml', 'cmake/Checks.cmake') }}
+
+      - uses: actions/cache@v4
+        with:
+          path: build/work/downloads
+          key: downloads-${{ runner.os }}-${{ hashFiles('cmake/Inputs.cmake') }}
+
       - uses: jdx/mise-action@v3
         with:
           cache: true
@@ -58,8 +68,22 @@ jobs:
 
   native-mac:
     runs-on: macos-15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        with:
+          path: ~/.rustup/toolchains
+          key: rustup-${{ runner.os }}-${{ hashFiles('mise.toml', 'cmake/Checks.cmake') }}
+
+      - uses: actions/cache@v4
+        with:
+          path: build/work/downloads
+          key: downloads-${{ runner.os }}-${{ hashFiles('cmake/Inputs.cmake') }}
+
       - uses: jdx/mise-action@v3
         with:
           cache: true
@@ -67,6 +91,16 @@ jobs:
         with:
           workspaces: ". -> build/cmake-Darwin/cargo/build"
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Resolve Homebrew versions
+        id: brew
+        run: |
+          formulae="libkrun libkrunfw $(brew deps --formula --union libkrun libkrunfw)"
+          echo "versions=$(brew info --json=v2 $formulae | jq -r '[.formulae[] | "\(.name)-\(.versions.stable)-\(.bottle.stable.rebuild // 0)"] | sort | join(",")' | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "cache=$(brew --cache)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.brew.outputs.cache }}/downloads
+          key: brew-${{ runner.os }}-${{ steps.brew.outputs.versions }}
       - run: brew install libkrun libkrunfw
       - run: mise exec -- cmake --preset default
       - run: mise exec -- cmake --build --preset default --target test-code test-build test-end-to-end build
