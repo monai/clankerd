@@ -9,7 +9,7 @@ description: Selects, runs and reports verification for changes to the clankerd 
 
 **Test VM**: the macOS VM `clankerd-test`, driven with `vmpal_*` tools. It has no nested virtualization, so machines run on the **fake hypervisor**.
 
-**Fake hypervisor**: a dev build with `CLANKERD_INTERNAL_HYPERVISOR_GUESTD` set runs workloads as host processes instead of booting a guest. It proves command flows, not boots, networking or signing.
+**Fake hypervisor**: a dev build with `CLANKERD_INTERNAL_HYPERVISOR_GUESTD` set (see `GLOSSARY.md`) runs workloads as host processes instead of booting a guest. It proves command flows, not boots, networking or signing.
 
 **Host Mac**: the user's Apple Silicon Mac with the real hypervisor. You cannot reach it.
 
@@ -43,9 +43,4 @@ Unverified: Named-volume persistence. No target covers it.
 
 ## Rules
 
-- A target that fails with a "requires Apple Silicon macOS" or "requires Linux" message proves nothing.
-- A pass on the fake hypervisor does not prove a real boot.
-- Run only targets that exist in `cmake/*.cmake`. Report a promise with no target as unverified.
-- Do not run Docker in the container to imitate clankerd.
-- Remove only what the run created. Keep evidence outside state directories.
-- Identify a build by revision and dirty patch, not by version.
+- Keep evidence outside state directories.

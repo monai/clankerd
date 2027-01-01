@@ -25,7 +25,7 @@ Targets run as `mise exec -- cmake --build --preset default --target check`. See
 
 Never delete a build directory. A fresh one is a full rebuild.
 
-Run `check` and `test-code` with `run_in_background`. A foreground run killed by the tool timeout leaves a second compiled copy of some crates in `build/cmake-Linux/cargo/build/debug/deps`, and `--check-one-copy` then fails. Delete the duplicate `rlib`, `rmeta` and `d` files of the newer hashes by full name and rerun. The lint also fails while another build runs. Rerun it after that build ends.
+Run `check` and `test-code` with `run_in_background`. A foreground run killed by the tool timeout leaves a second compiled copy of some crates, and `--check-one-copy` fails with a message about building every crate together. The failed check deletes the stale copies, so rerun it. The lint also fails while another build runs.
 
 Keep a test only if it saves an agent time and tokens on a recurring task.
 
@@ -38,6 +38,4 @@ Keep a test only if it saves an agent time and tokens on a recurring task.
 ## Container and host
 
 - Run every command you can. Hand the user only what needs the Mac host. The container has no SSH to GitHub, so the host owns `git push`.
-- Delete files by full name, never with a glob.
-- Free disk space by deleting scratch files. Keep build caches.
 - Git on the shared mount: follow skill `working-on-virtiofs`.
