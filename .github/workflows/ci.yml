@@ -3,6 +3,7 @@ name: clankerd
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
@@ -67,24 +68,9 @@ jobs:
       - run: mise exec -- cmake --preset default
       - run: mise exec -- cmake --build --preset default --target test-code test-build test-end-to-end
 
-  version:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      exists: ${{ steps.tag.outputs.exists }}
-    steps:
-      - uses: actions/checkout@v7
-      - id: version
-        run: echo "version=$(awk -F'"' '/^version/ {print $2; exit}' Cargo.toml)" >> "$GITHUB_OUTPUT"
-      - id: tag
-        uses: mukunku/tag-exists-action@v1.7.0
-        with:
-          tag: v${{ steps.version.outputs.version }}
-
   release:
-    needs: [linux, macos, version]
-    if: needs.version.outputs.exists == 'false'
+    needs: [linux, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-15
     permissions:
       contents: write
@@ -111,11 +97,11 @@ jobs:
         run: |
           mkdir dist
           cp build/release-stable/*.tar.gz dist/
-          ditto -c -k --keepParent "build/app-stable/Roger Roger.app" "dist/Roger-Roger-${{ needs.version.outputs.version }}.zip"
+          ditto -c -k --keepParent "build/app-stable/Roger Roger.app" "dist/Roger-Roger-${GITHUB_REF_NAME#v}.zip"
           (cd dist && shasum -a 256 * > SHA256SUMS)
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ needs.version.outputs.version }}
+          tag_name: ${{ github.ref_name }}
           target_commitish: ${{ github.sha }}
           files: dist/*
           body: |

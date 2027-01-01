@@ -92,7 +92,7 @@ mise exec -- cmake --build --preset default --target lint-generated
 mise exec -- cmake --build --preset stable --target verify-ffi-smoke
 ```
 
-To make a release, bump the version in `Cargo.toml` (and `Cargo.lock`) and push to `main`; CI publishes the release when it passes.
+To make a release, bump the version in `Cargo.toml` (and `Cargo.lock`), push `main`, then push tag `v<version>`; CI publishes the release when the tag's build passes.
 
 Installing or uninstalling the network helper requires administrator access. Restarting, replacing, or crashing the helper interrupts networking for every running machine using it; stop/start those machines to restore networking.
 
