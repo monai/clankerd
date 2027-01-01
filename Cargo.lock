@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "clankerd-app-gen"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-commands",
  "libclankerd",
@@ -340,7 +340,7 @@ dependencies = [
 
 [[package]]
 name = "clankerd-commands"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-proto",
  "clap",
@@ -354,7 +354,7 @@ dependencies = [
 
 [[package]]
 name = "clankerd-ffi"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-commands",
  "libc",
@@ -365,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "clankerd-ffi-gen"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-commands",
  "serde_json",
@@ -373,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "clankerd-guestd"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-proto",
  "libc",
@@ -387,7 +387,7 @@ dependencies = [
 
 [[package]]
 name = "clankerd-mcp"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "clankerd-commands",
@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "clankerd-network"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-network-ipc",
  "libc",
@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "clankerd-network-ipc"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "libc",
  "serde",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "clankerd-proto"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-network-ipc",
  "libc",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "clankerd-tests"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "clankerd-commands",
@@ -451,14 +451,14 @@ dependencies = [
 
 [[package]]
 name = "clankerd-uniffi-bindgen"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "uniffi",
 ]
 
 [[package]]
 name = "clankerd-vmspawn"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-proto",
  "libc",
@@ -1466,7 +1466,7 @@ checksum = "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78"
 
 [[package]]
 name = "libclankerd"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-network-ipc",
  "clankerd-proto",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "libkrun-sys"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-proto",
  "libc",
@@ -2569,7 +2569,7 @@ dependencies = [
 
 [[package]]
 name = "test-support"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "libc",
  "serde_json",
@@ -3050,7 +3050,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vmctl"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clankerd-commands",
  "libc",
