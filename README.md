@@ -92,7 +92,7 @@ mise exec -- cmake --build --preset default --target lint-generated
 mise exec -- cmake --build --preset stable --target verify-ffi-smoke
 ```
 
-To make a release, set the workspace version in `Cargo.toml` (and `Cargo.lock`), then push a tag `vX.Y.Z` that matches it. CI builds the `stable` channel only and publishes a GitHub release with the headless `.tar.gz` archive, `Roger-Roger-X.Y.Z.zip` (the ad hoc signed `Roger Roger.app`) and `SHA256SUMS`.
+To make a release, set the workspace version in `Cargo.toml` (and `Cargo.lock`), merge to `main` and wait for its CI run to pass. Every `main` run builds the `stable` channel's headless `.tar.gz` archive, `Roger-Roger-X.Y.Z.zip` (the ad hoc signed `Roger Roger.app`) and `SHA256SUMS`, and keeps them as the `release` artifact for 90 days. Then tag that commit `vX.Y.Z`, matching the version, and push the tag. The tag run builds nothing: it downloads the artifact of the successful `main` run for the tagged commit and publishes it as a GitHub release. It fails if that commit has no successful `main` run or the artifact has expired (merge a new commit and tag that).
 
 Installing or uninstalling the network helper requires administrator access. Restarting, replacing, or crashing the helper interrupts networking for every running machine using it; stop/start those machines to restore networking.
 
