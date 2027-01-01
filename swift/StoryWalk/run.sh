@@ -42,6 +42,7 @@ case $extra in
         ;;
 esac
 mkdir -p "$bin"
+echo "building storywalk…" >&2
 swiftc -swift-version 5 -O -o "$bin/storywalk" "$here"/Sources/*.swift
 case $out in *storywalk*) rm -rf "$out" ;; *) echo "STORYWALK_OUT must contain \"storywalk\": $out" >&2; exit 2 ;; esac
 mkdir -p "$out"
@@ -49,6 +50,7 @@ mkdir -p "$out"
 set -- --out "$out" "$@"
 [ -z "${STORYWALK_ROOT:-}" ] || set -- --root "$STORYWALK_ROOT" "$@"
 [ -z "${STORYWALK_APP:-}" ] || set -- --app "$STORYWALK_APP" "$@"
+echo "launching the walk (progress follows; a story takes a minute or more)…" >&2
 if [ -n "$tar_out" ]; then
     status=0
     "$bin/storywalk" run "$@" >&2 || status=$?

@@ -70,6 +70,7 @@ final class Walk {
         let started = Date()
         var results: [StepResult] = []
         var blocked: String?
+        say("story \(name)")
         do { try prepare() } catch { blocked = "setup failed: \(error)" }
         for step in ((story["steps"] as? [JSON]) ?? []) where real ? (step["requires"] as? String) == "real" : (step["requires"] as? String) != "fake" || hasFake {
             let id = step["id"] as? String ?? "?"
@@ -85,6 +86,7 @@ final class Walk {
         }
         quit()
         for op in (story["cleanup"] as? [JSON]) ?? [] {
+            say("  cleanup \(Ops.describe(op))")
             do { try setup(op) } catch { results.append(StepResult(id: "\(name)-cleanup", title: "cleanup", verdict: "FAIL", reason: "\(error)", seconds: 0)) }
         }
         return StoryResult(name: name, steps: results, seconds: Date().timeIntervalSince(started))
@@ -100,9 +102,15 @@ final class Walk {
         for dir in ["state", "cache", "run", "src"] { try fm.createDirectory(atPath: ctx.runDir + "/" + dir, withIntermediateDirectories: true) }
         _ = try ctx.run("/usr/bin/defaults", ["delete", ctx.bundleID])
         ctx.timeout = 20
-        for op in (story["setup"] as? [JSON]) ?? [] { try setup(op) }
+        for op in (story["setup"] as? [JSON]) ?? [] {
+            say("  setup \(Ops.describe(op))")
+            try setup(op)
+        }
         ctx.timeout = 10
-        if (story["launch"] as? Bool) != false { try launch() }
+        if (story["launch"] as? Bool) != false {
+            say("  launching \(URL(fileURLWithPath: ctx.appPath).lastPathComponent)")
+            try launch()
+        }
     }
 
     /// Only the dev app bundles the fake guest.
@@ -185,6 +193,7 @@ final class Walk {
 
     private func runStep(_ step: JSON, id: String) -> StepResult {
         let started = Date()
+        say("step \(id): \(step["title"] as? String ?? "")")
         ctx.timeout = (step["timeout"] as? Double) ?? 10
         var action: [String] = []
         var cliText = ""
@@ -197,10 +206,12 @@ final class Walk {
             for block in [step] + ((step["then"] as? [JSON]) ?? []) {
                 for op in (block["do"] as? [JSON]) ?? [] {
                     action.append(Ops.describe(op))
+                    say("  do \(Ops.describe(op))")
                     do { try perform(op) } catch { throw Fail("action \(Ops.describe(op)) failed: \(error)") }
                 }
                 for op in (block["expect"] as? [JSON]) ?? [] {
                     action.append("expect " + Ops.describe(op))
+                    say("  expect \(Ops.describe(op)) (up to \(Int(ctx.timeout)) s)")
                     do { _ = try poll(ctx.timeout) { try Ops.run(op, ctx) } } catch { throw Fail("expected \(Ops.describe(op)) but \(error)") }
                 }
             }
@@ -233,6 +244,7 @@ final class Walk {
         let filter = check["jq"] as? String ?? "."
         var report = "$ \((program as NSString).lastPathComponent) \(args.joined(separator: " "))\n"
         var out = ""
+        say("  cli \(report.dropFirst(2).dropLast())")
         do {
             out = try poll(ctx.timeout) { () -> String in
                 let run = try ctx.run(program, args)
@@ -263,6 +275,7 @@ final class Walk {
         if !ctx.shots.isEmpty { text += "\nSCREENSHOTS:\n" + ctx.shots.map { "  \($0)\n" }.joined() }
         ctx.shots = []
         text += "\n\(verdict)" + (reason.isEmpty ? "" : ": \(reason)") + String(format: "  (%.1f s)\n", seconds)
+        say(String(format: "  %@ %@ (%.1f s)", verdict, id, seconds) + (reason.isEmpty ? "" : ": " + (reason.components(separatedBy: "\n")[0])))
         try? text.write(toFile: "\(ctx.outDir)/\(id).txt", atomically: true, encoding: .utf8)
         return StepResult(id: id, title: title, verdict: verdict, reason: reason, seconds: seconds)
     }

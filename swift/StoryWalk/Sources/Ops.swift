@@ -52,6 +52,14 @@ final class Context {
 
     func run(_ launch: String, _ args: [String], stdin: String? = nil) throws -> (status: Int32, out: String, err: String) {
         let process = Process()
+        // Progress ticker: a command still running after 5 s is named every 10 s.
+        let began = Date()
+        let label = ((launch as NSString).lastPathComponent + " " + args.joined(separator: " ")).prefix(120)
+        let ticker = DispatchSource.makeTimerSource(queue: .global())
+        ticker.schedule(deadline: .now() + 5, repeating: 10)
+        ticker.setEventHandler { say("  still running: \(label) (\(Int(Date().timeIntervalSince(began))) s)") }
+        ticker.resume()
+        defer { ticker.cancel() }
         process.executableURL = URL(fileURLWithPath: launch)
         process.arguments = args
         process.environment = ProcessInfo.processInfo.environment.merging(env) { $1 }
@@ -400,6 +408,12 @@ enum AdminPrompt {
             return true
         }
     }
+}
+
+/// One progress line on stdout, flushed at once.
+func say(_ line: String) {
+    print(line)
+    fflush(stdout)
 }
 
 func poll<T>(_ timeout: TimeInterval, _ body: () throws -> T) throws -> T {
