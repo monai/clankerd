@@ -2,11 +2,10 @@ name: clankerd
 
 # main push: test, and build the stable release assets (artifact `release`).
 # pull request: test only.
-# v* tag: no build; publish the assets the main run built for the tagged commit.
+# Tags are handled by release.yml, which publishes those assets.
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -14,9 +13,7 @@ permissions:
   contents: read
 
 # Only superseded PR runs are cancelled. Every main commit must finish (its run
-# saves caches and builds the release assets a later tag needs), and a tag run
-# must finish publishing. The sha in the group keeps a tag run from queueing
-# behind, or replacing a pending run of, the main run of the same commit.
+# saves caches and builds the release assets a later tag needs).
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -28,7 +25,6 @@ env:
 
 jobs:
   build:
-    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -76,7 +72,6 @@ jobs:
           if grep -q '^SKIPPED' superuser.log; then echo "superuser tests were skipped:"; grep '^SKIPPED' superuser.log; exit 1; fi
 
   native-mac:
-    if: github.ref_type != 'tag'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -122,35 +117,3 @@ jobs:
           retention-days: 90
           compression-level: 0
           if-no-files-found: error
-
-  release:
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Download the release assets built on main
-        run: |
-          # The commit the tag points at (peels annotated tags).
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)
-          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --event push --commit "$sha" --status success --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$run" ]; then
-            echo "::error::No successful main run of ci.yml for $sha. Tag a main commit whose CI has passed; nothing is rebuilt here."
-            exit 1
-          fi
-          echo "Publishing assets from run $run ($sha)"
-          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name release --dir dist
-          version=${GITHUB_REF_NAME#v}
-          for file in "clankerd-$version-aarch64-apple-darwin.tar.gz" "Roger-Roger-$version.zip" SHA256SUMS; do
-            [ -f "dist/$file" ] || { echo "::error::dist/$file missing: tag $GITHUB_REF_NAME does not match the version built on main"; ls dist; exit 1; }
-          done
-          [ "$(ls dist | wc -l)" = 3 ] || { echo "::error::unexpected assets"; ls dist; exit 1; }
-          (cd dist && sha256sum -c SHA256SUMS)
-
-      - name: Publish release
-        run: |
-          notes='Roger Roger.app is ad hoc signed. On first launch, use System Settings > Privacy & Security > Open Anyway, or run `xattr -dr com.apple.quarantine "/Applications/Roger Roger.app"`.'
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes --notes "$notes"
