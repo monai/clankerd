@@ -25,6 +25,9 @@ jobs:
           cache: true
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> build/cmake-Linux/cargo/build"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux test prerequisites
         run: |
@@ -61,6 +64,9 @@ jobs:
         with:
           cache: true
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> build/cmake-Darwin/cargo/build"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: brew install libkrun libkrunfw
       - run: mise exec -- cmake --preset default
       - run: mise exec -- cmake --build --preset default --target test-code test-build test-end-to-end build
