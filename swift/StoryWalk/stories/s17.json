@@ -364,7 +364,7 @@
             },
             {
               "op": "sh",
-              "cmd": "pid=$(\"$VMCTL\" machine inspect worker | jq -r '.[0].state.pid'); kill -9 \"$pid\"; i=0; while kill -0 \"$pid\" 2>/dev/null; do i=$((i+1)); [ $i -le 100 ] || { echo \"machine process $pid still alive 10 s after kill -9\" >&2; exit 1; }; sleep 0.1; done"
+              "cmd": "\"$VMCTL\" machine inspect clankerd | jq -r '.[0].id' >\"$R/clankerd.id\"; c=$(\"$VMCTL\" machine inspect clankerd | jq -r '.[0].state.pid'); echo $c >\"$R/clankerd.pid\"; w=$(\"$VMCTL\" machine inspect worker | jq -r '.[0].state.pid'); kill -9 \"$w\"; i=0; while kill -0 \"$w\" 2>/dev/null; do i=$((i+1)); [ $i -le 100 ] || { echo \"process $w still alive 10 s after kill -9\" >&2; exit 1; }; sleep 0.1; done"
             },
             {
               "op": "menu",
@@ -372,14 +372,14 @@
             },
             {
               "op": "sh",
-              "cmd": "\"$VMCTL\" machine stop clankerd >\"$R/stop.out\" 2>&1 &"
+              "cmd": "c=$(cat \"$R/clankerd.pid\"); kill -9 \"$c\"; i=0; while kill -0 \"$c\" 2>/dev/null; do i=$((i+1)); [ $i -le 100 ] || { echo \"process $c still alive 10 s after kill -9\" >&2; exit 1; }; sleep 0.1; done"
             }
           ],
           "expect": [
             {
               "op": "sh",
-              "cmd": "\"$VMCTL\" machine inspect clankerd | jq -r '.[0].state.status'",
-              "equals": "exited"
+              "cmd": "jq -r .status \"$CLANKERD_STATE_DIR/machines/$(cat \"$R/clankerd.id\")/state.json\"",
+              "equals": "dead"
             },
             {
               "op": "rows",
@@ -415,7 +415,7 @@
               "table": "table.machines",
               "has": [
                 "clankerd",
-                "~Stopped (exited"
+                "Dead"
               ]
             }
           ]
