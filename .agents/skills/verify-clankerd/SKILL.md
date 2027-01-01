@@ -1,95 +1,51 @@
 ---
 name: verify-clankerd
-description: Selects and runs clankerd CLI and library verification in Linux, and prepares stable native VM test handoffs for a macOS operator.
+description: Selects, runs and reports verification for changes to the clankerd engine, `vmctl`, MCP, packaging or the Roger Roger app. Use after such a change, before handing work over.
 ---
 
 # Verify clankerd
 
-**Local checks** run in the Linux development container. **Host journeys** exercise actual Linux VMs on Apple Silicon macOS. This skill is a draft. Native journeys remain unproved until an operator executes them against the matching signed bundle.
+**Container**: this Linux container. It runs code tests and lint.
+
+**Test VM**: the macOS VM `clankerd-test`, driven with `vmpal_*` tools. It has no nested virtualization, so machines run on the **fake hypervisor**.
+
+**Fake hypervisor**: a dev build with `CLANKERD_INTERNAL_HYPERVISOR_GUESTD` set runs workloads as host processes instead of booting a guest. It proves command flows, not boots, networking or signing.
+
+**Host Mac**: the user's Apple Silicon Mac with the real hypervisor. You cannot reach it.
+
+**Proven**: a command ran at a site that can exercise the promise, and you read its output.
 
 ## Steps
 
-1. Read [the surface map](references/surface.md). Select groups from the public promises affected by the change. Use historical scripts to discover affected surfaces, then derive assertions from docs, public types and callers.
-2. Run local checks first. Read [execution and evidence](references/execution.md) for commands, prerequisites and limitations.
-3. For native changes, run what the [test VM](references/execution.md#test-vm) can prove there. For the rest, prepare a handoff for the macOS operator and keep the coding agent in Linux. Request one or more stable groups even when they cover more than the changed behavior. Keep long recovery, workload and distribution checks separate from ordinary VM journeys.
-4. Inspect returned command output, exit statuses and resulting state. Record failures and missing prerequisites separately. A skipped or scaffold-only journey supplies no native proof.
-5. Clean up only resources created by the run. Retain evidence independently of scratch state.
+1. List the promises the change affects. Pick targets from [the target table](references/execution.md#targets). Done when each promise has a target and a site.
+2. Run the container targets as [AGENTS.md](../../../AGENTS.md#tests) says. Done when each exited 0.
+3. Run each target that fits the test VM there, following [the test VM notes](references/execution.md#test-vm). Done when each exited 0 and you read its evidence.
+4. For each promise only the host Mac can prove, hand over the commands and prerequisites. Request whole targets. Done when the request names the revision, the dirty patch and the prerequisites.
+5. Done when every promise is proven or listed as unverified with the reason.
 
 ## Output format
 
 ```text
-Change: <public promise affected>
-Local evidence: <commands, results, artifact paths>
-Host request: <revision and dirty patch identity; artifact build; selected groups>
-Prerequisites: <operator environment and fixtures>
-Commands: <short stable commands from the checked-in verification interface>
-Return: <evidence directory and summary>
-Unverified: <remaining promises and why>
+Change: <promise affected>
+Proven: <target, site, result, evidence path>
+Host request: <revision and dirty patch, targets, prerequisites, return path>
+Unverified: <promise and why>
 ```
 
-Example for a bind-permission change.
+Example.
 
 ```text
-Change: Complete bind semantics preserve guest ownership across restart.
-Local evidence: Workspace tests and lint passed. Native permissions remain unverified.
-Host request: Use the same revision and patch as this checkout. Build the signed bundle and run the existing bind-semantics subset.
-Prerequisites: Apple Silicon macOS, native build dependencies, writable temporary Mac directory.
-Commands: mise exec -- cmake --build --preset default --target test-native
-Return: Build output, test output and exit status.
-Unverified: The existing native target covers bind semantics only. Named-volume persistence remains unverified. The broader storage group is not implemented.
+Change: Bind mounts keep guest ownership across restart.
+Proven: check, test-code, test-build in the container, exit 0. test-app-walk in the test VM, all stories pass, /tmp/storywalk-evidence.
+Host request: Revision 8cfb7e6 plus the working-tree patch. Run `mise exec -- cmake --build --preset default --target test-native` on an Apple Silicon Mac. Return the output and exit status.
+Unverified: Named-volume persistence. No target covers it.
 ```
 
-Use exact revision identifiers and actual results in a real handoff. Read the checked-in verification scaffold before requesting its group commands. Do not invent a command for a planned group.
+## Rules
 
-## Packaging check and internal hypervisor guestd
-
-`verify-package` is the one command that proves the packaged binaries. From
-the `stable` preset it builds both channels' `release` and `bundle-payload`
-outputs and checks both layouts of both channels: version/channel, the
-machine flows under `CLANKERD_INTERNAL_HYPERVISOR_GUESTD` for dev (with exec with
-and without a terminal, volumes, networks and images), real boots failing with a
-`Hypervisor.framework` error, side-by-side state and helpers, helper
-install/status/reinstall/uninstall, archive and bundle contents and
-signatures, checksums, a bad signing identity, notarization without
-credentials, and symlinked CLIs:
-
-```sh
-mise exec -- cmake --build --preset stable --target verify-package
-```
-
-Run it as a non-root user with passwordless sudo (it uses `sudo -n` for the
-root steps) and with registry access for `alpine:3.20`. It refuses to start
-while either channel's helper is installed or `/usr/local/bin/vmctl` or
-`vmctl-dev` exists. On success it prints
-only `verify-package: OK`; on failure one `FAIL <check>: expected …, got …`
-line per failed check. It uses temporary state/cache/runtime directories
-and removes only what it created.
-Run it twice when checking idempotence: the second run must leave no extra
-`/tmp` files and no machines, networks or volumes in either channel's
-default state.
-
-Machine flows on a Mac without nested virtualization (for example the
-packaging VM, where real boots fail with a `Hypervisor.framework` error) are
-proved in dev builds with `CLANKERD_INTERNAL_HYPERVISOR_GUESTD=<path>`:
-`clankerd-vmspawn` runs that guest daemon program instead of booting a machine,
-and the root disk is a plain directory. On macOS the program is
-`clankerd-internal-fake-guestd`, which runs workloads and exec as local host
-processes, attaches no network and reports no IP address. On Linux it is the real
-`clankerd-guestd`. The variable is internal and unsupported: hidden from
-`--help`, `--describe-contract` and MCP tools, and ignored by stable builds.
-`verify-package` passes the fake's path; `verify-ffi-smoke` does not use it.
-Keep the real-hypervisor host journeys below (`verify-host-lifecycle`,
-`verify-host-networking`, `verify-host-mcp`, `test-native`) for real Macs with
-nested virtualization, where guest boots, network traffic and signing identities
-are actually exercised. A pass under `CLANKERD_INTERNAL_HYPERVISOR_GUESTD` is not
-proof of a real boot.
-
-## Networking check
-
-`verify-host-networking` is the one command for the networking journey. [Execution and evidence](references/execution.md#networking) lists its prerequisites, checks, and what each asserts.
-
-```sh
-mise exec -- cmake --build --preset default --target verify-host-networking
-```
-
-On Linux the target fails with "Native verification requires Apple Silicon macOS". That failure does not prove the journey.
+- A target that fails with a "requires Apple Silicon macOS" or "requires Linux" message proves nothing.
+- A pass on the fake hypervisor does not prove a real boot.
+- Run only targets that exist in `cmake/*.cmake`. Report a promise with no target as unverified.
+- Do not run Docker in the container to imitate clankerd.
+- Remove only what the run created. Keep evidence outside state directories.
+- Identify a build by revision and dirty patch, not by version.
