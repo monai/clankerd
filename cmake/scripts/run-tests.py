@@ -48,7 +48,6 @@ def run(crate, executable, arguments, programs, superuser=False):
                CLANKERD_INTERNAL_TEST_BINARIES=json.dumps(programs))
     command = [executable, "-q", *arguments]
     if superuser:
-        sys.exit("superuser tests are disabled")
         command = ["sudo", "-E", "env", f"PATH={os.environ['PATH']}", *command]
     ran = 0
     with subprocess.Popen(command, cwd=crate, env=env,
