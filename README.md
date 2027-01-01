@@ -92,7 +92,7 @@ mise exec -- cmake --build --preset default --target lint-generated
 mise exec -- cmake --build --preset stable --target verify-ffi-smoke
 ```
 
-To make a release, set the workspace version in `Cargo.toml` (and `Cargo.lock`), then push `main` and the tag `vX.Y.Z` in any order. The release publishes once `main`'s CI for that commit passes (`release.yml`); a failed CI run or an expired artifact means no release.
+To make a release, bump the version in `Cargo.toml` (and `Cargo.lock`) and push to `main`; CI publishes the release when it passes.
 
 Installing or uninstalling the network helper requires administrator access. Restarting, replacing, or crashing the helper interrupts networking for every running machine using it; stop/start those machines to restore networking.
 
