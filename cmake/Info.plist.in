@@ -8,6 +8,10 @@
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>@CKBUILD_ROGER_ROGER_BUNDLE_ID@</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@CKBUILD_VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@CKBUILD_VERSION@</string>
     <key>CFBundleName</key>
     <string>@CKBUILD_APP_NAME@</string>
     <key>CFBundlePackageType</key>

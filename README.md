@@ -92,6 +92,8 @@ mise exec -- cmake --build --preset default --target lint-generated
 mise exec -- cmake --build --preset stable --target verify-ffi-smoke
 ```
 
+To make a release, set the workspace version in `Cargo.toml` (and `Cargo.lock`), then push a tag `vX.Y.Z` that matches it. CI builds the `stable` channel only and publishes a GitHub release with the headless `.tar.gz` archive, `Roger-Roger-X.Y.Z.zip` (the ad hoc signed `Roger Roger.app`) and `SHA256SUMS`.
+
 Installing or uninstalling the network helper requires administrator access. Restarting, replacing, or crashing the helper interrupts networking for every running machine using it; stop/start those machines to restore networking.
 
 ## Remove
